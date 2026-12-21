@@ -43,13 +43,18 @@ describe('надсилання заявки', () => {
     expect(submitBooking(db, hr, id, {})).toBe('confirmed');
     expect(() => createBooking(db, hr, { title: 'Зовнішній', event_kind: 'external', company_id: 'co-alfa', event_format: 'Нарада', participants: 8, slots: [] })).toThrow(/адміністратор/);
   });
-  it('попередження треба підтвердити, блокування — не обійти', () => {
+  it('попередження треба підтвердити; конфлікт замовник подає, а погодити його не можна, доки адміністратор не розвів заходи', () => {
     const db = freshDb();
     const id = draft(db, customer(db), { participants: 150 });
     expect(() => submitBooking(db, customer(db), id, {})).toThrow(expect.objectContaining({ code: 'warnings_not_acknowledged' }));
     expect(submitBooking(db, customer(db), id, { acknowledge_warnings: true })).toBe('pending');
     const id2 = draft(db);
-    expect(() => submitBooking(db, customer(db), id2, { acknowledge_warnings: true })).toThrow(expect.objectContaining({ code: 'conflict' }));
+    expect(() => submitBooking(db, customer(db), id2, {})).toThrow(expect.objectContaining({ code: 'warnings_not_acknowledged' }));
+    expect(submitBooking(db, customer(db), id2, { acknowledge_warnings: true })).toBe('pending');
+    expect(() => approveBooking(db, admin(db), id2, {})).toThrow(expect.objectContaining({ code: 'conflict' }));
+    // адміністратор, що підтверджує одразу, конфлікт не обходить
+    const id3 = draft(db, admin(db), { company_id: 'co-trading' });
+    expect(() => submitBooking(db, admin(db), id3, { acknowledge_warnings: true })).toThrow(expect.objectContaining({ code: 'conflict' }));
   });
   it('адміністратор створює одразу підтверджене', () => {
     const db = freshDb();
@@ -96,7 +101,7 @@ describe('погодження, зміни, скасування', () => {
 describe('запити службам', () => {
   it('строки відправки: кейтеринг за 3 робочі дні о 09:00, клінінг у день заходу о 08:00', () => {
     const db = freshDb();
-    const id = draft(db, customer(db), { items: [{ service_item_id: 'si-coffee', quantity: 20 }], layout_type: 'u_shape' });
+    const id = draft(db, customer(db), { items: [{ service_item_id: 'si-coffee', quantity: 20, serve_at: at(D, '11:00') }], layout_type: 'u_shape' });
     submitBooking(db, customer(db), id, {});
     approveBooking(db, admin(db), id, {});
     const r = Object.fromEntries(requests(db, id).map((x) => [x.code, x]));
@@ -117,7 +122,7 @@ describe('запити службам', () => {
   });
   it('тік відправляє запит у строк, без підтвердження — ескалація; зміна після відправки повертає на прийняття', () => {
     const db = freshDb();
-    const id = draft(db, customer(db), { items: [{ service_item_id: 'si-coffee', quantity: 20 }] });
+    const id = draft(db, customer(db), { items: [{ service_item_id: 'si-coffee', quantity: 20, serve_at: at(D, '11:00') }] });
     submitBooking(db, customer(db), id, {});
     approveBooking(db, admin(db), id, {});
     clock.set(at('2027-01-15', '09:00'));
@@ -128,7 +133,7 @@ describe('запити службам', () => {
     clock.set(at('2027-01-18', '09:30')); // минуло 8 робочих годин
     expect(tick(db).escalated).toBe(1);
     providerAction(db, actor(db, 'u-catering', 'provider'), cat.id, 'accept');
-    updateBooking(db, admin(db), id, { participants: 24, items: [{ service_item_id: 'si-coffee', quantity: 24 }], acknowledge_warnings: true } as any);
+    updateBooking(db, admin(db), id, { participants: 24, items: [{ service_item_id: 'si-coffee', quantity: 24, serve_at: at(D, '11:00') }], acknowledge_warnings: true } as any);
     cat = requests(db, id).find((r) => r.code === 'catering')!;
     expect(cat.status).toBe('sent');
     expect(cat.changed_since_sent).toBe(1);
@@ -136,7 +141,7 @@ describe('запити службам', () => {
   });
   it('виконавець не бачить і не змінює запити чужої служби', () => {
     const db = freshDb();
-    const id = draft(db, customer(db), { items: [{ service_item_id: 'si-coffee', quantity: 20 }] });
+    const id = draft(db, customer(db), { items: [{ service_item_id: 'si-coffee', quantity: 20, serve_at: at(D, '11:00') }] });
     submitBooking(db, customer(db), id, {});
     approveBooking(db, admin(db), id, {});
     const cat = requests(db, id).find((r) => r.code === 'catering')!;

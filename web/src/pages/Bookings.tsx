@@ -61,7 +61,7 @@ export function Bookings() {
             <span className="sr-only">Компанія</span>
             <select value={company} onChange={(e) => set('company', e.target.value)}>
               <option value="">Усі компанії</option>
-              {ref.data?.companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              {ref.data?.companies.map((c) => <option key={c.id} value={c.id}>{c.kind === 'external' ? c.name : c.short_name ?? c.name}</option>)}
             </select>
             <Icon name="chevron-down" size="sm" />
           </label>

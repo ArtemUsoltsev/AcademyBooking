@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createBooking, submitBooking } from '../src/domain/bookings.ts';
 import { matchApprovalRules, Rules } from '../src/domain/rules.ts';
 import { clock } from '../src/domain/time.ts';
-import { admin, freshDb, slot } from './helpers.ts';
+import { admin, at, freshDb, slot } from './helpers.ts';
 
 const D = '2027-01-13'; // середа
 afterEach(() => clock.set(null));
@@ -112,7 +112,7 @@ describe('інші правила', () => {
     db.run(`UPDATE equipment_items SET status = 'repair' WHERE room_id = 'room-unity' AND type_id = 'eq-projector'`);
     const r = new Rules(db).check({
       slots: [slot('room-unity', '2027-01-12', '18:00', '21:00')], participants: 120, layout_type: 'u_shape',
-      items: [{ service_item_id: 'si-buffet' }],
+      items: [{ service_item_id: 'si-buffet', serve_at: at('2027-01-12', '19:00') }],
     });
     expect(r.ok).toBe(true);
     expect(codes(r)).toEqual(expect.arrayContaining(['CAPACITY_EXCEEDED', 'LAYOUT_CAPACITY', 'AFTER_HOURS', 'EQUIPMENT_ISSUE', 'SERVICE_LATE']));

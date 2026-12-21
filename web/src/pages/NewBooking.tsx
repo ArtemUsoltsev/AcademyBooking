@@ -4,7 +4,7 @@
  * (POST /availability/check перед кожним кроком і POST /bookings/{id}/submit).
  * Той самий майстер редагує чернетку, а для підтвердженої заявки формує запит на зміну.
  */
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { DateTime } from 'luxon';
@@ -14,8 +14,10 @@ import { useSettings } from '../features/actions';
 import { ZONE, dm, hm, isoDate, nowKyiv, people, relative, toIso } from '../lib/format';
 import { Btn, ErrorNotice, Field, Icon, Notice, PageHead, Panel, Skeleton, Stepper, cx } from '../ui/ui';
 
-type Slot = { room_id: string; date: string; start: string; end: string };
-type ItemSel = { quantity: number; time: string; note: string };
+type Slot = { room_id: string; date: string; start: string; end: string }; // room_id '*' — зал підбере адміністратор
+const ANY_ROOM = '*';
+const roomLabel = (rooms: S['Room'][], id: string) => (id === ANY_ROOM ? 'зал підбере адміністратор' : rooms.find((r) => r.id === id)?.name ?? '');
+type ItemSel = { quantity: number; time: string; note: string; zone: string }; // zone '' — автоматично за кількістю людей
 type Form = {
   title: string; event_format: string; company_id: string;
   resp_name: string; resp_email: string; resp_phone: string;
@@ -24,9 +26,12 @@ type Form = {
   items: Record<string, ItemSel>;
   dietary_notes: string; notes: string;
   slots: Slot[];
+  room_keep: boolean;
   hold: boolean; hold_until: string;
 };
 
+// час подачі кава-паузи й обіду — крок 15 хв, щоб розводити групи (12:00, 13:15…)
+const MEAL_TIMES = Array.from({ length: 53 }, (_, i) => { const m = 7 * 60 + i * 15; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; });
 const TIMES = Array.from({ length: 29 }, (_, i) => { const m = 7 * 60 + i * 30; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${m % 60 ? '30' : '00'}`; });
 const STEPS = ['Захід і люди', 'Коли і де', 'Послуги', 'Перевірка'];
 const SAFE = ['title', 'notes', 'responsible', 'dietary_notes', 'layout_note', 'event_format'];
@@ -43,7 +48,7 @@ function emptyForm(me: S['Me'], sp: URLSearchParams): Form {
     title: '', event_format: '', company_id: isAdminLike(me) ? '' : me.user.company?.id ?? '',
     resp_name: me.user.full_name, resp_email: me.user.email ?? '', resp_phone: '',
     participants: 20, layout_type: '', layout_note: '', equipment: {}, items: {}, dietary_notes: '', notes: '',
-    slots: [{ room_id: sp.get('room') ?? '', date, start, end }], hold: false, hold_until: '',
+    slots: [{ room_id: sp.get('room') ?? '', date, start, end }], room_keep: false, hold: false, hold_until: '',
   };
 }
 
@@ -53,10 +58,10 @@ function fromDetail(b: S['BookingDetail']): Form {
     resp_name: b.responsible?.name ?? b.responsible_name ?? '', resp_email: b.responsible?.email ?? '', resp_phone: b.responsible?.phone ?? '',
     participants: b.participants, layout_type: b.layout_type ?? '', layout_note: b.layout_note ?? '',
     equipment: Object.fromEntries((b.equipment ?? []).map((e) => [e.equipment_type_id, e.quantity])),
-    items: Object.fromEntries((b.items ?? []).map((i) => [i.service_item_id, { quantity: i.quantity ?? 1, time: i.serve_at ? hm(i.serve_at) : '', note: i.note ?? '' }])),
+    items: Object.fromEntries((b.items ?? []).map((i) => [i.service_item_id, { quantity: i.quantity ?? 1, time: i.serve_at ? hm(i.serve_at) : '', note: i.note ?? '', zone: i.zone_id ?? '' }])),
     dietary_notes: b.dietary_notes ?? '', notes: b.notes ?? '',
-    slots: b.slots.map((s) => ({ room_id: s.room_id!, date: isoDate(s.start_at!), start: hm(s.start_at), end: hm(s.end_at) })),
-    hold: false, hold_until: '',
+    slots: b.slots.map((s) => ({ room_id: s.room_id ?? ANY_ROOM, date: isoDate(s.start_at!), start: hm(s.start_at), end: hm(s.end_at) })),
+    room_keep: !!b.room_keep, hold: false, hold_until: '',
   };
 }
 
@@ -70,10 +75,11 @@ function toInput(f: Form, ref?: S['Reference']): S['BookingFields'] {
     equipment: Object.entries(f.equipment).filter(([, q]) => q > 0).map(([equipment_type_id, quantity]) => ({ equipment_type_id, quantity })),
     items: Object.entries(f.items).map(([service_item_id, s]) => ({
       service_item_id, quantity: s.quantity, note: s.note.trim() || null,
-      serve_at: s.time && firstDate ? toIso(firstDate, s.time) : null,
+      serve_at: s.time && firstDate ? toIso(firstDate, s.time) : null, zone_id: s.zone || null,
     })),
     dietary_notes: f.dietary_notes.trim() || null, notes: f.notes.trim() || null,
-    slots: f.slots.filter((s) => s.room_id && s.date && s.start && s.end).map((s) => ({ room_id: s.room_id, start_at: toIso(s.date, s.start), end_at: toIso(s.date, s.end) })),
+    room_keep: f.room_keep && f.slots.some((s) => s.room_id && s.room_id !== ANY_ROOM),
+    slots: f.slots.filter((s) => s.room_id && s.date && s.start && s.end).map((s) => ({ room_id: s.room_id === ANY_ROOM ? null : s.room_id, start_at: toIso(s.date, s.start), end_at: toIso(s.date, s.end) })),
   };
 }
 
@@ -129,7 +135,7 @@ function Wizard({ me, refd, rooms, form, setForm, booking }: { me: S['Me']; refd
     resp: !form.resp_name.trim() ? 'Вкажіть, хто відповідає за захід на місці.' : null,
     participants: form.participants < 1 ? 'Скільки людей прийде?' : null,
   };
-  const errs1 = form.slots.map((s) => !s.room_id ? 'Оберіть зал.' : s.start >= s.end ? 'Кінець має бути пізніше за початок.' : null);
+  const errs1 = form.slots.map((s) => !s.room_id ? 'Оберіть зал або доручіть вибір адміністратору.' : s.start >= s.end ? 'Кінець має бути пізніше за початок.' : null);
   const stepOk = (n: number) => n === 0 ? !Object.values(errs0).some(Boolean) : n === 1 ? !errs1.some(Boolean) && ready : true;
   const go = (n: number) => {
     if (n > step) { for (let k = step; k < n; k++) if (!stepOk(k)) { setTouched(true); setStep(k); return; } }
@@ -246,14 +252,15 @@ function StepEvent({ form, upd, refd, me, admin, errs }: { form: Form; upd: (p: 
               {(id) => (
                 <div className={cx('ab-input', errs.company && 'ab-input--invalid')}><select id={id} value={form.company_id} onChange={(e) => upd({ company_id: e.target.value })}>
                   <option value="">Оберіть компанію</option>
-                  <optgroup label="Академія і бізнеси ДТЕК">{refd.companies.filter((c) => c.kind !== 'external').map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup>
-                  <optgroup label="Зовнішні клієнти">{refd.companies.filter((c) => c.kind === 'external').map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup>
+                  <optgroup label="Бізнеси ДТЕК">{refd.companies.filter((c) => c.kind !== 'external' && c.is_active !== false).map((c) => <option key={c.id} value={c.id}>{c.short_name ?? c.name}</option>)}</optgroup>
+                  <optgroup label="Ключові клієнти">{refd.companies.filter((c) => c.kind === 'external' && c.segment === 'key' && c.is_active !== false).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup>
+                  <optgroup label="Інші клієнти">{refd.companies.filter((c) => c.kind === 'external' && c.segment !== 'key' && c.is_active !== false).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup>
                 </select><Icon name="chevron-down" size="sm" /></div>
               )}
             </Field>
           ) : (
             <Field label="Компанія" hint="З вашого профілю">
-              {(id) => <div className="ab-input ab-input--disabled"><input id={id} value={me.user.company?.name ?? ''} readOnly /></div>}
+              {(id) => <div className="ab-input ab-input--disabled"><input id={id} value={me.user.company?.short_name ?? me.user.company?.name ?? ''} readOnly /></div>}
             </Field>
           )}
         </div>
@@ -347,7 +354,7 @@ function StepWhen({ form, upd, rooms, errs, check, checking, excludeId }: { form
                   <label className="ab-input"><span className="sr-only">Початок</span><select value={s.start} onChange={(e) => setSlot(i, { start: e.target.value })}>{TIMES.map((t) => <option key={t}>{t}</option>)}</select></label>
                   <span aria-hidden>–</span>
                   <label className="ab-input"><span className="sr-only">Кінець</span><select value={s.end} onChange={(e) => setSlot(i, { end: e.target.value })}>{TIMES.map((t) => <option key={t}>{t}</option>)}</select></label>
-                  <span className={cx('slot__room', !room && 'muted')}>{room ? room.name : 'зал не обрано'}</span>
+                  <span className={cx('slot__room', !room && 'muted')}>{s.room_id === ANY_ROOM ? 'зал підбере адміністратор' : room ? room.name : 'зал не обрано'}</span>
                   {form.slots.length > 1 && <button className="ab-iconbtn" aria-label={`Прибрати день ${i + 1}`} onClick={(e) => { e.stopPropagation(); upd({ slots: form.slots.filter((_, k) => k !== i) }); setActive(0); }}><Icon name="x" size="sm" /></button>}
                 </div>
                 {errs[i] && <span className="ab-error"><Icon name="x-circle" size="sm" />{errs[i]}</span>}
@@ -356,6 +363,15 @@ function StepWhen({ form, upd, rooms, errs, check, checking, excludeId }: { form
             );
           })}
         </div>
+        {form.slots.some((s) => s.room_id && s.room_id !== ANY_ROOM) && (
+          <label className="keep">
+            <input type="checkbox" checked={form.room_keep} onChange={(e) => upd({ room_keep: e.target.checked })} />
+            <span><b>Бажано зберегти саме цей зал</b><small>Без позначки адміністратор може перенести захід в інший зал, де вистачить місця, щоб розмістити всі групи дня. Про перенесення ви отримаєте лист.</small></span>
+          </label>
+        )}
+        {check?.violations?.some((v) => v.resolvable) && (
+          <Notice tone="info" icon="info" title="Зал у цей час уже зайнятий">Заявку можна надіслати: адміністратор розведе заходи — запропонує вам інший зал чи час або перенесе інший захід.</Notice>
+        )}
         {check?.after_hours && <Notice tone="info" icon="clock" title="Захід виходить за робочий час">Охорону і чергового на цей час замовить адміністратор: ви побачите це в заявці.</Notice>}
         {checking && <p className="muted small" aria-live="polite">Перевіряємо зали і час…</p>}
       </Panel>
@@ -427,6 +443,17 @@ function RoomPicker({ slot, idx, form, rooms, excludeId, onPick, onAddRequired }
     <Panel title={<h3>Зал для дня {idx + 1}: {DateTime.fromISO(slot.date).setLocale('uk').toFormat('ccc dd.MM')}, {slot.start}–{slot.end}</h3>}
       actions={<span className="muted small">{cal.isPending ? 'Завантаження…' : `підходить ${okCount} з ${list.length}`}</span>}>
       <div className="rooms-pick">
+        <div className="ab-room ab-room--any" aria-selected={slot.room_id === ANY_ROOM}>
+          <div className="ab-room__img ab-room__img--any"><Icon name="users" /></div>
+          <div>
+            <h3>Зал підбере адміністратор</h3>
+            <div className="ab-room__reason"><Icon name="info" size="sm" /><span>Вкажіть кількість людей і час — адміністратор призначить зал, коли розміщуватиме всі заходи дня. Підходить, коли зал не принциповий.</span></div>
+          </div>
+          <div className="ab-room__pick">
+            {slot.room_id === ANY_ROOM ? <span className="ab-badge ab-badge--brand"><Icon name="check" />Обрано</span>
+              : <Btn size="sm" onClick={() => onPick(ANY_ROOM)}>Доручити</Btn>}
+          </div>
+        </div>
         {list.map(({ r, f }) => {
           const selected = slot.room_id === r.id;
           const hasReq = f.req && form.slots.some((s) => s.room_id === f.req!.room_id && s.date === slot.date);
@@ -465,18 +492,27 @@ function StepServices({ form, upd, refd, rooms, check }: { form: Form; upd: (p: 
   const first = form.slots.map((s) => s.date).sort()[0];
   const firstDay = DateTime.fromISO(first, { zone: ZONE });
   const codes = new Set(form.slots.map((s) => rooms.find((r) => r.id === s.room_id)?.code));
-  const types = refd.service_types.filter((t) => t.is_auto !== false && refd.service_items.some((i) => i.service_code === t.code));
+  const active = refd.service_items.filter((i) => i.is_active !== false);
+  const types = refd.service_types.filter((t) => t.is_auto !== false && active.some((i) => i.service_code === t.code));
   const setItem = (id: string, v: ItemSel | null) => { const items = { ...form.items }; if (v) items[id] = v; else delete items[id]; upd({ items }); };
   const hasCatering = Object.keys(form.items).some((id) => refd.service_items.find((i) => i.id === id)?.service_code === 'catering');
   const late = (check?.violations ?? []).filter((v) => v.code === 'SERVICE_LATE');
+  const suggested = active.filter((i) => i.suggest_with?.some((eq) => (form.equipment[eq] ?? 0) > 0) && !form.items[i.id!]);
   return (
     <div className="wizard-body">
       <Notice tone="info" title="Служби отримають запит самі">
         Кожна служба отримає запит у свій строк: техніка за 2 робочі дні, кейтеринг за 3, прибирання в день заходу. Змінити замовлення можна до строку, вказаного біля послуги.
       </Notice>
+      {suggested.length > 0 && (
+        <Notice tone="info" title="До фліпчарту зазвичай беруть"
+          action={<Btn size="sm" onClick={() => upd({ items: { ...form.items, ...Object.fromEntries(suggested.map((i) => [i.id!, { quantity: i.unit === 'per_person' ? form.participants : (form.equipment['eq-flipchart'] ?? 1), time: '', note: '', zone: '' }])) } })}>Додати</Btn>}>
+          {suggested.map((i) => `${i.name}${i.pack_label ? ` (${i.pack_label})` : ''}`).join(', ')}
+        </Notice>
+      )}
       {types.map((t) => (
         <Panel key={t.code} title={t.name}>
-          {refd.service_items.filter((i) => i.service_code === t.code).map((i) => {
+          {t.code === 'catering' && <p className="muted small pad-b">Кава-паузу й обід подають у кафетерії 2 поверху (до 20 осіб) або в Дзен-саду. Дві групи в одній зоні одночасно не їдять — якщо час зайнятий, система запропонує вільний.</p>}
+          {active.filter((i) => i.service_code === t.code).map((i) => {
             const sel = form.items[i.id!];
             const lead = i.min_lead_working_days ?? t.lead_working_days ?? 0;
             const deadline = addWorkingDays(firstDay, -lead).set({ hour: 17 });
@@ -485,18 +521,22 @@ function StepServices({ form, upd, refd, rooms, check }: { form: Form; upd: (p: 
             const disabled = !sel && (tooLate || !!roomBlocked);
             const qty = i.unit === 'per_person' ? form.participants : 1;
             return (
-              <div key={i.id} className={cx('ab-service', disabled && 'ab-service--locked')}>
+              <Fragment key={i.id}>
+              <div className={cx('ab-service', disabled && 'ab-service--locked')}>
                 <input type="checkbox" className="svc-check" aria-label={i.name} checked={!!sel} disabled={disabled}
-                  onChange={(e) => setItem(i.id!, e.target.checked ? { quantity: qty, time: form.slots[0]?.start ?? '', note: '' } : null)} />
+                  onChange={(e) => setItem(i.id!, e.target.checked ? { quantity: qty, time: i.meal_kind ? '' : form.slots[0]?.start ?? '', note: '', zone: '' } : null)} />
                 <div className="ab-service__name">
                   <b>{i.name}</b>
-                  <span>{i.unit === 'per_person' ? 'на учасника' : i.unit === 'per_hour' ? 'за годину' : 'штук'}{roomBlocked ? ` · лише: ${rooms.filter((r) => i.room_codes!.includes(r.code)).map((r) => r.name).join(', ')}` : ''}</span>
+                  <span>{i.unit === 'per_person' ? 'на учасника' : i.unit === 'per_hour' ? 'за годину' : i.pack_label ?? 'штук'}{i.meal_kind ? ` · ${i.duration_min} хв` : ''}{roomBlocked ? ` · лише: ${rooms.filter((r) => i.room_codes!.includes(r.code)).map((r) => r.name).join(', ')}` : ''}</span>
                 </div>
                 <div>{sel && <Stepper label={`${i.name}, кількість`} value={sel.quantity} min={1} max={999} onChange={(n) => setItem(i.id!, { ...sel, quantity: n })} />}</div>
                 <div>
-                  {sel && t.code !== 'cleaning' && (
-                    <label className="ab-input svc-time"><span className="sr-only">Час подачі</span><Icon name="clock" size="sm" />
-                      <select value={sel.time} onChange={(e) => setItem(i.id!, { ...sel, time: e.target.value })}>{TIMES.map((x) => <option key={x}>{x}</option>)}</select>
+                  {sel && t.code !== 'cleaning' && t.code !== 'stationery' && (
+                    <label className={cx('ab-input svc-time', i.meal_kind && !sel.time && 'ab-input--invalid')}><span className="sr-only">Час подачі</span><Icon name="clock" size="sm" />
+                      <select value={sel.time} onChange={(e) => setItem(i.id!, { ...sel, time: e.target.value })}>
+                        {i.meal_kind && <option value="">Час?</option>}
+                        {(i.meal_kind ? MEAL_TIMES : TIMES).map((x) => <option key={x}>{x}</option>)}
+                      </select>
                     </label>
                   )}
                 </div>
@@ -505,6 +545,11 @@ function StepServices({ form, upd, refd, rooms, check }: { form: Form; upd: (p: 
                   {tooLate ? `пізно: замовляють за ${lead} роб. дн.` : `змінити до ${deadline.toFormat('HH:mm, dd.MM')}`}
                 </span>
               </div>
+              {sel && i.meal_kind && (
+                <MealPlace zones={refd.catering_zones ?? []} sel={sel} people={sel.quantity} onChange={(p) => setItem(i.id!, { ...sel, ...p })}
+                  issues={(check?.violations ?? []).filter((v) => v.service_item_id === i.id && v.code.startsWith('MEAL'))} />
+              )}
+              </Fragment>
             );
           })}
         </Panel>
@@ -518,6 +563,33 @@ function StepServices({ form, upd, refd, rooms, check }: { form: Form; upd: (p: 
       )}
       {late.map((v, i) => <Notice key={i} tone="warning">{v.message}</Notice>)}
       <p className="muted small">Охорону й чергового на позаробочий час замовляє адміністратор.</p>
+    </div>
+  );
+}
+
+/** Де і як подаватимуть кава-паузу чи обід: зона (автоматично за кількістю людей) і конфлікти з іншими групами. */
+function MealPlace({ zones, sel, people, onChange, issues }: { zones: S['CateringZone'][]; sel: ItemSel; people: number; onChange: (p: Partial<ItemSel>) => void; issues: S['Violation'][] }) {
+  const sorted = [...zones].sort((a, b) => (a.capacity ?? 0) - (b.capacity ?? 0));
+  const auto = sorted.find((z) => (z.capacity ?? 0) >= people) ?? sorted[sorted.length - 1];
+  return (
+    <div className="svc-meal">
+      <label className="svc-meal__zone">
+        <span className="muted small">Де подавати</span>
+        <span className="ab-input"><select value={sel.zone} onChange={(e) => onChange({ zone: e.target.value })}>
+          <option value="">{auto ? `${auto.name} — за кількістю людей` : 'Автоматично'}</option>
+          {sorted.map((z) => <option key={z.id} value={z.id} disabled={(z.capacity ?? 0) < people && z.id !== sorted[sorted.length - 1]?.id}>{z.name}, до {z.capacity} осіб</option>)}
+        </select><Icon name="chevron-down" size="sm" /></span>
+      </label>
+      {issues.map((v, k) => (
+        <Notice key={k} tone={v.level === 'block' ? 'danger' : 'warning'}>
+          {v.message}
+          {!!v.alternatives?.times?.length && (
+            <span className="svc-meal__times">
+              {v.alternatives.times.map((t) => <Btn key={t.start_at} size="sm" onClick={() => onChange({ time: hm(t.start_at) })}>Поставити {hm(t.start_at)}</Btn>)}
+            </span>
+          )}
+        </Notice>
+      ))}
     </div>
   );
 }
@@ -538,7 +610,7 @@ function StepReview({ form, upd, refd, rooms, admin, mode, check, checking, reas
           <div><dt>Компанія</dt><dd>{refd.companies.find((c) => c.id === form.company_id)?.name}</dd></div>
           <div><dt>Відповідальна особа</dt><dd>{form.resp_name}{form.resp_phone && `, ${form.resp_phone}`}</dd></div>
           <div><dt>Люди і розстановка</dt><dd>{people(form.participants)} · {refd.layouts.find((l) => l.code === form.layout_type)?.name ?? 'розстановка як є'}{form.layout_note && ` · ${form.layout_note}`}</dd></div>
-          <div><dt>Час і зал</dt><dd><ul className="plain-list">{form.slots.map((s, i) => <li key={i} className="ab-num">{DateTime.fromISO(s.date).setLocale('uk').toFormat('ccc dd.MM')}, {s.start}–{s.end} · {rooms.find((r) => r.id === s.room_id)?.name}</li>)}</ul></dd></div>
+          <div><dt>Час і зал</dt><dd><ul className="plain-list">{form.slots.map((s, i) => <li key={i} className="ab-num">{DateTime.fromISO(s.date).setLocale('uk').toFormat('ccc dd.MM')}, {s.start}–{s.end} · {roomLabel(rooms, s.room_id)}</li>)}</ul></dd></div>
           <div><dt>Техніка</dt><dd>{Object.entries(form.equipment).filter(([, q]) => q).map(([id, q]) => `${refd.equipment_types.find((t) => t.id === id)?.name}${q > 1 ? ` × ${q}` : ''}`).join(', ') || 'не потрібна'}</dd></div>
           <div><dt>Послуги</dt><dd>{items.length ? <ul className="plain-list">{items.map(({ i, s }) => <li key={i?.id}>{i?.name} × {s.quantity}{s.time && `, о ${s.time}`}</li>)}</ul> : 'не потрібні'}</dd></div>
           {form.notes && <div><dt>Коментар</dt><dd>{form.notes}</dd></div>}
@@ -605,7 +677,7 @@ function Summaries({ form, refd, rooms, upto, onEdit }: { form: Form; refd: S['R
   if (upto === 3) return null;
   const rows: [string, string][] = [
     ['Захід і люди', `${form.title || 'без назви'} · ${people(form.participants)} · ${refd.companies.find((c) => c.id === form.company_id)?.short_name ?? ''}`],
-    ['Коли і де', form.slots.map((s) => `${DateTime.fromISO(s.date).toFormat('dd.MM')} ${s.start}–${s.end} ${rooms.find((r) => r.id === s.room_id)?.name ?? ''}`).join('; ')],
+    ['Коли і де', form.slots.map((s) => `${DateTime.fromISO(s.date).toFormat('dd.MM')} ${s.start}–${s.end} ${roomLabel(rooms, s.room_id)}`).join('; ')],
   ];
   return (
     <div className="summaries">

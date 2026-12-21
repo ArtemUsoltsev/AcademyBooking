@@ -2,7 +2,10 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import type { S } from '../api/client';
-import { datesOf, hm, isPast, people, relative } from '../lib/format';
+import { datesOf, hm, isoDate, isPast, people, relative } from '../lib/format';
+
+/** Ризики, які розв'язує «Розміщення дня» */
+const PLACE = ['OVERLAP', 'RELATED_BUSY', 'ROOM_UNASSIGNED', 'SHARED_LIMIT', 'CAPACITY_EXCEEDED'];
 import { Icon, StatusBadge } from '../ui/ui';
 
 export function slotLine(b: Pick<S['BookingSummary'], 'slots'>) {
@@ -47,6 +50,9 @@ export function BookingLine({ b, actions, showStatus = true }: { b: S['BookingSu
             {b.risks.map((r, i) => (
               <li key={i} data-level={r.level}><Icon name={r.level === 'block' ? 'x-circle' : 'warning'} size="sm" />{r.message}</li>
             ))}
+            {b.risks.some((r) => PLACE.includes(r.code ?? '')) && b.slots?.[0]?.start_at && (
+              <li className="bline__place"><Link to={`/placement?date=${isoDate(b.slots[0].start_at)}`}>Розвести заходи в розміщенні дня</Link></li>
+            )}
           </ul>
         )}
       </div>

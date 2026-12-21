@@ -4,6 +4,7 @@ import { RouteError } from './RouteError';
 import { Login, InviteLogin, LinkLogin } from '../pages/Login';
 import { Today } from '../pages/Today';
 import { CalendarPage } from '../pages/Calendar';
+import { Placement } from '../pages/Placement';
 import { NewBooking } from '../pages/NewBooking';
 import { Bookings } from '../pages/Bookings';
 import { BookingCard } from '../pages/BookingCard';
@@ -28,6 +29,7 @@ export const router = createBrowserRouter(
       children: [
         { path: 'today', Component: Today },
         { path: 'calendar', Component: CalendarPage },
+        { path: 'placement', Component: Placement },
         { path: 'new', Component: NewBooking },
         { path: 'bookings', Component: Bookings },
         { path: 'bookings/:id', Component: BookingCard },

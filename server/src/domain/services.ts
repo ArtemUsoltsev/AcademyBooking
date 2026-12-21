@@ -1,19 +1,20 @@
 // Запити на послуги: які створюються з бронювання, коли йдуть службі, як змінюються (docs/11-lifecycle.md, розділ 6).
+import { planMeals } from './meals.ts';
 import { json, newId, parse, type Db } from '../db/db.ts';
 import type { Actor } from './access.ts';
 import { audit } from './journal.ts';
-import { adminIds, notifyUsers, providerIds } from './notify.ts';
+import { adminIds, notifyUsers, providerIds, realMailEnabled } from './notify.ts';
 import { getSettings } from './settings.ts';
 import { atKyiv, kyiv, kyivDate, nowIso, WorkCalendar } from './time.ts';
 import { ApiError, badState, notFound } from './errors.ts';
 
-export interface RequestItem { name: string; quantity: number | null; serve_at?: string | null; note?: string | null; service_item_id?: string | null }
+export interface RequestItem { name: string; quantity: number | null; serve_at?: string | null; until?: string | null; place?: string | null; note?: string | null; service_item_id?: string | null }
 interface BookingLike {
   id: string; number: string; title: string; event_kind: string; participants: number; layout_type: string | null;
   equipment_json: string; items_json: string; dietary_notes: string | null; status: string; notes: string | null;
   responsible_name: string; responsible_phone: string | null;
 }
-interface SlotLike { room_id: string; start_at: string; end_at: string }
+interface SlotLike { room_id: string | null; start_at: string; end_at: string }
 
 const LAYOUT_NAMES: Record<string, string> = {
   theater: 'Театр', classroom: 'Клас', u_shape: 'П-подібна', islands: 'Острівці', banquet: 'Банкет', boardroom: 'Переговорна', cocktail: 'Фуршет',
@@ -30,13 +31,19 @@ export function desiredRequests(db: Db, b: BookingLike, slots: SlotLike[]): Map<
     add('tech', { name: t?.name ?? 'Обладнання', quantity: e.quantity });
   }
   if (b.layout_type) {
-    const nonDefault = slots.some((s) => !db.get('SELECT 1 FROM room_layouts WHERE room_id = $r AND layout_type = $l AND is_default = 1', { r: s.room_id, l: b.layout_type }));
+    const nonDefault = slots.some((s) => s.room_id && !db.get('SELECT 1 FROM room_layouts WHERE room_id = $r AND layout_type = $l AND is_default = 1', { r: s.room_id, l: b.layout_type }));
     if (nonDefault) add('furniture', { name: `Розстановка «${layoutName(b.layout_type)}»`, quantity: b.participants });
   }
-  for (const it of parse<{ service_item_id: string; quantity?: number; serve_at?: string; note?: string }[]>(b.items_json, [])) {
-    const si = db.get<{ name: string; code: string }>(
-      'SELECT i.name, t.code FROM service_items i JOIN service_types t ON t.id = i.service_type_id WHERE i.id = $id', { id: it.service_item_id });
-    if (si) add(si.code, { name: si.name, quantity: it.quantity ?? b.participants, serve_at: it.serve_at ?? null, note: it.note ?? null, service_item_id: it.service_item_id });
+  const itemsIn = parse<{ service_item_id: string; quantity?: number; serve_at?: string; note?: string; zone_id?: string | null }[]>(b.items_json, []);
+  const meals = new Map(planMeals(db, itemsIn, b.participants).map((m) => [m.service_item_id, m]));
+  for (const it of itemsIn) {
+    const si = db.get<{ name: string; code: string; pack_label: string | null }>(
+      'SELECT i.name, t.code, i.pack_label FROM service_items i JOIN service_types t ON t.id = i.service_type_id WHERE i.id = $id', { id: it.service_item_id });
+    const meal = meals.get(it.service_item_id);
+    if (si) add(si.code, {
+      name: si.pack_label ? `${si.name} (${si.pack_label})` : si.name, quantity: it.quantity ?? b.participants, serve_at: it.serve_at ?? null,
+      until: meal?.end_at ?? null, place: meal?.zone.name ?? null, note: it.note ?? null, service_item_id: it.service_item_id,
+    });
   }
   if (slots.length) add('cleaning', { name: 'Прибирання після заходу', quantity: null, note: out.has('catering') ? 'Був кейтеринг' : null });
   if (b.event_kind === 'external') add('security', { name: 'Пропуски для гостей', quantity: b.participants });
@@ -70,7 +77,7 @@ function payload(db: Db, b: BookingLike, slots: SlotLike[], items: RequestItem[]
     dietary_notes: b.dietary_notes,
     notes: b.notes,
     responsible: { name: b.responsible_name, phone: b.responsible_phone },
-    slots: slots.map((s) => ({ room: db.get<{ name: string }>('SELECT name FROM rooms WHERE id = $id', { id: s.room_id })?.name, start_at: s.start_at, end_at: s.end_at })),
+    slots: slots.map((s) => ({ room: s.room_id ? db.get<{ name: string }>('SELECT name FROM rooms WHERE id = $id', { id: s.room_id })?.name : 'зал уточнюється', start_at: s.start_at, end_at: s.end_at })),
     items,
   };
 }
@@ -237,3 +244,72 @@ export function cancelAllForBooking(db: Db, actor: Actor, bookingId: string, why
 }
 
 export const lateCancelThreshold = (db: Db) => getSettings(db).late_cancellation_working_days;
+
+// ---------- Постачальники [П-44] ----------
+// Кейтеринг можна замовити двома шляхами: через Д.Сервіс (служба отримує запит у системі і виконує) або листом напряму
+// постачальнику з довідника. Лист складає система з даних заявки; підтвердження постачальника адміністратор позначає вручну.
+
+export interface OrderInput { channel: 'service' | 'supplier'; supplier_id?: string | null; note?: string | null; preview?: boolean }
+
+export function supplierLetter(db: Db, actor: Actor, requestId: string, supplierId: string, note?: string | null) {
+  const r = db.get<any>(`SELECT r.*, t.code, t.name AS type_name FROM service_requests r JOIN service_types t ON t.id = r.service_type_id WHERE r.id = $id`, { id: requestId });
+  if (!r) throw notFound('Запит');
+  const sup = db.get<any>('SELECT * FROM suppliers WHERE id = $id', { id: supplierId });
+  if (!sup || !sup.is_active || sup.service_code !== r.code) throw new ApiError(400, 'bad_supplier', 'Оберіть постачальника цієї послуги зі списку');
+  if (!sup.email) throw new ApiError(400, 'supplier_no_email', `У постачальника «${sup.name}» не вказано пошту — додайте її в налаштуваннях`);
+  const b = db.get<any>('SELECT * FROM bookings WHERE id = $id', { id: r.booking_id });
+  const slots = db.all<SlotLike>('SELECT room_id, start_at, end_at FROM booking_slots WHERE booking_id = $b ORDER BY start_at', { b: r.booking_id });
+  const items = parse<RequestItem[]>(r.items_json, []);
+  const first = slots[0];
+  const date = first ? kyiv(first.start_at).toFormat('dd.MM.yyyy') : '';
+  const people = b.participants;
+  const line = (i: RequestItem) => {
+    const time = i.serve_at ? `, подача о ${kyiv(i.serve_at).toFormat('HH:mm')}${i.until ? `–${kyiv(i.until).toFormat('HH:mm')}` : ''}` : '';
+    return `— ${i.name}${i.quantity ? `: ${i.quantity}` : ''}${time}${i.place ? `, ${i.place}` : ''}`;
+  };
+  const subject = `Замовлення: ${r.type_name.toLowerCase()} на ${date}, ${people} осіб — Академія ДТЕК`;
+  const lines = [
+    `Добрий день${sup.contact_name ? ', ' + sup.contact_name : ''}!`,
+    `Академія ДТЕК замовляє ${r.type_name.toLowerCase()} для заходу «${b.title}» (${b.number}), ${date}, ${people} учасників.`,
+    'Що потрібно:',
+    ...items.map(line),
+    ...(b.dietary_notes ? [`Дієтичні потреби: ${b.dietary_notes}.`] : []),
+    ...(note?.trim() ? [note.trim()] : []),
+    `Контакт на місці: ${b.responsible_name}${b.responsible_phone ? ', ' + b.responsible_phone : ''}.`,
+    'Будь ласка, підтвердьте замовлення і вартість відповіддю на цей лист.',
+    `${actor.name}, Академія ДТЕК${actor.email ? ', ' + actor.email : ''}`,
+  ];
+  return { r, sup, b, slots, items, to: sup.email as string, to_name: sup.name as string, subject, text: lines.join('\n'), lines };
+}
+
+export function orderRequest(db: Db, actor: Actor, id: string, input: OrderInput) {
+  const r = db.get<any>(`SELECT r.*, t.code, t.name AS type_name FROM service_requests r JOIN service_types t ON t.id = r.service_type_id WHERE r.id = $id`, { id });
+  if (!r) throw notFound('Запит');
+  const own = actor.serviceTypeCodes.includes(r.code);
+  if (!(actor.perms.has('service.manage') || (actor.perms.has('service.update.own_type') && own))) throw new ApiError(403, 'forbidden', 'Замовляти може адміністратор або координатор цієї служби');
+  if (['done', 'cancelled'].includes(r.status)) throw badState('Запит уже закрито');
+  if (input.channel === 'service') {
+    if (input.preview) return { preview: null };
+    db.update('service_requests', id, { channel: 'service', supplier_id: null });
+    if (r.status === 'planned') sendRequest(db, actor, id);
+    else audit(db, actor, { category: 'services', action: 'channel', entityType: 'service_request', entityId: id, summary: `Запит «${r.type_name}» виконує Д.Сервіс` });
+    return { preview: null };
+  }
+  if (!input.supplier_id) throw new ApiError(400, 'supplier_required', 'Оберіть постачальника');
+  const L = supplierLetter(db, actor, id, input.supplier_id, input.note);
+  if (input.preview) return { preview: { to: L.to, to_name: L.to_name, subject: L.subject, text: L.text } };
+  const now = nowIso();
+  // лист іде в ту саму чергу пошти; на демо-стенді адреси постачальників вигадані — лист видно лише в «Скриньці демо»
+  const real = realMailEnabled(db) && !/@example\.(com|test)$/i.test(L.to);
+  db.insert('notifications', {
+    id: newId(), user_id: null, to_email: L.to, template: 'supplier_order', subject: L.subject, body_text: L.text,
+    link_path: null, link_kind: 'app', button_label: null, entity_type: 'service_request', entity_id: id, created_at: now,
+    mail_status: real ? 'queued' : 'none', mail_next_at: real ? now : null,
+  });
+  db.update('service_requests', id, {
+    channel: 'supplier', supplier_id: L.sup.id, ordered_at: now,
+    ...(r.status === 'planned' ? { status: 'sent', sent_at: now, payload_json: json(payload(db, L.b, L.slots, L.items)) } : {}),
+  });
+  audit(db, actor, { category: 'services', action: 'ordered', entityType: 'service_request', entityId: id, summary: `Замовлення «${r.type_name}» надіслано постачальнику ${L.sup.name} (${L.to})` });
+  return { preview: null };
+}

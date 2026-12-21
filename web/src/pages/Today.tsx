@@ -5,6 +5,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { api, call, type S } from '../api/client';
 import { useInvalidate } from '../api/queries';
 import { BookingLine } from '../features/BookingLine';
+import { MealsPanel } from '../features/MealsPanel';
 import { CancelDialog, HoldDialog, RejectDialog, WarningsConfirm, useApprove } from '../features/actions';
 import { hm, kyiv, nowKyiv, plural, relative } from '../lib/format';
 import { Btn, Empty, ErrorNotice, Icon, PageHead, Panel, Skeleton, StatusBadge, cx } from '../ui/ui';
@@ -67,6 +68,7 @@ export function Today() {
           <ServicesPanel problems={t?.service_problems ?? []} escalations={t?.escalations ?? []} loading={today.isPending} />
           <HoldsPanel holds={t?.holds_expiring ?? []} />
           <EventsToday events={t?.events ?? []} loading={today.isPending} />
+          <MealsPanel />
         </div>
       </div>
     </div>

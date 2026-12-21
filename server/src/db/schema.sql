@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS companies (
   name TEXT NOT NULL,
   short_name TEXT NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('internal','external','academy')),
+  segment TEXT CHECK (segment IN ('key','other')),          -- для зовнішніх: ключовий клієнт чи інший
   is_active INTEGER NOT NULL DEFAULT 1,
   busy_visibility_override TEXT CHECK (busy_visibility_override IN ('titles','busy_only'))
 );
@@ -168,6 +169,22 @@ CREATE TABLE IF NOT EXISTS service_items (
   room_codes_json TEXT,
   visible_to_customer INTEGER NOT NULL DEFAULT 1,
   is_active INTEGER NOT NULL DEFAULT 1,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  meal_kind TEXT CHECK (meal_kind IN ('coffee','lunch')),  -- кава-пауза чи обід: займає зону харчування на duration_min
+  duration_min INTEGER,
+  pack_label TEXT,                                          -- як рахується: «пачка 50 арк.», «набір 4 кольори»
+  suggest_with_json TEXT                                    -- пропонувати разом з обладнанням: ["eq-flipchart"]
+);
+
+-- Зони харчування: де подають кава-паузи й обіди. Групи в одній зоні не перетинаються в часі.
+CREATE TABLE IF NOT EXISTS catering_zones (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  floor INTEGER,
+  capacity INTEGER NOT NULL CHECK (capacity > 0),
+  room_id TEXT REFERENCES rooms(id),                        -- якщо зона — це зал (Дзен-сад)
+  note TEXT,
+  is_active INTEGER NOT NULL DEFAULT 1,
   sort_order INTEGER NOT NULL DEFAULT 0
 );
 
@@ -194,6 +211,7 @@ CREATE TABLE IF NOT EXISTS bookings (
   respond_by TEXT,
   respond_overdue_notified INTEGER NOT NULL DEFAULT 0,
   needs_review INTEGER NOT NULL DEFAULT 0,
+  room_keep INTEGER NOT NULL DEFAULT 0,      -- замовник просить зберегти саме цей зал; інакше адміністратор може перенести
   layout_type TEXT,
   layout_note TEXT,
   equipment_json TEXT NOT NULL DEFAULT '[]',       -- [{equipment_type_id, quantity}]
@@ -221,7 +239,7 @@ CREATE INDEX IF NOT EXISTS bookings_company ON bookings(company_id);
 CREATE TABLE IF NOT EXISTS booking_slots (
   id TEXT PRIMARY KEY,
   booking_id TEXT NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
-  room_id TEXT NOT NULL REFERENCES rooms(id),
+  room_id TEXT REFERENCES rooms(id),          -- NULL: зал призначить адміністратор
   start_at TEXT NOT NULL,
   end_at TEXT NOT NULL,
   buffer_before_min INTEGER NOT NULL,
@@ -245,6 +263,19 @@ CREATE TABLE IF NOT EXISTS change_requests (
   decided_by TEXT, decided_at TEXT, decision_note TEXT
 );
 
+-- Постачальники послуг (поки — кейтерингу): замовлення можна надіслати їм листом напряму [П-44]
+CREATE TABLE IF NOT EXISTS suppliers (
+  id TEXT PRIMARY KEY,
+  service_code TEXT NOT NULL,          -- service_types.code, напр. catering
+  name TEXT NOT NULL,
+  contact_name TEXT,
+  email TEXT,
+  phone TEXT,
+  note TEXT,                           -- що вміють, мінімальне замовлення, за скільки замовляти
+  is_active INTEGER NOT NULL DEFAULT 1,
+  sort_order INTEGER NOT NULL DEFAULT 0
+);
+
 CREATE TABLE IF NOT EXISTS service_requests (
   id TEXT PRIMARY KEY,
   booking_id TEXT NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
@@ -263,6 +294,9 @@ CREATE TABLE IF NOT EXISTS service_requests (
   assignee_id TEXT,
   provider_comment TEXT,
   payload_json TEXT,
+  channel TEXT CHECK (channel IN ('service','supplier')),   -- як замовлено: через Д.Сервіс (служба виконує) чи листом напряму постачальнику
+  supplier_id TEXT REFERENCES suppliers(id),
+  ordered_at TEXT,                                          -- коли лист-замовлення пішов постачальнику
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS sr_booking ON service_requests(booking_id);

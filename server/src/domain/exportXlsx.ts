@@ -32,7 +32,7 @@ export async function exportXlsx(db: Db, a: Actor, cut: ExportCut, f: StatsFilte
   wb.creator = 'AcademyBooking';
   const params = wb.addWorksheet('Параметри');
   params.columns = [{ header: 'Параметр', key: 'k', width: 28 }, { header: 'Значення', key: 'v', width: 50 }];
-  const companyName = f.company_id ? db.get<{ name: string }>('SELECT name FROM companies WHERE id = $id', { id: f.company_id })?.name : 'усі';
+  const companyName = f.company_id ? db.get<{ name: string }>("SELECT CASE kind WHEN 'external' THEN name ELSE short_name END AS name FROM companies WHERE id = $id", { id: f.company_id })?.name : 'усі';
   const roomName = f.room_id ? db.get<{ name: string }>('SELECT name FROM rooms WHERE id = $id', { id: f.room_id })?.name : 'усі';
   const userName = f.user_id ? db.get<{ full_name: string }>('SELECT full_name FROM users WHERE id = $id', { id: f.user_id })?.full_name : 'усі';
   params.addRows([
@@ -59,7 +59,7 @@ export async function exportXlsx(db: Db, a: Actor, cut: ExportCut, f: StatsFilte
       { header: 'Пізнє скасування', key: 'late', width: 10 },
     ];
     for (const b of bookings)
-      for (const s of db.all<any>('SELECT s.*, r.name AS room FROM booking_slots s JOIN rooms r ON r.id = s.room_id WHERE s.booking_id = $b ORDER BY s.start_at', { b: b.id }))
+      for (const s of db.all<any>("SELECT s.*, COALESCE(r.name, 'зал не призначено') AS room FROM booking_slots s LEFT JOIN rooms r ON r.id = s.room_id WHERE s.booking_id = $b ORDER BY s.start_at", { b: b.id }))
         ws.addRow({
           number: b.number, title: b.title, status: STATUS[b.status], company: b.company, kind: b.event_kind === 'external' ? 'зовнішній' : 'внутрішній', format: b.event_format,
           room: s.room, start: dt(s.start_at), end: dt(s.end_at), hours: Math.round(((new Date(s.end_at).getTime() - new Date(s.start_at).getTime()) / 3600000) * 10) / 10,
@@ -80,7 +80,7 @@ export async function exportXlsx(db: Db, a: Actor, cut: ExportCut, f: StatsFilte
   if (cut === 'utilization') {
     const d = dashboard(db, f);
     ws.columns = [{ header: 'Зал', key: 'room', width: 20 }, { header: 'Заходів', key: 'events', width: 10 }, { header: 'Заброньовано, год', key: 'booked', width: 16 },
-      { header: 'Робочих годин', key: 'available', width: 14 }, { header: 'Завантаження, %', key: 'pct', width: 15 }, { header: 'Скасовано, год', key: 'lost', width: 14 }];
+      { header: 'Норма, год', key: 'available', width: 14 }, { header: 'Завантаження, %', key: 'pct', width: 15 }, { header: 'Скасовано, год', key: 'lost', width: 14 }];
     for (const u of d.utilization) ws.addRow({ room: u.room_name, events: u.events, booked: u.booked_hours, available: u.available_hours, pct: u.utilization_pct, lost: u.cancelled_hours });
   }
   if (cut === 'cancellations') {

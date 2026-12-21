@@ -86,6 +86,8 @@ img{max-width:100%}
 .facts dd{margin:0}
 .facts--wide > div{grid-template-columns:180px minmax(0,1fr)}
 .ab-table .sub{display:block}
+.linklike{all:unset;cursor:pointer;text-decoration:underline;text-decoration-color:var(--ab-n-300);text-underline-offset:3px}
+.linklike:focus-visible{outline:2px solid var(--ab-focus);outline-offset:2px}
 .ab-table td.actions .ab-btn+.ab-btn{margin-left:4px}
 
 /* ---------- Вхід ---------- */
@@ -127,6 +129,8 @@ img{max-width:100%}
 .mini-list a{text-decoration:none}
 .mini-list a:hover{text-decoration:underline}
 .day-list{list-style:none;margin:0;padding:0}
+.meals{display:flex;flex-direction:column;gap:14px}
+.meals__zone{margin:0 0 6px;font-size:var(--ab-fs-sm);font-weight:var(--ab-fw-semibold)}
 .day-list li{display:grid;grid-template-columns:88px minmax(0,1fr) auto;gap:10px;align-items:start;padding:8px 0;border-top:var(--ab-border);font-size:var(--ab-fs-sm)}
 .day-list li:first-child{border-top:0;padding-top:0}
 .day-list time{font-weight:var(--ab-fw-semibold)}
@@ -229,6 +233,12 @@ a.chip:hover{box-shadow:0 0 0 2px var(--ab-yellow)}
 .ab-service{grid-template-columns:22px minmax(0,1.6fr) auto minmax(0,1fr) auto}
 .svc-check{width:16px;height:16px;margin:0;accent-color:var(--ab-black)}
 .svc-time{width:110px}
+.pad-b{margin:0 0 var(--ab-s-2)}
+/* зона харчування під рядком кава-паузи / обіду */
+.svc-meal{display:flex;flex-direction:column;gap:8px;padding:0 0 12px 34px;border-bottom:var(--ab-border)}
+.svc-meal__zone{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.svc-meal__zone .ab-input{min-width:260px}
+.svc-meal__times{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
 
 /* ---------- Картка заявки ---------- */
 .status-line{display:flex;gap:8px;align-items:center;margin:0 0 var(--ab-s-4);font-weight:var(--ab-fw-semibold)}
@@ -331,7 +341,7 @@ details summary{cursor:pointer}
 @media (max-width:640px){
   .page{padding:var(--ab-s-4) var(--ab-s-3)}
   .page-head h1{font-size:var(--ab-fs-xl)}
-  .ab-logo small,.demo-mark,.ab-header__user .who{display:none}
+  .ab-logo__name,.demo-mark,.ab-header__user .who{display:none}
   .form-grid,.form-grid--3{grid-template-columns:minmax(0,1fr)}
   .span-2,.span-3{grid-column:auto}
   .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -355,3 +365,42 @@ details summary{cursor:pointer}
   .app__side,.app__head,.wizard-foot,.bell{display:none}
   .app{display:block}
 }
+
+/* календар: підпис і фільтри; невідібрані події приглушені, щоб зайнятість лишалась видимою */
+.cal-filters{margin-top:-6px}
+.cal-filter{min-width:190px;max-width:260px}
+.ab-ev.is-dim,.chip.is-dim{opacity:.28}
+.ab-ev.is-dim:hover,.chip.is-dim:hover{opacity:.7}
+
+/* логотип Академії: картинка з брендбуку, поруч назва сервісу через тонкий роздільник */
+.ab-logo__img{display:block;height:22px;width:auto}
+.ab-logo__name{padding-left:12px;border-left:1px solid var(--ab-line-strong);font-weight:var(--ab-fw-regular);font-size:var(--ab-fs-sm);color:var(--ab-text-muted)}
+
+/* форма: «зберегти зал» і варіант «зал підбере адміністратор» */
+.keep{display:flex;gap:10px;align-items:flex-start;margin-top:var(--ab-s-3);cursor:pointer}
+.keep input{margin-top:3px}
+.keep small{display:block;color:var(--ab-text-muted);font-size:var(--ab-fs-xs);margin-top:2px}
+.ab-room__img--any{display:flex;align-items:center;justify-content:center;color:var(--ab-text-muted);border:1px dashed var(--ab-line-strong);background:var(--ab-surface)}
+/* календар: заявки без залу і щільна зміна між заходами */
+.ab-cal__room--none b{color:var(--ab-text-muted)}
+.cal-tight{position:absolute;top:4px;bottom:4px;border-left:2px dashed var(--ab-warning);border-right:2px dashed var(--ab-warning);background:transparent;pointer-events:auto;z-index:1}
+.cal-tight span{position:absolute;bottom:-2px;left:50%;transform:translateX(-50%);font-size:10px;line-height:1;padding:1px 3px;background:var(--ab-surface);color:var(--ab-text);white-space:nowrap;border-radius:2px}
+.lg--tight{border-left:2px dashed var(--ab-warning);border-right:2px dashed var(--ab-warning);background:transparent}
+
+/* розміщення дня */
+.place-sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:var(--ab-s-3)}
+.place-sum>div{background:var(--ab-surface);border:1px solid var(--ab-line);border-radius:var(--ab-r-2);padding:12px 14px;display:flex;flex-direction:column;gap:2px}
+.place-sum b{font-size:var(--ab-fs-xl);font-weight:var(--ab-fw-semibold)}
+.place-sum span{font-size:var(--ab-fs-sm);color:var(--ab-text-muted)}
+.place-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.place-list li{display:flex;flex-direction:column;gap:4px;padding:10px 0;border-top:1px solid var(--ab-line)}
+.place-list li:first-child{border-top:0}
+.place-list .ab-btn{align-self:flex-start;margin-top:4px}
+.h-sec{margin:0;font-size:var(--ab-fs-md);font-weight:var(--ab-fw-semibold)}
+
+/* замовлення постачальнику */
+.order{display:flex;flex-direction:column;gap:var(--ab-s-3);margin-top:var(--ab-s-3);padding:var(--ab-s-3);border:1px solid var(--ab-line);border-radius:var(--ab-r-2);background:var(--ab-surface)}
+.order__sup{align-self:flex-end;padding-bottom:8px}
+.order__letter{border-left:3px solid var(--ab-yellow);padding:8px 12px;background:var(--ab-n-50)}
+.order__letter pre{margin:6px 0 0;white-space:pre-wrap;font:inherit;font-size:var(--ab-fs-sm)}
+.sup-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:var(--ab-s-3)}

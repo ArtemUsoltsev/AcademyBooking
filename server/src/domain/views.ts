@@ -8,7 +8,7 @@ import { getSettings } from './settings.ts';
 import { layoutName } from './services.ts';
 import { kyiv, nowIso } from './time.ts';
 
-const company = (db: Db, id: string) => db.get<{ id: string; name: string; short_name: string; kind: string }>('SELECT id, name, short_name, kind FROM companies WHERE id = $id', { id });
+const company = (db: Db, id: string) => db.get<{ id: string; name: string; short_name: string; kind: string; segment: string | null }>('SELECT id, name, short_name, kind, segment FROM companies WHERE id = $id', { id });
 const userName = (db: Db, id: string | null) => (id ? db.get<{ full_name: string }>('SELECT full_name FROM users WHERE id = $id', { id })?.full_name ?? null : null);
 
 export function bookingSummary(db: Db, b: BookingRow) {
@@ -37,16 +37,16 @@ export function bookingSummary(db: Db, b: BookingRow) {
   };
 }
 
-const roomName = (db: Db, id: string) => db.get<{ name: string }>('SELECT name FROM rooms WHERE id = $id', { id })?.name ?? '';
+const roomName = (db: Db, id: string | null) => (id ? db.get<{ name: string }>('SELECT name FROM rooms WHERE id = $id', { id })?.name ?? '' : 'Зал не призначено');
 
 /** Короткий перелік ризиків для черги погодження (зламане обладнання, Дзен-сад, позаробочий час…). */
 function risks(db: Db, b: BookingRow) {
   if (!['pending', 'tentative'].includes(b.status)) return [];
   const res = new Rules(db).check({
     slots: getSlots(db, b.id), participants: b.participants, layout_type: b.layout_type, equipment: parse(b.equipment_json, []),
-    exclude_booking_id: b.id, allow_past: true,
+    items: parse(b.items_json, []), exclude_booking_id: b.id, allow_past: true,
   });
-  return res.violations.filter((v) => v.code !== 'ALTERNATIVES').map((v) => ({ code: v.code, level: v.level, message: v.message }));
+  return res.violations.filter((v) => v.code !== 'ALTERNATIVES').map((v) => ({ code: v.code, level: v.level, message: v.message, conflict_booking_id: v.conflict_booking_id ?? null }));
 }
 
 export function bookingDetail(db: Db, a: Actor, id: string) {
@@ -55,7 +55,7 @@ export function bookingDetail(db: Db, a: Actor, id: string) {
   const slots = getSlots(db, id);
   const showServices = can(a, 'service.view.all') || canSeeDetails(a, b);
   const requests = showServices
-    ? db.all<any>(`SELECT r.*, t.code, t.name AS type_name FROM service_requests r JOIN service_types t ON t.id = r.service_type_id WHERE r.booking_id = $b ORDER BY t.sort_order`, { b: id })
+    ? db.all<any>(`SELECT r.*, t.code, t.name AS type_name, sp.name AS supplier_name, sp.email AS supplier_email FROM service_requests r JOIN service_types t ON t.id = r.service_type_id LEFT JOIN suppliers sp ON sp.id = r.supplier_id WHERE r.booking_id = $b ORDER BY t.sort_order`, { b: id })
         .map(serviceRequestView)
     : [];
   const history = db.all<any>(`SELECT a.*, u.full_name AS actor_name, o.full_name AS on_behalf_name FROM audit a
@@ -72,7 +72,7 @@ export function bookingDetail(db: Db, a: Actor, id: string) {
   const changeRequests = db.all<any>('SELECT * FROM change_requests WHERE booking_id = $b ORDER BY requested_at DESC', { b: id })
     .map((c) => ({ id: c.id, status: c.status, requested_by_name: userName(db, c.requested_by), requested_at: c.requested_at, reason: c.reason, changes: parse(c.changes_json, {}), decided_at: c.decided_at, decision_note: c.decision_note }));
   const check = ['draft', 'pending', 'tentative', 'confirmed'].includes(b.status)
-    ? new Rules(db).check({ slots, participants: b.participants, layout_type: b.layout_type, equipment: parse(b.equipment_json, []), items: parse(b.items_json, []), exclude_booking_id: id, allow_past: true })
+    ? new Rules(db).check({ slots, participants: b.participants, layout_type: b.layout_type, equipment: parse(b.equipment_json, []), items: parse(b.items_json, []), exclude_booking_id: id, allow_past: true, soft_conflicts: b.status === 'pending' && !can(a, 'booking.approve') })
     : null;
   return {
     ...bookingSummary(db, b),
@@ -88,6 +88,7 @@ export function bookingDetail(db: Db, a: Actor, id: string) {
     buffer_extension_min: b.buffer_extension_min,
     buffer_extension_reason: b.buffer_extension_reason,
     buffer_extension_approved: !!b.buffer_extension_approved,
+    room_keep: !!b.room_keep,
     slots: slots.map((s) => ({ ...s, room_name: roomName(db, s.room_id) })),
     approved_by_name: userName(db, b.approved_by),
     approved_on_behalf_of_name: userName(db, b.approved_on_behalf_of),
@@ -135,6 +136,9 @@ export function serviceRequestView(r: any) {
     changes: parse(r.changes_json, []),
     provider_comment: r.provider_comment,
     details: parse(r.payload_json, null),
+    channel: r.channel ?? null,
+    supplier: r.supplier_id ? { id: r.supplier_id, name: r.supplier_name ?? '', email: r.supplier_email ?? null } : null,
+    ordered_at: r.ordered_at ?? null,
   };
 }
 
@@ -155,6 +159,9 @@ export function calendar(db: Db, a: Actor, from: string, to: string, roomIds?: s
     return db.get<{ busy_visibility_override: string | null }>('SELECT busy_visibility_override FROM companies WHERE id = $id', { id: a.companyId })?.busy_visibility_override ?? s.busy_visibility;
   };
   const mode = companyMode(a.companyId ?? '');
+  const names = new Map<string, string>();
+  const userName = (id: string) => names.get(id) ?? names.set(id, db.get<{ full_name: string }>('SELECT full_name FROM users WHERE id = $id', { id })?.full_name ?? '').get(id)!;
+  const clientGroup = (c: { kind: string; segment?: string | null } | undefined) => (!c ? null : c.kind === 'external' ? (c.segment === 'key' ? 'key' : 'other') : 'business');
 
   const events = rows.map((r) => {
     const full = canSeeDetails(a, r);
@@ -163,11 +170,14 @@ export function calendar(db: Db, a: Actor, from: string, to: string, roomIds?: s
       const c = company(db, r.company_id);
       return {
         ...base, visibility: 'full', booking_id: r.booking_id, number: r.number, title: r.title, status: r.status, needs_review: !!r.needs_review,
-        hold_until: r.hold_until, company_short_name: c?.short_name ?? null, participants: r.participants ?? r.booking_participants,
+        hold_until: r.hold_until, company_short_name: c?.short_name ?? null, company_id: r.company_id, client_group: clientGroup(c),
+        organizer: r.created_by ? { id: r.created_by, name: userName(r.created_by) } : null,
+        contact: r.responsible_user_id ? { id: r.responsible_user_id, name: userName(r.responsible_user_id) } : r.responsible_name ? { id: null, name: r.responsible_name } : r.created_by ? { id: r.created_by, name: userName(r.created_by) } : null,
+        participants: r.participants ?? r.booking_participants,
         responsible_name: r.responsible_name, is_mine: r.created_by === a.userId || r.responsible_user_id === a.userId,
       };
     }
-    if (mode === 'titles') return { ...base, visibility: 'title', title: r.title, company_short_name: company(db, r.company_id)?.short_name ?? null, status: 'busy' };
+    if (mode === 'titles') { const c = company(db, r.company_id); return { ...base, visibility: 'title', title: r.title, company_short_name: c?.short_name ?? null, client_group: clientGroup(c), status: 'busy' }; }
     return { ...base, visibility: 'busy', status: 'busy' };
   });
 

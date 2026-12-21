@@ -107,6 +107,89 @@ paths:
       summary: Довідники для форм — бізнеси, служби, позиції, обладнання, розстановки, причини скасування
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Reference' } } } }
+  /companies:
+    post:
+      operationId: createCompany
+      tags: [reference]
+      summary: Новий зовнішній клієнт (ключовий або інший). Право settings.manage
+      requestBody:
+        required: true
+        content: { application/json: { schema: { allOf: [{ $ref: '#/components/schemas/CompanyInput' }, { required: [name, short_name, segment] }] } } }
+      responses:
+        '201': { description: Створено, content: { application/json: { schema: { $ref: '#/components/schemas/Company' } } } }
+  /companies/{company_id}:
+    patch:
+      operationId: updateCompany
+      tags: [reference]
+      summary: Змінити клієнта чи бізнес — назви; для зовнішніх — ключовий / інший; is_active = false прибирає з форм. Право settings.manage
+      parameters:
+        - { name: company_id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/CompanyInput' } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Company' } } } }
+  /suppliers:
+    get:
+      operationId: listSuppliers
+      tags: [services]
+      summary: Постачальники послуг (кейтеринг тощо). Адміністратор і координатори служб
+      parameters:
+        - { name: service_code, in: query, schema: { type: string } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Supplier' } } } } }
+    post:
+      operationId: createSupplier
+      tags: [services]
+      summary: Новий постачальник. Право settings.manage
+      requestBody:
+        required: true
+        content: { application/json: { schema: { allOf: [{ $ref: '#/components/schemas/SupplierInput' }, { required: [service_code, name] }] } } }
+      responses:
+        '201': { description: Створено, content: { application/json: { schema: { $ref: '#/components/schemas/Supplier' } } } }
+  /suppliers/{supplier_id}:
+    patch:
+      operationId: updateSupplier
+      tags: [services]
+      summary: Змінити постачальника; is_active = false прибирає зі списку вибору. Право settings.manage
+      parameters:
+        - { name: supplier_id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/SupplierInput' } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Supplier' } } } }
+  /service-items:
+    post:
+      operationId: createServiceItem
+      tags: [reference]
+      summary: Нова позиція каталогу послуг (канцтовари, кейтеринг тощо). Право settings.manage
+      requestBody:
+        required: true
+        content: { application/json: { schema: { allOf: [{ $ref: '#/components/schemas/ServiceItemInput' }, { required: [service_code, name, unit] }] } } }
+      responses:
+        '201': { description: Створено, content: { application/json: { schema: { $ref: '#/components/schemas/ServiceItem' } } } }
+  /service-items/{item_id}:
+    patch:
+      operationId: updateServiceItem
+      tags: [reference]
+      summary: Змінити позицію каталогу; is_active = false прибирає її з форми, наявні заявки не зачіпає. Право settings.manage
+      parameters:
+        - { name: item_id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/ServiceItemInput' } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/ServiceItem' } } } }
+  /meals:
+    get:
+      operationId: getMealSchedule
+      tags: [services]
+      summary: Графік харчування на день — хто, коли і де п'є каву чи обідає (адміністрація, керівник, служба кейтерингу)
+      parameters:
+        - { name: date, in: query, required: true, schema: { type: string, format: date } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/MealSchedule' } } } }
   /users:
     get:
       operationId: listUsers
@@ -212,6 +295,31 @@ paths:
         content: { application/json: { schema: { $ref: '#/components/schemas/CheckInput' } } }
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/CheckResult' } } } }
+  /placement:
+    get:
+      operationId: getPlacement
+      tags: [bookings]
+      summary: Розміщення дня — усі заходи дня і пропозиція, як розвести їх по залах (за кількістю людей і часом, з поділом великих зал). Право booking.approve
+      parameters:
+        - { name: date, in: query, required: true, schema: { type: string, format: date } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Placement' } } } }
+  /placement/apply:
+    post:
+      operationId: applyPlacement
+      tags: [bookings]
+      summary: Перенести вибрані заходи в запропоновані зали (кожна заявка змінюється звичайним шляхом — з журналом і листом замовнику)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [moves]
+              properties:
+                moves: { type: array, minItems: 1, items: { type: object, required: [slot_id, room_id], properties: { slot_id: { type: string }, room_id: { type: string } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { applied: { type: integer }, booking_ids: { type: array, items: { type: string } } } } } } }
   /calendar:
     get:
       operationId: getCalendar
@@ -471,6 +579,34 @@ paths:
       x-permission: service.manage
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/ServiceRequest' } } } }
+  /service-requests/{id}/order:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      operationId: orderServiceRequest
+      tags: [services]
+      summary: 'Замовити: через Д.Сервіс (запит службі в системі) або листом напряму постачальнику. preview = true — лише показати лист'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [channel]
+              properties:
+                channel: { type: string, enum: [service, supplier] }
+                supplier_id: { type: [string, 'null'] }
+                note: { type: [string, 'null'], maxLength: 1000, description: Додатковий рядок у листі }
+                preview: { type: boolean }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  preview: { type: [object, 'null'], properties: { to: { type: string }, to_name: { type: string }, subject: { type: string }, text: { type: string } } }
+                  request: { $ref: '#/components/schemas/ServiceRequest' }
   /service-requests/{id}/cancel:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:
@@ -889,27 +1025,131 @@ components:
         roles: { type: array, items: { $ref: '#/components/schemas/Role' } }
     Reference:
       type: object
-      required: [companies, service_types, service_items, equipment_types, layouts, cancellation_reasons, event_formats]
+      required: [companies, service_types, service_items, catering_zones, equipment_types, layouts, cancellation_reasons, event_formats]
       properties:
-        companies: { type: array, items: { type: object, properties: { id: { type: string }, name: { type: string }, short_name: { type: string }, kind: { type: string, enum: [internal, external, academy] } } } }
+        companies: { type: array, items: { $ref: '#/components/schemas/Company' } }
         service_types: { type: array, items: { type: object, properties: { id: { type: string }, code: { type: string }, name: { type: string }, lead_working_days: { type: integer }, accept_sla_working_hours: { type: integer }, is_auto: { type: boolean } } } }
-        service_items:
-          type: array
-          items:
-            type: object
-            properties:
-              id: { type: string }
-              service_code: { type: string }
-              name: { type: string }
-              unit: { type: string, enum: [per_person, per_hour, per_item, fixed] }
-              min_lead_working_days: { type: integer }
-              change_until_working_days: { type: integer }
-              free_cancel_until_working_days: { type: integer }
-              room_codes: { type: [array, 'null'], items: { type: string } }
+        service_items: { type: array, items: { $ref: '#/components/schemas/ServiceItem' } }
+        catering_zones: { type: array, items: { $ref: '#/components/schemas/CateringZone' } }
         equipment_types: { type: array, items: { type: object, properties: { id: { type: string }, name: { type: string }, category: { type: string }, is_critical: { type: boolean }, is_portable: { type: boolean } } } }
         layouts: { type: array, items: { type: object, properties: { code: { type: string }, name: { type: string } } } }
         cancellation_reasons: { type: array, items: { type: object, properties: { id: { type: string }, name: { type: string } } } }
         event_formats: { type: array, items: { type: string } }
+    Placement:
+      type: object
+      required: [date, rooms, items, moves, unplaced, tight]
+      properties:
+        date: { type: string }
+        turnover_warn_min: { type: integer }
+        rooms: { type: array, items: { type: object, properties: { id: { type: string }, name: { type: string }, capacity: { type: integer }, parent_room_id: { type: [string, 'null'] }, movable: { type: boolean, description: 'false — спільний простір чи зал «лише разом з»: помічник його не чіпає' } } } }
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              slot_id: { type: string }
+              booking_id: { type: string }
+              number: { type: string }
+              title: { type: string }
+              status: { type: string }
+              company_short_name: { type: [string, 'null'] }
+              participants: { type: integer }
+              start_at: { type: string }
+              end_at: { type: string }
+              room_id: { type: [string, 'null'] }
+              room_name: { type: string }
+              room_keep: { type: boolean }
+              proposed_room_id: { type: [string, 'null'] }
+        moves:
+          type: array
+          items: { type: object, properties: { slot_id: { type: string }, booking_id: { type: string }, from_room_id: { type: [string, 'null'] }, from_room_name: { type: string }, to_room_id: { type: string }, to_room_name: { type: string }, reason: { type: string } } }
+        unplaced:
+          type: array
+          items: { type: object, properties: { slot_id: { type: string }, booking_id: { type: string }, reason: { type: string }, other_days: { type: array, items: { type: object, properties: { date: { type: string }, room_id: { type: string }, room_name: { type: string } } } } } }
+        tight:
+          type: array
+          items: { type: object, properties: { room_id: { type: string }, room_name: { type: string }, before_booking_id: { type: string }, after_booking_id: { type: string }, end_at: { type: string }, start_at: { type: string }, gap_min: { type: integer } } }
+    Company:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        short_name: { type: string }
+        kind: { type: string, enum: [internal, external, academy] }
+        segment: { type: [string, 'null'], enum: [key, other, null], description: 'Для зовнішніх: key — ключовий клієнт (у звітах окремим рядком), other — інші' }
+        is_active: { type: boolean }
+    CompanyInput:
+      type: object
+      properties:
+        name: { type: string, minLength: 2, maxLength: 160 }
+        short_name: { type: string, minLength: 1, maxLength: 40 }
+        segment: { type: string, enum: [key, other] }
+        is_active: { type: boolean }
+    ServiceItem:
+      type: object
+      properties:
+        id: { type: string }
+        service_code: { type: string }
+        name: { type: string }
+        unit: { type: string, enum: [per_person, per_hour, per_item, fixed] }
+        pack_label: { type: [string, 'null'], description: 'Упаковка: «пачка 20 арк.», «набір 4 кольори»' }
+        min_lead_working_days: { type: integer }
+        change_until_working_days: { type: integer }
+        free_cancel_until_working_days: { type: integer }
+        room_codes: { type: [array, 'null'], items: { type: string } }
+        meal_kind: { type: [string, 'null'], enum: [coffee, lunch, null], description: 'Кава-пауза чи обід — займає зону харчування' }
+        duration_min: { type: [integer, 'null'] }
+        suggest_with: { type: array, items: { type: string }, description: 'Пропонувати, коли в заявці є це обладнання (id типів)' }
+        visible_to_customer: { type: boolean }
+        is_active: { type: boolean }
+    ServiceItemInput:
+      type: object
+      properties:
+        service_code: { type: string }
+        name: { type: string, minLength: 2, maxLength: 120 }
+        unit: { type: string, enum: [per_person, per_hour, per_item, fixed] }
+        pack_label: { type: [string, 'null'], maxLength: 60 }
+        min_lead_working_days: { type: integer, minimum: 0, maximum: 30 }
+        suggest_with: { type: array, items: { type: string } }
+        visible_to_customer: { type: boolean }
+        is_active: { type: boolean }
+    CateringZone:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        floor: { type: [integer, 'null'] }
+        capacity: { type: integer }
+        room_id: { type: [string, 'null'] }
+        note: { type: [string, 'null'] }
+    MealSchedule:
+      type: object
+      properties:
+        date: { type: string, format: date }
+        gap_min: { type: integer }
+        zones:
+          type: array
+          items:
+            allOf:
+              - $ref: '#/components/schemas/CateringZone'
+              - type: object
+                properties:
+                  meals:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        booking_id: { type: string }
+                        number: { type: string }
+                        title: { type: string }
+                        company: { type: string }
+                        status: { type: string }
+                        service_item_id: { type: string }
+                        name: { type: string }
+                        kind: { type: string, enum: [coffee, lunch] }
+                        people: { type: integer }
+                        start_at: { type: string }
+                        end_at: { type: string }
     Room:
       type: object
       required: [id, code, name, capacity, kind, status]
@@ -973,9 +1213,9 @@ components:
         created_at: { type: string }
     SlotInput:
       type: object
-      required: [room_id, start_at, end_at]
+      required: [start_at, end_at]
       properties:
-        room_id: { type: string }
+        room_id: { type: [string, 'null'], description: 'null — «зал призначить адміністратор» (лише заявка; погодити можна, коли зал призначено)' }
         start_at: { type: string, format: date-time }
         end_at: { type: string, format: date-time }
         participants: { type: [integer, 'null'], minimum: 1, description: Якщо відрізняється від заявки (наприклад, обід у Дзен-саду) }
@@ -993,6 +1233,7 @@ components:
         quantity: { type: [integer, 'null'], minimum: 1 }
         serve_at: { type: [string, 'null'], format: date-time }
         note: { type: [string, 'null'] }
+        zone_id: { type: [string, 'null'], description: 'Зона харчування для кава-паузи чи обіду; null — найменша, куди вміщується група' }
     RequestItem:
       type: object
       required: [name]
@@ -1000,6 +1241,8 @@ components:
         name: { type: string }
         quantity: { type: [integer, 'null'] }
         serve_at: { type: [string, 'null'] }
+        until: { type: [string, 'null'], description: 'Кінець кава-паузи чи обіду' }
+        place: { type: [string, 'null'], description: 'Зона харчування' }
         note: { type: [string, 'null'] }
         service_item_id: { type: [string, 'null'] }
     Responsible:
@@ -1027,6 +1270,7 @@ components:
         notes: { type: [string, 'null'] }
         buffer_extension_min: { type: [integer, 'null'], minimum: 0, maximum: 240 }
         buffer_extension_reason: { type: [string, 'null'] }
+        room_keep: { type: boolean, description: 'Бажано зберегти саме цей зал. Без позначки адміністратор може перенести захід в інший зал, щоб розмістити всіх' }
         slots: { type: array, items: { $ref: '#/components/schemas/SlotInput' } }
     BookingInput:
       allOf:
@@ -1055,14 +1299,22 @@ components:
           type: string
           description: |
             Блокування: NO_SLOTS, ROOM_NOT_FOUND, END_BEFORE_START, IN_PAST, ROOM_NOT_BOOKABLE, ROOM_MAINTENANCE, SELF_OVERLAP, OVERLAP,
-            RELATED_BUSY, SHARED_LIMIT, SHARED_CAPACITY, REQUIRES_MISSING, SERVICE_ITEM_NOT_FOUND.
-            Попередження: SHARED_PARALLEL, CAPACITY_EXCEEDED, LAYOUT_UNAVAILABLE, LAYOUT_CAPACITY, EQUIPMENT_ISSUE, AFTER_HOURS, SERVICE_LATE.
+            RELATED_BUSY, SHARED_LIMIT, SHARED_CAPACITY, REQUIRES_MISSING, SERVICE_ITEM_NOT_FOUND,
+            MEAL_TIME_REQUIRED (кава-паузі чи обіду не вказано час), MEAL_ZONE_CAPACITY (група не вміщується в обрану зону),
+            MEAL_CONFLICT (зона харчування зайнята іншою групою з урахуванням розриву; alternatives.times — вільний час).
+            Попередження: SHARED_PARALLEL, CAPACITY_EXCEEDED, LAYOUT_UNAVAILABLE, LAYOUT_CAPACITY, EQUIPMENT_ISSUE, AFTER_HOURS, SERVICE_LATE,
+            MEAL_OVER_CAPACITY, MEAL_ZONE_EVENT (у Дзен-саду інший захід), MEAL_OUTSIDE_EVENT.
             ALTERNATIVES — підказка з вільними варіантами.
+            ROOM_UNASSIGNED — зал не обрано (у заявці замовника — warn, при погодженні — block).
+            TIGHT_TURNOVER (warn) — між цим і сусіднім заходом у залі менше turnover_warn_min: прибирання, переставлення, вчасно звільнити зал.
+            Під час подачі замовником OVERLAP, RELATED_BUSY, SHARED_LIMIT, SHARED_CAPACITY, MEAL_CONFLICT стають warn з resolvable = true.
         level: { type: string, enum: [block, warn] }
         message: { type: string }
         slot_index: { type: integer }
         room_id: { type: string }
         conflict_booking_id: { type: string }
+        service_item_id: { type: string, description: 'Для порушень послуг і харчування — до якої позиції' }
+        resolvable: { type: boolean, description: 'Конфлікт з іншим заходом, який розв''яже адміністратор: замовник може надіслати заявку (рівень уже warn)' }
         alternatives:
           type: object
           properties:
@@ -1109,7 +1361,7 @@ components:
         company: { type: [object, 'null'], properties: { id: { type: string }, name: { type: string }, short_name: { type: string } } }
         responsible_name: { type: string }
         participants: { type: integer }
-        slots: { type: array, items: { type: object, properties: { id: { type: string }, room_id: { type: string }, room_name: { type: string }, start_at: { type: string }, end_at: { type: string } } } }
+        slots: { type: array, items: { type: object, properties: { id: { type: string }, room_id: { type: [string, 'null'] }, room_name: { type: string }, start_at: { type: string }, end_at: { type: string } } } }
         first_start_at: { type: [string, 'null'] }
         respond_by: { type: [string, 'null'] }
         hold_until: { type: [string, 'null'] }
@@ -1117,7 +1369,7 @@ components:
         is_late_cancellation: { type: boolean }
         created_by_name: { type: [string, 'null'] }
         created_at: { type: string }
-        risks: { type: array, items: { type: object, properties: { code: { type: string }, level: { type: string }, message: { type: string } } } }
+        risks: { type: array, items: { type: object, properties: { code: { type: string }, level: { type: string }, message: { type: string }, conflict_booking_id: { type: [string, 'null'] } } } }
     ServiceRequest:
       type: object
       required: [id, booking_id, service_code, status]
@@ -1141,6 +1393,30 @@ components:
         changes: { type: array, items: { type: object, properties: { at: { type: string }, summary: { type: string } } } }
         provider_comment: { type: [string, 'null'] }
         details: { type: [object, 'null'], description: Що бачить служба — захід, зали, час, відповідальна особа }
+        channel: { type: [string, 'null'], enum: [service, supplier, null], description: 'Як замовлено: service — через Д.Сервіс (служба виконує), supplier — листом напряму постачальнику' }
+        supplier: { type: [object, 'null'], properties: { id: { type: string }, name: { type: string }, email: { type: [string, 'null'] } } }
+        ordered_at: { type: [string, 'null'], description: Коли лист-замовлення пішов постачальнику }
+    Supplier:
+      type: object
+      properties:
+        id: { type: string }
+        service_code: { type: string }
+        name: { type: string }
+        contact_name: { type: [string, 'null'] }
+        email: { type: [string, 'null'] }
+        phone: { type: [string, 'null'] }
+        note: { type: [string, 'null'] }
+        is_active: { type: boolean }
+    SupplierInput:
+      type: object
+      properties:
+        service_code: { type: string }
+        name: { type: string, minLength: 2, maxLength: 160 }
+        contact_name: { type: [string, 'null'], maxLength: 120 }
+        email: { type: [string, 'null'], maxLength: 160 }
+        phone: { type: [string, 'null'], maxLength: 40 }
+        note: { type: [string, 'null'], maxLength: 500 }
+        is_active: { type: boolean }
     BookingDetail:
       allOf:
         - { $ref: '#/components/schemas/BookingSummary' }
@@ -1166,9 +1442,11 @@ components:
                   note: { type: [string, 'null'] }
                   name: { type: string }
                   service_code: { type: [string, 'null'] }
+                  zone_id: { type: [string, 'null'] }
             buffer_extension_min: { type: [integer, 'null'] }
             buffer_extension_reason: { type: [string, 'null'] }
             buffer_extension_approved: { type: boolean }
+            room_keep: { type: boolean }
             dietary_notes: { type: [string, 'null'] }
             notes: { type: [string, 'null'] }
             after_hours: { type: boolean }
@@ -1242,7 +1520,7 @@ components:
             required: [slot_id, room_id, start_at, end_at, blocked_from, blocked_to, visibility, status]
             properties:
               slot_id: { type: string }
-              room_id: { type: string }
+              room_id: { type: [string, 'null'], description: null — зал ще не призначено }
               start_at: { type: string }
               end_at: { type: string }
               blocked_from: { type: string }
@@ -1253,6 +1531,10 @@ components:
               number: { type: string }
               title: { type: string }
               company_short_name: { type: [string, 'null'] }
+              company_id: { type: [string, 'null'] }
+              client_group: { type: [string, 'null'], enum: [business, key, other, null], description: 'business — бізнес ДТЕК (з Академією); key — ключовий зовнішній клієнт; other — інший зовнішній' }
+              organizer: { type: [object, 'null'], description: Хто завів заявку в системі, properties: { id: { type: string }, name: { type: string } } }
+              contact: { type: [object, 'null'], description: Контактна (відповідальна) особа заходу, properties: { id: { type: [string, 'null'] }, name: { type: string } } }
               participants: { type: integer }
               hold_until: { type: [string, 'null'] }
               needs_review: { type: boolean }
@@ -1270,7 +1552,7 @@ components:
             booking_title: { type: string }
             first_start_at: { type: [string, 'null'] }
             rooms: { type: string }
-            allowed_actions: { type: array, items: { type: string, enum: [accept, done, problem] } }
+            allowed_actions: { type: array, items: { type: string, enum: [accept, done, problem, order] }, description: 'order — обрати, як замовити: через Д.Сервіс чи листом постачальнику' }
     Today:
       type: object
       properties:
@@ -1345,6 +1627,9 @@ components:
         working_hours_from: { type: string, pattern: '^\d{2}:\d{2}$' }
         working_hours_to: { type: string, pattern: '^\d{2}:\d{2}$' }
         admin_response_working_hours: { type: integer, minimum: 1 }
+        meal_gap_min: { type: integer, minimum: 0, maximum: 120, description: 'Розрив між кава-паузами / обідами різних груп в одній зоні, хв' }
+        turnover_warn_min: { type: integer, minimum: 0, maximum: 480, description: 'Менший розрив між заходами в одному залі підсвічується як щільна зміна, хв' }
+        utilization_norm_hours: { type: number, minimum: 1, maximum: 24, description: 'Норма для відсотка завантаження: годин у робочий день' }
         hold_default_working_days: { type: integer, minimum: 1 }
         hold_extension_working_days: { type: integer, minimum: 1 }
         late_cancellation_working_days: { type: integer, minimum: 0 }
@@ -1375,6 +1660,7 @@ components:
       properties:
         filter: { type: object, properties: { from: { type: string, format: date }, to: { type: string, format: date } }, additionalProperties: true }
         working_days: { type: integer }
+        utilization_norm_hours: { type: number, description: 'Норма годин на зал у робочий день; знаменник відсотка завантаження = норма × робочі дні' }
         totals:
           type: object
           required: [bookings, held, participants, booked_hours, utilization_pct, cancelled_pct, auto_approved_pct]
@@ -1422,6 +1708,8 @@ components:
               late_cancelled: { type: integer }
               submitted: { type: integer }
               cancel_pct: { type: number }
+              segment: { type: [string, 'null'], description: 'key — ключовий клієнт; для рядка «Інші зовнішні клієнти» — other' }
+              organizations: { type: integer, description: 'Для рядка «Інші зовнішні клієнти» (company_id = external): скільки організацій' }
         companies_by_month:
           type: array
           items: { type: object, properties: { month: { type: string }, companies: { type: object, additionalProperties: { type: number } } } }

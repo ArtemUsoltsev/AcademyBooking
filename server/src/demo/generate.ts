@@ -5,10 +5,12 @@ import { newId, type Db } from '../db/db.ts';
 import { buildActor, type Actor, type Role } from '../domain/access.ts';
 import { approveBooking, cancelBooking, createBooking, updateBooking, holdBooking, rejectBooking, requestChange, submitBooking, decideChange, type BookingInput } from '../domain/bookings.ts';
 import { tick } from '../domain/jobs.ts';
+import { autoZone, busyMeals, freeTimes, zones } from '../domain/meals.ts';
 import { Rules } from '../domain/rules.ts';
-import { providerAction } from '../domain/services.ts';
+import { getSettings } from '../domain/settings.ts';
+import { orderRequest, providerAction } from '../domain/services.ts';
 import { addMinutes, atKyiv, clock, kyiv, kyivDate, nowIso, WorkCalendar } from '../domain/time.ts';
-import { ROOM_IDS, SECTION_IDS } from './reference.ts';
+import { ROOM_IDS, SECTION_IDS, UNITY_PARTS } from './reference.ts';
 
 /** Детермінований генератор випадкових чисел (mulberry32): однаковий seed — однакові дані. */
 function rng(seed: number) {
@@ -30,16 +32,16 @@ function rng(seed: number) {
 
 const CUSTOMERS: Record<string, string[]> = {
   'co-energo': ['u-hr-energo', 'u-hr-energo-2'], 'co-trading': ['u-hr-trading'], 'co-service': ['u-hr-service'], 'co-grids': ['u-hr-grids'],
-  'co-res': ['u-hr-res'], 'co-oilgas': ['u-hr-oilgas'], 'co-yasno': ['u-hr-yasno'], 'co-kem': ['u-hr-kem'],
+  'co-res': ['u-hr-res'], 'co-oilgas': ['u-hr-oilgas'], 'co-holding': ['u-hr-holding'], 'co-solutions': ['u-hr-solutions'], 'co-modus': ['u-hr-modus'],
   'co-academy': ['u-staff-1', 'u-staff-2', 'u-staff-3'],
 };
 // вага бізнесу: як часто бронює
 const COMPANY_WEIGHTS: [string, number][] = [
-  ['co-academy', 8], ['co-energo', 6], ['co-grids', 4], ['co-yasno', 4], ['co-trading', 3], ['co-res', 3], ['co-service', 2], ['co-oilgas', 2], ['co-kem', 2],
+  ['co-academy', 8], ['co-energo', 6], ['co-grids', 4], ['co-holding', 4], ['co-trading', 3], ['co-res', 3], ['co-service', 2], ['co-oilgas', 2], ['co-solutions', 2], ['co-modus', 2],
 ];
 const EXTERNAL = ['co-alfa', 'co-club', 'co-edu'];
 // вигадані замовники з помітно гіршою надійністю — щоб рейтинг надійності щось показував
-const FLAKY = ['u-hr-yasno', 'u-hr-oilgas', 'u-hr-energo-2'];
+const FLAKY = ['u-hr-holding', 'u-hr-oilgas', 'u-hr-energo-2'];
 
 const TOPICS = ['Лідерство в змінах', 'Фінанси для нефінансистів', 'Ефективні переговори', 'Безпека праці', 'Управління проєктами', 'Клієнтський сервіс',
   'Цифрові навички', 'Стратегія 2027', 'Наставництво', 'Публічні виступи', 'Lean-виробництво', 'Енергоринок для керівників', 'Зворотний звʼязок',
@@ -61,6 +63,7 @@ export function generateDemoData(db: Db, opts: GenerateOptions = {}) {
   const r = rng(opts.seed ?? 20261221);
   const realNow = opts.now ?? nowIso();
   const cal = new WorkCalendar(db);
+  const gap = getSettings(db).meal_gap_min;
   const today = kyivDate(realNow);
   const from = kyiv(realNow).minus({ months: 1 }).startOf('month').toISODate()!;
   const to = kyiv(realNow).plus({ days: 21 }).toISODate()!;
@@ -94,7 +97,7 @@ export function generateDemoData(db: Db, opts: GenerateOptions = {}) {
   const stats = { bookings: 0, skipped: 0 };
   const rulesNow = new Rules(db);
   const rooms = rulesNow.rooms;
-  const bookable = [...rooms.values()].filter((x) => x.kind === 'bookable' && !SECTION_IDS.includes(x.id) && x.id !== ROOM_IDS.terrace && x.id !== ROOM_IDS.zen);
+  const bookable = [...rooms.values()].filter((x) => x.kind === 'bookable' && !SECTION_IDS.includes(x.id) && !UNITY_PARTS.includes(x.id) && x.id !== ROOM_IDS.terrace && x.id !== ROOM_IDS.zen);
   // зайнятість, яку генератор уже «пообіцяв»: щоб не планувати заходи, що не пройдуть перевірку
   const taken: { room: string; from: string; to: string }[] = [];
   const free = (room: string, s: string, e: string) => {
@@ -121,6 +124,7 @@ export function generateDemoData(db: Db, opts: GenerateOptions = {}) {
         room = fits.length ? r.pick(fits).id : null;
         // секції Big Idea для середніх груп
         if (!room && people <= 70) room = SECTION_IDS.find((s) => free(s, start, end)) ?? null;
+        if (!room && people <= 55) room = UNITY_PARTS.find((s) => free(s, start, end)) ?? null;
       }
       if (!room) { stats.skipped++; continue; }
       const twoDays = f.format === 'Тренінг' && r.chance(0.2);
@@ -130,17 +134,29 @@ export function generateDemoData(db: Db, opts: GenerateOptions = {}) {
         const s2 = atKyiv(d2, startT);
         if (free(room, s2, addMinutes(s2, hours * 60))) slots.push({ room_id: room, start_at: s2, end_at: addMinutes(s2, hours * 60) });
       }
-      // обід у Дзен-саду для довгих заходів (спільний простір)
-      if (hours >= 6 && r.chance(0.35)) slots.push({ room_id: ROOM_IDS.zen, start_at: atKyiv(day, '13:00'), end_at: atKyiv(day, '14:00') });
       for (const s of slots) taken.push({ room: s.room_id, from: s.start_at, to: s.end_at });
 
       const items: BookingInput['items'] = [];
-      if (hours >= 3 && r.chance(0.6)) items.push({ service_item_id: r.chance(0.7) ? 'si-coffee' : 'si-coffee-plus', quantity: people, serve_at: atKyiv(day, hours >= 6 ? '11:00' : startT) });
-      if (slots.some((s) => s.room_id === ROOM_IDS.zen)) items.push({ service_item_id: 'si-lunch', quantity: people });
+      // кава-пауза й обід — у вільний час зони харчування (групи не перетинаються)
+      const mealAt = (want: string, min: number) => {
+        const t = freeTimes(busyMeals(db, day), autoZone(zones(db), people).id, day, min, gap, atKyiv(day, want), 1)[0];
+        return t && t >= start && t < end ? t : null;
+      };
+      if (hours >= 3 && r.chance(0.6)) {
+        const t = mealAt(hours >= 6 ? r.pick(['10:30', '11:00', '11:30']) : kyiv(addMinutes(start, 90)).toFormat('HH:mm'), 30);
+        if (t) items.push({ service_item_id: r.chance(0.7) ? 'si-coffee' : 'si-coffee-plus', quantity: people, serve_at: t });
+      }
+      if (hours >= 6 && r.chance(0.6)) {
+        const t = mealAt(r.pick(['12:00', '12:30', '13:00', '13:30']), 60);
+        if (t) items.push({ service_item_id: 'si-lunch', quantity: people, serve_at: t });
+      }
       if (r.chance(0.4)) items.push({ service_item_id: 'si-water', quantity: Math.ceil(people / 4) });
-      if (f.format === 'Тренінг' || f.format === 'Воркшоп') if (r.chance(0.5)) items.push({ service_item_id: 'si-notepads', quantity: people });
+      if (f.format === 'Тренінг' || f.format === 'Воркшоп') if (r.chance(0.5)) items.push({ service_item_id: 'si-notepads', quantity: people }, { service_item_id: 'si-pens', quantity: people });
+      if (f.format === 'Воркшоп' || f.format === 'Стратегічна сесія') if (r.chance(0.5)) items.push({ service_item_id: 'si-a4', quantity: 1 }, { service_item_id: 'si-markers', quantity: Math.ceil(people / 6) });
       if (f.format === 'Конференція') items.push({ service_item_id: 'si-badges', quantity: people }, { service_item_id: 'si-tech-support', quantity: Math.ceil(hours) });
       const equipment = r.chance(0.35) ? [{ equipment_type_id: r.pick(['eq-mic', 'eq-laptop', 'eq-clicker', 'eq-flipchart']), quantity: r.int(1, 2) }] : [];
+      // до фліпчарту — аркуші й маркери
+      if (equipment.some((e) => e.equipment_type_id === 'eq-flipchart')) items.push({ service_item_id: 'si-flip-sheets', quantity: equipment[0].quantity }, { service_item_id: 'si-flip-markers', quantity: 1 });
       const dietary = items.some((i) => i.service_item_id === 'si-lunch' || i.service_item_id === 'si-coffee-plus') && r.chance(0.4) ? `${r.int(1, 3)} вегетаріанці, 1 без глютену` : null;
       const topic = r.pick(TOPICS);
       const input: BookingInput = {
@@ -148,6 +164,7 @@ export function generateDemoData(db: Db, opts: GenerateOptions = {}) {
         event_kind: external ? 'external' : 'internal', event_format: f.format, company_id: company, participants: people,
         layout_type: r.chance(0.5) ? f.layout : null, equipment, items, dietary_notes: dietary, slots,
         notes: r.chance(0.15) ? 'Потрібен доступ за 30 хв до початку' : null,
+        room_keep: r.chance(0.2),
       };
 
       // хто й коли створює
@@ -170,6 +187,10 @@ export function generateDemoData(db: Db, opts: GenerateOptions = {}) {
           } catch { stats.skipped++; return; }
           // невелика частка чернеток лишається чернетками (лише майбутні)
           if (future && fate < 0.03) { stats.bookings++; return; }
+          // зал за цей час зайняли: у демо таку заявку не подаємо (заявки з конфліктом — лише в placementScenario)
+          if (!new Rules(db).check({ slots: input.slots ?? [], participants: input.participants, items: input.items, exclude_booking_id: id }).ok) {
+            stats.skipped++; db.run('DELETE FROM bookings WHERE id = $id', { id }); return;
+          }
           let status: string;
           try {
             status = submitBooking(db, actor, id, { acknowledge_warnings: true });
@@ -309,6 +330,8 @@ export function generateDemoData(db: Db, opts: GenerateOptions = {}) {
   }
   clock.set(realNow);
   tick(db);
+  placementScenario(db, r, as, cal.shiftWorkingDays(today, 3));
+  supplierOrders(db, as);
   clock.set(opts.now ? realNow : null);
 
   // стара стрічка вже прочитана
@@ -349,4 +372,46 @@ function providersFinish(db: Db, r: ReturnType<typeof rng>, as: AsFn) {
       else providerAction(db, p, q.id, 'done');
     } catch { /* */ }
   }
+}
+
+/**
+ * Для показу «Розміщення дня»: на один із найближчих днів — заявки без залу і з конфліктом, як їх подають HR.
+ * Адміністратор відкриває розміщення цього дня і бачить, кого куди пересунути.
+ */
+function placementScenario(db: Db, r: unknown, as: (id: string, role: Role) => Actor, day: string) {
+  const mk = (author: string, company: string, title: string, people: number, from: string, to: string, room: string | null, keep = false) => {
+    try {
+      const a = as(author, 'customer');
+      const id = createBooking(db, a, { title, event_kind: 'internal', event_format: 'Тренінг', company_id: company, participants: people, room_keep: keep,
+        slots: [{ room_id: room, start_at: atKyiv(day, from), end_at: atKyiv(day, to) }] });
+      submitBooking(db, a, id, { acknowledge_warnings: true });
+    } catch { /* день виявився надто щільним — сценарій без цієї заявки */ }
+  };
+  // хто вже стоїть того дня — у його зал подамо заявку на той самий час (конфлікт)
+  const busy = db.get<{ room_id: string; start_at: string; end_at: string }>(
+    `SELECT s.room_id, s.start_at, s.end_at FROM booking_slots s JOIN bookings b ON b.id = s.booking_id
+     WHERE b.status = 'confirmed' AND s.room_id IN ('room-excellence','room-openness','room-cinema','room-professionalism') AND s.start_at >= $f AND s.start_at < $t ORDER BY s.start_at LIMIT 1`,
+    { f: atKyiv(day, '00:00'), t: atKyiv(day, '23:59') });
+  const hm = (iso: string) => kyiv(iso).toFormat('HH:mm');
+  if (busy) mk('u-hr-grids', 'co-grids', 'Тренінг «Безпека на підстанціях»', 18, hm(busy.start_at), hm(busy.end_at), busy.room_id);
+  mk('u-hr-energo', 'co-energo', 'Тренінг «Командна робота»', 24, '10:00', '13:00', null);
+  mk('u-hr-holding', 'co-holding', 'Воркшоп «Цифрові навички»', 14, '14:00', '17:00', null);
+  mk('u-hr-modus', 'co-modus', 'Тренінг «Agile для команд»', 40, '09:30', '16:00', null);
+  void r;
+}
+
+/** Частину кейтерингу на найближчі дні замовлено листом напряму постачальнику, решту виконує Д.Сервіс. */
+function supplierOrders(db: Db, as: (id: string, role: Role) => Actor) {
+  const adm = as('u-admin', 'admin');
+  const rows = db.all<{ id: string; status: string }>(
+    `SELECT r.id, r.status FROM service_requests r JOIN service_types t ON t.id = r.service_type_id
+     WHERE t.code = 'catering' AND r.status IN ('sent','accepted') AND r.channel IS NULL
+       AND (SELECT MIN(start_at) FROM booking_slots s WHERE s.booking_id = r.booking_id) > $now ORDER BY r.id`, { now: nowIso() });
+  const sups = ['sup-kava', 'sup-smak', 'sup-kava', 'sup-bufet'];
+  rows.forEach((x, i) => {
+    try {
+      if (i % 3 === 0) orderRequest(db, adm, x.id, { channel: 'supplier', supplier_id: sups[i % sups.length] });
+      else db.update('service_requests', x.id, { channel: 'service' });
+    } catch { /* постачальник не підходить — лишається Д.Сервіс */ }
+  });
 }

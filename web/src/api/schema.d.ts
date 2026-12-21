@@ -123,6 +123,126 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/companies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Новий зовнішній клієнт (ключовий або інший). Право settings.manage */
+        post: operations["createCompany"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/companies/{company_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Змінити клієнта чи бізнес — назви; для зовнішніх — ключовий / інший; is_active = false прибирає з форм. Право settings.manage */
+        patch: operations["updateCompany"];
+        trace?: never;
+    };
+    "/suppliers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Постачальники послуг (кейтеринг тощо). Адміністратор і координатори служб */
+        get: operations["listSuppliers"];
+        put?: never;
+        /** Новий постачальник. Право settings.manage */
+        post: operations["createSupplier"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/suppliers/{supplier_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Змінити постачальника; is_active = false прибирає зі списку вибору. Право settings.manage */
+        patch: operations["updateSupplier"];
+        trace?: never;
+    };
+    "/service-items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Нова позиція каталогу послуг (канцтовари, кейтеринг тощо). Право settings.manage */
+        post: operations["createServiceItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/service-items/{item_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Змінити позицію каталогу; is_active = false прибирає її з форми, наявні заявки не зачіпає. Право settings.manage */
+        patch: operations["updateServiceItem"];
+        trace?: never;
+    };
+    "/meals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Графік харчування на день — хто, коли і де п'є каву чи обідає (адміністрація, керівник, служба кейтерингу) */
+        get: operations["getMealSchedule"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/users": {
         parameters: {
             query?: never;
@@ -260,6 +380,40 @@ export interface paths {
         put?: never;
         /** Перевірити зал і час до збереження — конфлікти, попередження, альтернативи, що буде після надсилання */
         post: operations["checkAvailability"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/placement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Розміщення дня — усі заходи дня і пропозиція, як розвести їх по залах (за кількістю людей і часом, з поділом великих зал). Право booking.approve */
+        get: operations["getPlacement"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/placement/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Перенести вибрані заходи в запропоновані зали (кожна заявка змінюється звичайним шляхом — з журналом і листом замовнику) */
+        post: operations["applyPlacement"];
         delete?: never;
         options?: never;
         head?: never;
@@ -598,6 +752,25 @@ export interface paths {
         put?: never;
         /** Надіслати запланований запит службі зараз */
         post: operations["sendServiceRequestNow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/service-requests/{id}/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Замовити: через Д.Сервіс (запит службі в системі) або листом напряму постачальнику. preview = true — лише показати лист */
+        post: operations["orderServiceRequest"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1119,13 +1292,7 @@ export interface components {
             roles?: components["schemas"]["Role"][];
         };
         Reference: {
-            companies: {
-                id?: string;
-                name?: string;
-                short_name?: string;
-                /** @enum {string} */
-                kind?: "internal" | "external" | "academy";
-            }[];
+            companies: components["schemas"]["Company"][];
             service_types: {
                 id?: string;
                 code?: string;
@@ -1134,17 +1301,8 @@ export interface components {
                 accept_sla_working_hours?: number;
                 is_auto?: boolean;
             }[];
-            service_items: {
-                id?: string;
-                service_code?: string;
-                name?: string;
-                /** @enum {string} */
-                unit?: "per_person" | "per_hour" | "per_item" | "fixed";
-                min_lead_working_days?: number;
-                change_until_working_days?: number;
-                free_cancel_until_working_days?: number;
-                room_codes?: string[] | null;
-            }[];
+            service_items: components["schemas"]["ServiceItem"][];
+            catering_zones: components["schemas"]["CateringZone"][];
             equipment_types: {
                 id?: string;
                 name?: string;
@@ -1161,6 +1319,144 @@ export interface components {
                 name?: string;
             }[];
             event_formats: string[];
+        };
+        Placement: {
+            date: string;
+            turnover_warn_min?: number;
+            rooms: {
+                id?: string;
+                name?: string;
+                capacity?: number;
+                parent_room_id?: string | null;
+                /** @description false — спільний простір чи зал «лише разом з»: помічник його не чіпає */
+                movable?: boolean;
+            }[];
+            items: {
+                slot_id?: string;
+                booking_id?: string;
+                number?: string;
+                title?: string;
+                status?: string;
+                company_short_name?: string | null;
+                participants?: number;
+                start_at?: string;
+                end_at?: string;
+                room_id?: string | null;
+                room_name?: string;
+                room_keep?: boolean;
+                proposed_room_id?: string | null;
+            }[];
+            moves: {
+                slot_id?: string;
+                booking_id?: string;
+                from_room_id?: string | null;
+                from_room_name?: string;
+                to_room_id?: string;
+                to_room_name?: string;
+                reason?: string;
+            }[];
+            unplaced: {
+                slot_id?: string;
+                booking_id?: string;
+                reason?: string;
+                other_days?: {
+                    date?: string;
+                    room_id?: string;
+                    room_name?: string;
+                }[];
+            }[];
+            tight: {
+                room_id?: string;
+                room_name?: string;
+                before_booking_id?: string;
+                after_booking_id?: string;
+                end_at?: string;
+                start_at?: string;
+                gap_min?: number;
+            }[];
+        };
+        Company: {
+            id?: string;
+            name?: string;
+            short_name?: string;
+            /** @enum {string} */
+            kind?: "internal" | "external" | "academy";
+            /**
+             * @description Для зовнішніх: key — ключовий клієнт (у звітах окремим рядком), other — інші
+             * @enum {string|null}
+             */
+            segment?: "key" | "other" | null;
+            is_active?: boolean;
+        };
+        CompanyInput: {
+            name?: string;
+            short_name?: string;
+            /** @enum {string} */
+            segment?: "key" | "other";
+            is_active?: boolean;
+        };
+        ServiceItem: {
+            id?: string;
+            service_code?: string;
+            name?: string;
+            /** @enum {string} */
+            unit?: "per_person" | "per_hour" | "per_item" | "fixed";
+            /** @description Упаковка: «пачка 20 арк.», «набір 4 кольори» */
+            pack_label?: string | null;
+            min_lead_working_days?: number;
+            change_until_working_days?: number;
+            free_cancel_until_working_days?: number;
+            room_codes?: string[] | null;
+            /**
+             * @description Кава-пауза чи обід — займає зону харчування
+             * @enum {string|null}
+             */
+            meal_kind?: "coffee" | "lunch" | null;
+            duration_min?: number | null;
+            /** @description Пропонувати, коли в заявці є це обладнання (id типів) */
+            suggest_with?: string[];
+            visible_to_customer?: boolean;
+            is_active?: boolean;
+        };
+        ServiceItemInput: {
+            service_code?: string;
+            name?: string;
+            /** @enum {string} */
+            unit?: "per_person" | "per_hour" | "per_item" | "fixed";
+            pack_label?: string | null;
+            min_lead_working_days?: number;
+            suggest_with?: string[];
+            visible_to_customer?: boolean;
+            is_active?: boolean;
+        };
+        CateringZone: {
+            id?: string;
+            name?: string;
+            floor?: number | null;
+            capacity?: number;
+            room_id?: string | null;
+            note?: string | null;
+        };
+        MealSchedule: {
+            /** Format: date */
+            date?: string;
+            gap_min?: number;
+            zones?: (components["schemas"]["CateringZone"] & {
+                meals?: {
+                    booking_id?: string;
+                    number?: string;
+                    title?: string;
+                    company?: string;
+                    status?: string;
+                    service_item_id?: string;
+                    name?: string;
+                    /** @enum {string} */
+                    kind?: "coffee" | "lunch";
+                    people?: number;
+                    start_at?: string;
+                    end_at?: string;
+                }[];
+            })[];
         };
         Room: {
             id: string;
@@ -1240,7 +1536,8 @@ export interface components {
             created_at?: string;
         };
         SlotInput: {
-            room_id: string;
+            /** @description null — «зал призначить адміністратор» (лише заявка; погодити можна, коли зал призначено) */
+            room_id?: string | null;
             /** Format: date-time */
             start_at: string;
             /** Format: date-time */
@@ -1258,11 +1555,17 @@ export interface components {
             /** Format: date-time */
             serve_at?: string | null;
             note?: string | null;
+            /** @description Зона харчування для кава-паузи чи обіду; null — найменша, куди вміщується група */
+            zone_id?: string | null;
         };
         RequestItem: {
             name: string;
             quantity?: number | null;
             serve_at?: string | null;
+            /** @description Кінець кава-паузи чи обіду */
+            until?: string | null;
+            /** @description Зона харчування */
+            place?: string | null;
             note?: string | null;
             service_item_id?: string | null;
         };
@@ -1289,6 +1592,8 @@ export interface components {
             notes?: string | null;
             buffer_extension_min?: number | null;
             buffer_extension_reason?: string | null;
+            /** @description Бажано зберегти саме цей зал. Без позначки адміністратор може перенести захід в інший зал, щоб розмістити всіх */
+            room_keep?: boolean;
             slots?: components["schemas"]["SlotInput"][];
         };
         BookingInput: components["schemas"]["BookingFields"] & Record<string, never>;
@@ -1309,9 +1614,15 @@ export interface components {
         Violation: {
             /**
              * @description Блокування: NO_SLOTS, ROOM_NOT_FOUND, END_BEFORE_START, IN_PAST, ROOM_NOT_BOOKABLE, ROOM_MAINTENANCE, SELF_OVERLAP, OVERLAP,
-             *     RELATED_BUSY, SHARED_LIMIT, SHARED_CAPACITY, REQUIRES_MISSING, SERVICE_ITEM_NOT_FOUND.
-             *     Попередження: SHARED_PARALLEL, CAPACITY_EXCEEDED, LAYOUT_UNAVAILABLE, LAYOUT_CAPACITY, EQUIPMENT_ISSUE, AFTER_HOURS, SERVICE_LATE.
+             *     RELATED_BUSY, SHARED_LIMIT, SHARED_CAPACITY, REQUIRES_MISSING, SERVICE_ITEM_NOT_FOUND,
+             *     MEAL_TIME_REQUIRED (кава-паузі чи обіду не вказано час), MEAL_ZONE_CAPACITY (група не вміщується в обрану зону),
+             *     MEAL_CONFLICT (зона харчування зайнята іншою групою з урахуванням розриву; alternatives.times — вільний час).
+             *     Попередження: SHARED_PARALLEL, CAPACITY_EXCEEDED, LAYOUT_UNAVAILABLE, LAYOUT_CAPACITY, EQUIPMENT_ISSUE, AFTER_HOURS, SERVICE_LATE,
+             *     MEAL_OVER_CAPACITY, MEAL_ZONE_EVENT (у Дзен-саду інший захід), MEAL_OUTSIDE_EVENT.
              *     ALTERNATIVES — підказка з вільними варіантами.
+             *     ROOM_UNASSIGNED — зал не обрано (у заявці замовника — warn, при погодженні — block).
+             *     TIGHT_TURNOVER (warn) — між цим і сусіднім заходом у залі менше turnover_warn_min: прибирання, переставлення, вчасно звільнити зал.
+             *     Під час подачі замовником OVERLAP, RELATED_BUSY, SHARED_LIMIT, SHARED_CAPACITY, MEAL_CONFLICT стають warn з resolvable = true.
              */
             code: string;
             /** @enum {string} */
@@ -1320,6 +1631,10 @@ export interface components {
             slot_index?: number;
             room_id?: string;
             conflict_booking_id?: string;
+            /** @description Для порушень послуг і харчування — до якої позиції */
+            service_item_id?: string;
+            /** @description Конфлікт з іншим заходом, який розв'яже адміністратор: замовник може надіслати заявку (рівень уже warn) */
+            resolvable?: boolean;
             alternatives?: {
                 rooms?: {
                     room_id?: string;
@@ -1372,7 +1687,7 @@ export interface components {
             participants: number;
             slots: {
                 id?: string;
-                room_id?: string;
+                room_id?: string | null;
                 room_name?: string;
                 start_at?: string;
                 end_at?: string;
@@ -1388,6 +1703,7 @@ export interface components {
                 code?: string;
                 level?: string;
                 message?: string;
+                conflict_booking_id?: string | null;
             }[];
         };
         ServiceRequest: {
@@ -1415,6 +1731,37 @@ export interface components {
             provider_comment?: string | null;
             /** @description Що бачить служба — захід */
             details?: Record<string, never> | null;
+            /**
+             * @description Як замовлено: service — через Д.Сервіс (служба виконує), supplier — листом напряму постачальнику
+             * @enum {string|null}
+             */
+            channel?: "service" | "supplier" | null;
+            supplier?: {
+                id?: string;
+                name?: string;
+                email?: string | null;
+            } | null;
+            /** @description Коли лист-замовлення пішов постачальнику */
+            ordered_at?: string | null;
+        };
+        Supplier: {
+            id?: string;
+            service_code?: string;
+            name?: string;
+            contact_name?: string | null;
+            email?: string | null;
+            phone?: string | null;
+            note?: string | null;
+            is_active?: boolean;
+        };
+        SupplierInput: {
+            service_code?: string;
+            name?: string;
+            contact_name?: string | null;
+            email?: string | null;
+            phone?: string | null;
+            note?: string | null;
+            is_active?: boolean;
         };
         BookingDetail: components["schemas"]["BookingSummary"] & {
             responsible?: components["schemas"]["Responsible"];
@@ -1434,10 +1781,12 @@ export interface components {
                 note?: string | null;
                 name?: string;
                 service_code?: string | null;
+                zone_id?: string | null;
             }[];
             buffer_extension_min?: number | null;
             buffer_extension_reason?: string | null;
             buffer_extension_approved?: boolean;
+            room_keep?: boolean;
             dietary_notes?: string | null;
             notes?: string | null;
             after_hours?: boolean;
@@ -1499,7 +1848,8 @@ export interface components {
             }[];
             events: {
                 slot_id: string;
-                room_id: string;
+                /** @description null — зал ще не призначено */
+                room_id: string | null;
                 start_at: string;
                 end_at: string;
                 blocked_from: string;
@@ -1515,6 +1865,22 @@ export interface components {
                 number?: string;
                 title?: string;
                 company_short_name?: string | null;
+                company_id?: string | null;
+                /**
+                 * @description business — бізнес ДТЕК (з Академією); key — ключовий зовнішній клієнт; other — інший зовнішній
+                 * @enum {string|null}
+                 */
+                client_group?: "business" | "key" | "other" | null;
+                /** @description Хто завів заявку в системі */
+                organizer?: {
+                    id?: string;
+                    name?: string;
+                } | null;
+                /** @description Контактна (відповідальна) особа заходу */
+                contact?: {
+                    id?: string | null;
+                    name?: string;
+                } | null;
                 participants?: number;
                 hold_until?: string | null;
                 needs_review?: boolean;
@@ -1534,7 +1900,8 @@ export interface components {
             booking_title?: string;
             first_start_at?: string | null;
             rooms?: string;
-            allowed_actions?: ("accept" | "done" | "problem")[];
+            /** @description order — обрати, як замовити: через Д.Сервіс чи листом постачальнику */
+            allowed_actions?: ("accept" | "done" | "problem" | "order")[];
         };
         Today: {
             date?: string;
@@ -1609,6 +1976,12 @@ export interface components {
             working_hours_from?: string;
             working_hours_to?: string;
             admin_response_working_hours?: number;
+            /** @description Розрив між кава-паузами / обідами різних груп в одній зоні, хв */
+            meal_gap_min?: number;
+            /** @description Менший розрив між заходами в одному залі підсвічується як щільна зміна, хв */
+            turnover_warn_min?: number;
+            /** @description Норма для відсотка завантаження: годин у робочий день */
+            utilization_norm_hours?: number;
             hold_default_working_days?: number;
             hold_extension_working_days?: number;
             late_cancellation_working_days?: number;
@@ -1644,6 +2017,8 @@ export interface components {
                 [key: string]: unknown;
             };
             working_days?: number;
+            /** @description Норма годин на зал у робочий день; знаменник відсотка завантаження = норма × робочі дні */
+            utilization_norm_hours?: number;
             totals: {
                 bookings: number;
                 held: number;
@@ -1681,6 +2056,10 @@ export interface components {
                 late_cancelled?: number;
                 submitted?: number;
                 cancel_pct?: number;
+                /** @description key — ключовий клієнт; для рядка «Інші зовнішні клієнти» — other */
+                segment?: string | null;
+                /** @description Для рядка «Інші зовнішні клієнти» (company_id = external): скільки організацій */
+                organizations?: number;
             }[];
             companies_by_month?: {
                 month?: string;
@@ -2063,6 +2442,200 @@ export interface operations {
             };
         };
     };
+    createCompany: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompanyInput"] & unknown;
+            };
+        };
+        responses: {
+            /** @description Створено */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Company"];
+                };
+            };
+        };
+    };
+    updateCompany: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                company_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompanyInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Company"];
+                };
+            };
+        };
+    };
+    listSuppliers: {
+        parameters: {
+            query?: {
+                service_code?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Supplier"][];
+                };
+            };
+        };
+    };
+    createSupplier: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SupplierInput"] & unknown;
+            };
+        };
+        responses: {
+            /** @description Створено */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Supplier"];
+                };
+            };
+        };
+    };
+    updateSupplier: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                supplier_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SupplierInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Supplier"];
+                };
+            };
+        };
+    };
+    createServiceItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServiceItemInput"] & unknown;
+            };
+        };
+        responses: {
+            /** @description Створено */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceItem"];
+                };
+            };
+        };
+    };
+    updateServiceItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServiceItemInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceItem"];
+                };
+            };
+        };
+    };
+    getMealSchedule: {
+        parameters: {
+            query: {
+                date: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MealSchedule"];
+                };
+            };
+        };
+    };
     listUsers: {
         parameters: {
             query?: {
@@ -2283,6 +2856,60 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CheckResult"];
+                };
+            };
+        };
+    };
+    getPlacement: {
+        parameters: {
+            query: {
+                date: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Placement"];
+                };
+            };
+        };
+    };
+    applyPlacement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    moves: {
+                        slot_id: string;
+                        room_id: string;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        applied?: number;
+                        booking_ids?: string[];
+                    };
                 };
             };
         };
@@ -2829,6 +3456,47 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ServiceRequest"];
+                };
+            };
+        };
+    };
+    orderServiceRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    channel: "service" | "supplier";
+                    supplier_id?: string | null;
+                    /** @description Додатковий рядок у листі */
+                    note?: string | null;
+                    preview?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        preview?: {
+                            to?: string;
+                            to_name?: string;
+                            subject?: string;
+                            text?: string;
+                        } | null;
+                        request?: components["schemas"]["ServiceRequest"];
+                    };
                 };
             };
         };

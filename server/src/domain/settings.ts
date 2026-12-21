@@ -6,6 +6,9 @@ export const DEFAULT_SETTINGS = {
   buffer_after_default_min: 30,
   working_hours_from: '08:00', // межі звичайного часу заходів [П-14]
   working_hours_to: '20:00',
+  utilization_norm_hours: 9, // норма для % завантаження: 9 год у кожен робочий день (умовно 09:00–18:00); заброньовані години — усі, і ранні, і вечірні
+  meal_gap_min: 15, // розрив між кава-паузами / обідами різних груп в одній зоні
+  turnover_warn_min: 120, // [П-43] менший розрив між заходами в залі — «щільна зміна»
   office_hours_from: 9, // для строків у робочих годинах (відповідь адміна, прийняття службою)
   office_hours_to: 17,
   admin_response_working_hours: 8, // [П-30]

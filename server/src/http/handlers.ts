@@ -1,5 +1,6 @@
 // Обробники операцій контракту: ключ — operationId з api/openapi.yaml.
 // Тут лише читання з бази й виклики правил домену; самі правила — у src/domain.
+import { applyPlacement, dayPlacement } from '../domain/placement.ts';
 import { newId, parse, type Db } from '../db/db.ts';
 import { can, need, ROLE_LABELS, type Actor, type Role } from '../domain/access.ts';
 import { actorFromSession, createSession, isStandAdmin, loginByLink, loginGuest, logout, switchRole } from '../domain/auth.ts';
@@ -12,8 +13,9 @@ import { exportXlsx, type ExportCut } from '../domain/exportXlsx.ts';
 import { tick } from '../domain/jobs.ts';
 import { audit } from '../domain/journal.ts';
 import { adminIds, notifyUsers, providerIds, realMailEnabled } from '../domain/notify.ts';
+import { mealSchedule, zones } from '../domain/meals.ts';
 import { Rules } from '../domain/rules.ts';
-import { cancelRequest, createManualRequest, layoutName, providerAction, sendRequest } from '../domain/services.ts';
+import { cancelRequest, createManualRequest, layoutName, orderRequest, providerAction, sendRequest } from '../domain/services.ts';
 import { DEFAULT_SETTINGS, getSettings, setSetting, type SettingKey } from '../domain/settings.ts';
 import { dashboard, type StatsFilter } from '../domain/stats.ts';
 import { atKyiv, kyiv, kyivDate, nowIso } from '../domain/time.ts';
@@ -136,15 +138,16 @@ function taskView(db: Db, a: Actor, r: any) {
     if (['sent', 'problem'].includes(r.status)) actions.push('accept');
     if (['sent', 'accepted', 'problem'].includes(r.status)) actions.push('done');
     if (['sent', 'accepted'].includes(r.status)) actions.push('problem');
+    if (!['done', 'cancelled'].includes(r.status) && db.get('SELECT 1 FROM suppliers WHERE service_code = $c AND is_active = 1', { c: r.code })) actions.push('order');
   }
   return {
     ...serviceRequestView(r), booking_number: b?.number, booking_title: b?.title, first_start_at: slots[0]?.start_at ?? null,
-    rooms: [...new Set(slots.map((s) => db.get<{ name: string }>('SELECT name FROM rooms WHERE id = $id', { id: s.room_id })?.name))].join(', '),
+    rooms: [...new Set(slots.map((s) => (s.room_id ? db.get<{ name: string }>('SELECT name FROM rooms WHERE id = $id', { id: s.room_id })?.name : 'зал не призначено')))].join(', '),
     allowed_actions: actions,
   };
 }
 const getRequestRow = (db: Db, id: string) => {
-  const r = db.get<any>(`SELECT r.*, t.code, t.name AS type_name FROM service_requests r JOIN service_types t ON t.id = r.service_type_id WHERE r.id = $id`, { id });
+  const r = db.get<any>(`SELECT r.*, t.code, t.name AS type_name, sp.name AS supplier_name, sp.email AS supplier_email FROM service_requests r JOIN service_types t ON t.id = r.service_type_id LEFT JOIN suppliers sp ON sp.id = r.supplier_id WHERE r.id = $id`, { id });
   if (!r) throw notFound('Запит');
   return r;
 };
@@ -236,14 +239,101 @@ export const handlers: Record<string, Handler> = {
   },
 
   // ---------- довідники ----------
+  createCompany: (ctx) => {
+    const a = A(ctx);
+    need(a, 'settings.manage');
+    const b = ctx.body;
+    const id = `co-${newId().slice(0, 8)}`;
+    ctx.db.tx(() => {
+      ctx.db.insert('companies', { id, name: b.name.trim(), short_name: b.short_name.trim(), kind: 'external', segment: b.segment, is_active: b.is_active ?? true });
+      audit(ctx.db, a, { category: 'settings', action: 'company_created', entityType: 'company', entityId: id, summary: `Новий клієнт: ${b.name.trim()} (${b.segment === 'key' ? 'ключовий' : 'інший'})` });
+    });
+    return companyView(ctx.db, id);
+  },
+  updateCompany: (ctx) => {
+    const a = A(ctx);
+    need(a, 'settings.manage');
+    const id = ctx.params.company_id;
+    const before = ctx.db.get<any>('SELECT * FROM companies WHERE id = $id', { id });
+    if (!before) throw notFound('Клієнта не знайдено');
+    const b = ctx.body;
+    const patch: Record<string, string | number | null> = {};
+    if (b.name !== undefined) patch.name = b.name.trim();
+    if (b.short_name !== undefined) patch.short_name = b.short_name.trim();
+    if (b.segment !== undefined) {
+      if (before.kind !== 'external') throw new ApiError(400, 'not_external', 'Ключовим чи іншим буває лише зовнішній клієнт');
+      patch.segment = b.segment;
+    }
+    if (b.is_active !== undefined) patch.is_active = b.is_active ? 1 : 0;
+    if (Object.keys(patch).length) {
+      const sets = Object.keys(patch).map((k) => k + ' = $' + k).join(', ');
+      ctx.db.tx(() => {
+        ctx.db.run('UPDATE companies SET ' + sets + ' WHERE id = $id', { ...patch, id });
+        audit(ctx.db, a, { category: 'settings', action: 'company_updated', entityType: 'company', entityId: id, summary: `Клієнт ${before.short_name}: змінено`, old: before, new: patch });
+      });
+    }
+    return companyView(ctx.db, id);
+  },
+  createServiceItem: (ctx) => {
+    const a = A(ctx);
+    need(a, 'settings.manage');
+    const b = ctx.body;
+    const st = ctx.db.get<{ id: string }>('SELECT id FROM service_types WHERE code = $c', { c: b.service_code });
+    if (!st) throw new ApiError(400, 'service_type_unknown', 'Немає такої служби');
+    const id = `si-${newId().slice(0, 8)}`;
+    const order = ctx.db.get<{ n: number }>('SELECT COALESCE(MAX(sort_order), 0) + 1 AS n FROM service_items')!.n;
+    ctx.db.tx(() => {
+      ctx.db.insert('service_items', {
+        id, service_type_id: st.id, name: b.name.trim(), unit: b.unit, default_quantity: b.unit === 'per_person' ? 'participants' : '1',
+        min_lead_working_days: b.min_lead_working_days ?? 1, change_until_working_days: 1, free_cancel_until_working_days: 1,
+        pack_label: b.pack_label?.trim() || null, suggest_with_json: b.suggest_with?.length ? JSON.stringify(b.suggest_with) : null,
+        visible_to_customer: b.visible_to_customer ?? true, is_active: b.is_active ?? true, sort_order: order,
+      });
+      audit(ctx.db, a, { category: 'services', action: 'catalog_created', entityType: 'service_item', entityId: id, summary: `Каталог: нова позиція «${b.name.trim()}»` });
+    });
+    return serviceItemView(itemRow(ctx.db, id));
+  },
+  updateServiceItem: (ctx) => {
+    const a = A(ctx);
+    need(a, 'settings.manage');
+    const id = ctx.params.item_id;
+    const before = ctx.db.get<any>('SELECT * FROM service_items WHERE id = $id', { id });
+    if (!before) throw notFound('Позицію не знайдено');
+    const b = ctx.body;
+    const patch: Record<string, string | number | null> = {};
+    if (b.name !== undefined) patch.name = b.name.trim();
+    if (b.unit !== undefined) { patch.unit = b.unit; patch.default_quantity = b.unit === 'per_person' ? 'participants' : '1'; }
+    if (b.pack_label !== undefined) patch.pack_label = b.pack_label?.trim() || null;
+    if (b.min_lead_working_days !== undefined) patch.min_lead_working_days = b.min_lead_working_days;
+    if (b.suggest_with !== undefined) patch.suggest_with_json = b.suggest_with.length ? JSON.stringify(b.suggest_with) : null;
+    if (b.visible_to_customer !== undefined) patch.visible_to_customer = b.visible_to_customer ? 1 : 0;
+    if (b.is_active !== undefined) patch.is_active = b.is_active ? 1 : 0;
+    if (!Object.keys(patch).length) return serviceItemView(itemRow(ctx.db, id));
+    const sets = Object.keys(patch).map((k) => k + ' = $' + k).join(', ');
+    ctx.db.tx(() => {
+      ctx.db.run('UPDATE service_items SET ' + sets + ' WHERE id = $id', { ...patch, id });
+      audit(ctx.db, a, { category: 'services', action: 'catalog_updated', entityType: 'service_item', entityId: id,
+        summary: b.is_active === false ? `Каталог: «${before.name}» прибрано з форми` : `Каталог: змінено «${before.name}»`, old: before, new: patch });
+    });
+    return serviceItemView(itemRow(ctx.db, id));
+  },
+  getMealSchedule: (ctx) => {
+    const a = A(ctx);
+    if (!can(a, 'service.view.all') && !(a.role === 'provider' && a.serviceTypeCodes.includes('catering')))
+      throw new ApiError(403, 'forbidden', 'Графік харчування бачать адміністрація, керівник і служба кейтерингу');
+    return mealSchedule(ctx.db, ctx.query.date);
+  },
   getReference: (ctx) => {
     A(ctx);
     const db = ctx.db;
     return {
-      companies: db.all<any>(`SELECT id, name, short_name, kind FROM companies WHERE is_active = 1 ORDER BY kind, name`),
+      companies: db.all<any>(`SELECT id, name, short_name, kind, segment, is_active FROM companies WHERE ${can(A(ctx), 'settings.manage') ? '1 = 1' : 'is_active = 1'} ORDER BY CASE kind WHEN 'external' THEN (CASE segment WHEN 'key' THEN 1 ELSE 2 END) ELSE 0 END, rowid`)
+        .map((c) => ({ ...c, is_active: !!c.is_active })),
       service_types: db.all<any>('SELECT * FROM service_types ORDER BY sort_order').map((t) => ({ id: t.id, code: t.code, name: t.name, lead_working_days: t.lead_working_days, accept_sla_working_hours: t.accept_sla_working_hours, is_auto: !!t.is_auto })),
-      service_items: db.all<any>(`SELECT i.*, t.code FROM service_items i JOIN service_types t ON t.id = i.service_type_id WHERE i.is_active = 1 ${can(A(ctx), 'service.manage') ? '' : 'AND i.visible_to_customer = 1'} ORDER BY i.sort_order`)
-        .map((i) => ({ id: i.id, service_code: i.code, name: i.name, unit: i.unit, min_lead_working_days: i.min_lead_working_days, change_until_working_days: i.change_until_working_days, free_cancel_until_working_days: i.free_cancel_until_working_days, room_codes: parse(i.room_codes_json, null) })),
+      // адміністратор бачить і вимкнені позиції (каталог у налаштуваннях); форма показує лише is_active
+      service_items: db.all<any>(`SELECT i.*, t.code FROM service_items i JOIN service_types t ON t.id = i.service_type_id WHERE ${can(A(ctx), 'settings.manage') ? '1 = 1' : 'i.is_active = 1'} ${can(A(ctx), 'service.manage') ? '' : 'AND i.visible_to_customer = 1'} ORDER BY i.sort_order`)
+        .map(serviceItemView),
+      catering_zones: zones(db),
       equipment_types: db.all<any>('SELECT * FROM equipment_types ORDER BY name').map((t) => ({ id: t.id, name: t.name, category: t.category, is_critical: !!t.is_critical, is_portable: !!t.is_portable })),
       layouts: ['theater', 'classroom', 'u_shape', 'islands', 'banquet', 'boardroom', 'cocktail'].map((code) => ({ code, name: layoutName(code) })),
       cancellation_reasons: db.all<any>('SELECT id, name FROM cancellation_reasons WHERE is_active = 1 ORDER BY sort_order'),
@@ -330,10 +420,14 @@ export const handlers: Record<string, Handler> = {
   checkAvailability: (ctx) => {
     const a = A(ctx);
     const b = ctx.body;
-    const res = new Rules(ctx.db).check({ ...b, exclude_booking_id: b.exclude_booking_id ?? null });
-    const outcome = previewOutcome(ctx.db, a, { event_kind: b.event_kind ?? 'internal', slots: res.slots });
+    // замовник може подати заявку з конфліктом або без залу — їх розв'яже адміністратор; той, хто підтверджує одразу, бачить конфлікт як блок
+    const res = new Rules(ctx.db).check({ ...b, exclude_booking_id: b.exclude_booking_id ?? null, soft_conflicts: !can(a, 'booking.auto_confirm_always') });
+    const needsAdmin = res.violations.some((v) => v.resolvable || v.code === 'ROOM_UNASSIGNED');
+    const outcome = previewOutcome(ctx.db, a, { event_kind: b.event_kind ?? 'internal', slots: res.slots }, needsAdmin);
     return { ...res, outcome };
   },
+  getPlacement: (ctx) => dayPlacement(ctx.db, A(ctx), ctx.query.date),
+  applyPlacement: (ctx) => applyPlacement(ctx.db, A(ctx), ctx.body.moves),
   getCalendar: (ctx) => {
     const a = A(ctx);
     const from = new Date(ctx.query.from).toISOString();
@@ -418,8 +512,8 @@ export const handlers: Record<string, Handler> = {
     if (q.service_code) { w.push('r.code = $code'); p.code = q.service_code; }
     if (q.from) { w.push('fs >= $from'); p.from = dayStart(q.from); }
     if (q.to) { w.push('fs < $to'); p.to = nextDayStart(q.to); }
-    const rows = ctx.db.all<any>(`SELECT r.* FROM (SELECT r.*, t.code, t.name AS type_name, (SELECT MIN(start_at) FROM booking_slots s WHERE s.booking_id = r.booking_id) AS fs
-        FROM service_requests r JOIN service_types t ON t.id = r.service_type_id) r
+    const rows = ctx.db.all<any>(`SELECT r.* FROM (SELECT r.*, t.code, t.name AS type_name, sp.name AS supplier_name, sp.email AS supplier_email, (SELECT MIN(start_at) FROM booking_slots s WHERE s.booking_id = r.booking_id) AS fs
+        FROM service_requests r JOIN service_types t ON t.id = r.service_type_id LEFT JOIN suppliers sp ON sp.id = r.supplier_id) r
         WHERE ${w.join(' AND ')} ORDER BY CASE r.status WHEN 'sent' THEN 0 WHEN 'problem' THEN 1 WHEN 'accepted' THEN 2 ELSE 3 END, r.fs LIMIT 300`, p);
     return rows.map((r) => taskView(ctx.db, a, r));
   },
@@ -431,6 +525,49 @@ export const handlers: Record<string, Handler> = {
     need(a, 'service.manage');
     ctx.db.tx(() => sendRequest(ctx.db, a, ctx.params.id));
     return serviceRequestView(getRequestRow(ctx.db, ctx.params.id));
+  },
+  orderServiceRequest: (ctx) => {
+    const a = A(ctx);
+    const out = ctx.db.tx(() => orderRequest(ctx.db, a, ctx.params.id, ctx.body));
+    return { preview: out.preview, request: serviceRequestView(getRequestRow(ctx.db, ctx.params.id)) };
+  },
+  listSuppliers: (ctx) => {
+    const a = A(ctx);
+    if (!(can(a, 'settings.manage') || can(a, 'service.manage') || can(a, 'service.update.own_type'))) throw new ApiError(403, 'forbidden', 'Список постачальників — для адміністратора і служб');
+    const all = can(a, 'settings.manage');
+    return ctx.db.all<any>(`SELECT * FROM suppliers WHERE ($c IS NULL OR service_code = $c) AND ($all = 1 OR is_active = 1) ORDER BY is_active DESC, sort_order, name`,
+      { c: ctx.query.service_code ?? null, all: all ? 1 : 0 }).map(supplierView);
+  },
+  createSupplier: (ctx) => {
+    const a = A(ctx);
+    need(a, 'settings.manage');
+    const b = ctx.body;
+    if (!ctx.db.get('SELECT 1 FROM service_types WHERE code = $c', { c: b.service_code })) throw new ApiError(400, 'bad_service', 'Невідома служба');
+    const id = `sup-${newId().slice(0, 8)}`;
+    ctx.db.tx(() => {
+      ctx.db.insert('suppliers', { id, service_code: b.service_code, name: b.name.trim(), contact_name: b.contact_name ?? null, email: b.email?.trim() || null, phone: b.phone ?? null, note: b.note ?? null, is_active: b.is_active ?? true,
+        sort_order: (ctx.db.get<{ n: number }>('SELECT COALESCE(MAX(sort_order), 0) + 1 n FROM suppliers')!.n) });
+      audit(ctx.db, a, { category: 'settings', action: 'supplier_created', entityType: 'supplier', entityId: id, summary: `Новий постачальник: ${b.name.trim()}` });
+    });
+    return supplierView(ctx.db.get<any>('SELECT * FROM suppliers WHERE id = $id', { id }));
+  },
+  updateSupplier: (ctx) => {
+    const a = A(ctx);
+    need(a, 'settings.manage');
+    const id = ctx.params.supplier_id;
+    const before = ctx.db.get<any>('SELECT * FROM suppliers WHERE id = $id', { id });
+    if (!before) throw notFound('Постачальника не знайдено');
+    const patch: Record<string, string | number | null> = {};
+    for (const k of ['name', 'contact_name', 'email', 'phone', 'note'] as const) if (ctx.body[k] !== undefined) patch[k] = typeof ctx.body[k] === 'string' ? ctx.body[k].trim() || null : null;
+    if (ctx.body.is_active !== undefined) patch.is_active = ctx.body.is_active ? 1 : 0;
+    if (Object.keys(patch).length) {
+      const sets = Object.keys(patch).map((k) => k + ' = $' + k).join(', ');
+      ctx.db.tx(() => {
+        ctx.db.run('UPDATE suppliers SET ' + sets + ' WHERE id = $id', { ...patch, id });
+        audit(ctx.db, a, { category: 'settings', action: 'supplier_updated', entityType: 'supplier', entityId: id, summary: `Постачальник ${before.name}: змінено`, old: before, new: patch });
+      });
+    }
+    return supplierView(ctx.db.get<any>('SELECT * FROM suppliers WHERE id = $id', { id }));
   },
   cancelServiceRequest: (ctx) => {
     const a = A(ctx);
@@ -447,7 +584,7 @@ export const handlers: Record<string, Handler> = {
     const events = queryBookings(db, a, { from: today, to: today, status: ['confirmed', 'tentative', 'completed', 'pending'], order: 'start_asc', limit: 200 }).items;
     const admin = can(a, 'booking.approve');
     const tasks = (where: string) => (can(a, 'service.view.all')
-      ? db.all<any>(`SELECT r.*, t.code, t.name AS type_name FROM service_requests r JOIN service_types t ON t.id = r.service_type_id WHERE ${where} ORDER BY r.sent_at`).map((r) => taskView(db, a, r))
+      ? db.all<any>(`SELECT r.*, t.code, t.name AS type_name, sp.name AS supplier_name, sp.email AS supplier_email FROM service_requests r JOIN service_types t ON t.id = r.service_type_id LEFT JOIN suppliers sp ON sp.id = r.supplier_id WHERE ${where} ORDER BY r.sent_at`).map((r) => taskView(db, a, r))
       : []);
     const tomorrowEnd = nextDayStart(kyiv(nowIso()).plus({ days: 1 }).toISODate()!);
     return {
@@ -674,8 +811,9 @@ export const handlers: Record<string, Handler> = {
     const a = A(ctx);
     let admin = false;
     try { standAdmin(ctx); admin = true; } catch { /* лише персони */ }
-    const rows = ctx.db.all<any>(`SELECT n.*, u.full_name, u.kind FROM notifications n JOIN users u ON u.id = n.user_id
-        WHERE ($u IS NULL OR n.user_id = $u) AND ($admin = 1 OR u.kind = 'persona' OR n.user_id = $me) ORDER BY n.created_at DESC LIMIT $l`,
+    const rows = ctx.db.all<any>(`SELECT n.*, COALESCE(u.full_name, (SELECT name FROM suppliers WHERE email = n.to_email LIMIT 1), n.to_email) AS full_name, u.kind
+        FROM notifications n LEFT JOIN users u ON u.id = n.user_id
+        WHERE ($u IS NULL OR n.user_id = $u) AND ($admin = 1 OR u.kind = 'persona' OR n.user_id = $me OR n.user_id IS NULL) ORDER BY n.created_at DESC LIMIT $l`,
       { u: ctx.query.user_id ?? null, admin: admin ? 1 : 0, me: a.userId, l: ctx.query.limit ?? 50 });
     return rows.map((n) => {
       const m = renderNotification(ctx.db, ctx.cfg.mail, n, false);
@@ -718,4 +856,23 @@ function taskAction(ctx: Ctx, action: 'accept' | 'done' | 'problem') {
   ensureTaskAccess(ctx.db, a, ctx.params.id);
   ctx.db.tx(() => providerAction(ctx.db, a, ctx.params.id, action, ctx.body?.comment ?? undefined));
   return taskView(ctx.db, a, getRequestRow(ctx.db, ctx.params.id));
+}
+
+function itemRow(db: Db, id: string) {
+  return db.get<any>('SELECT i.*, t.code FROM service_items i JOIN service_types t ON t.id = i.service_type_id WHERE i.id = $id', { id });
+}
+function serviceItemView(i: any) {
+  return {
+    id: i.id, service_code: i.code, name: i.name, unit: i.unit, pack_label: i.pack_label ?? null,
+    min_lead_working_days: i.min_lead_working_days, change_until_working_days: i.change_until_working_days, free_cancel_until_working_days: i.free_cancel_until_working_days,
+    room_codes: parse(i.room_codes_json, null), meal_kind: i.meal_kind ?? null, duration_min: i.duration_min ?? null,
+    suggest_with: parse<string[]>(i.suggest_with_json, []), visible_to_customer: !!i.visible_to_customer, is_active: !!i.is_active,
+  };
+}
+function companyView(db: Db, id: string) {
+  const c = db.get<any>('SELECT id, name, short_name, kind, segment, is_active FROM companies WHERE id = $id', { id });
+  return { ...c, is_active: !!c.is_active };
+}
+function supplierView(s: any) {
+  return { id: s.id, service_code: s.service_code, name: s.name, contact_name: s.contact_name, email: s.email, phone: s.phone, note: s.note, is_active: !!s.is_active };
 }

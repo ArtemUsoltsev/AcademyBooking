@@ -9,11 +9,14 @@ import { DateTime } from 'luxon';
 import { api, call, type S } from '../api/client';
 import { can, useMe, useRooms } from '../api/queries';
 import { useSettings } from '../features/actions';
+import { Catalog } from '../features/Catalog';
+import { Clients } from '../features/Clients';
+import { Suppliers } from '../features/Suppliers';
 import { ZONE, at, dmy, nowKyiv } from '../lib/format';
 import { VIA } from '../lib/labels';
 import { Badge, Btn, Empty, ErrorNotice, Field, Icon, Notice, PageHead, Panel, Skeleton, Tabs, cx } from '../ui/ui';
 
-type Tab = 'rules' | 'deputy' | 'settings' | 'audit';
+type Tab = 'rules' | 'deputy' | 'settings' | 'catalog' | 'clients' | 'suppliers' | 'audit';
 
 export function Settings() {
   const me = useMe();
@@ -22,7 +25,7 @@ export function Settings() {
   const tabs = [
     { value: 'rules' as Tab, label: 'Без погодження' },
     { value: 'deputy' as Tab, label: 'Заступник' },
-    ...(can(me.data, 'settings.manage') ? [{ value: 'settings' as Tab, label: 'Видимість і строки' }] : []),
+    ...(can(me.data, 'settings.manage') ? [{ value: 'settings' as Tab, label: 'Видимість і строки' }, { value: 'catalog' as Tab, label: 'Каталог послуг' }, { value: 'clients' as Tab, label: 'Клієнти' }, { value: 'suppliers' as Tab, label: 'Постачальники' }] : []),
     ...(can(me.data, 'audit.view') ? [{ value: 'audit' as Tab, label: 'Журнал дій' }] : []),
   ];
   return (
@@ -33,6 +36,9 @@ export function Settings() {
         {tab === 'rules' && <Rules />}
         {tab === 'deputy' && <Deputy />}
         {tab === 'settings' && <SystemSettings />}
+        {tab === 'catalog' && <Catalog />}
+        {tab === 'clients' && <Clients />}
+        {tab === 'suppliers' && <Suppliers />}
         {tab === 'audit' && <Audit />}
       </div>
     </div>
@@ -197,6 +203,9 @@ function Deputy() {
 const NUM_FIELDS: { k: keyof S['Settings']; label: string; unit: string; hint?: string }[] = [
   { k: 'buffer_before_default_min', label: 'Буфер до заходу', unit: 'хв', hint: 'Дзен-сад і Тераса мають власні значення в картці залу' },
   { k: 'buffer_after_default_min', label: 'Буфер після заходу', unit: 'хв' },
+  { k: 'turnover_warn_min', label: 'Щільна зміна: підсвічувати, якщо між заходами в залі менше', unit: 'хв' },
+  { k: 'meal_gap_min', label: 'Розрив між кава-паузами й обідами різних груп в одній зоні', unit: 'хв' },
+  { k: 'utilization_norm_hours', label: 'Норма завантаження залу', unit: 'год у роб. день', hint: 'Знаменник відсотка завантаження: норма × робочі дні. Заброньовані години рахуються всі, і поза нормою' },
   { k: 'admin_response_working_hours', label: 'Строк відповіді адміністратора', unit: 'роб. год' },
   { k: 'hold_default_working_days', label: 'Резерв за замовчуванням', unit: 'роб. дн.' },
   { k: 'hold_extension_working_days', label: 'Продовження резерву', unit: 'роб. дн.' },

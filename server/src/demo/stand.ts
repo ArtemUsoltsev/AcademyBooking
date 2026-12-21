@@ -16,7 +16,7 @@ export type ResetMode = 'regenerate' | 'keep_participants' | 'full';
 export const RESET_CONFIRM = 'ОЧИСТИТИ';
 
 const OPERATIONAL = ['notifications', 'booking_events', 'audit', 'service_requests', 'change_requests', 'booking_slots', 'bookings', 'issue_reports', 'delegations'];
-const REFERENCE = ['approval_rules', 'equipment_items', 'equipment_types', 'service_items', 'service_types', 'cancellation_reasons', 'room_layouts', 'room_relations', 'rooms', 'settings', 'work_calendar'];
+const REFERENCE = ['suppliers', 'catering_zones', 'approval_rules', 'equipment_items', 'equipment_types', 'service_items', 'service_types', 'cancellation_reasons', 'room_layouts', 'room_relations', 'rooms', 'settings', 'work_calendar'];
 
 export const isEmpty = (db: Db) => !db.get('SELECT 1 FROM rooms LIMIT 1');
 

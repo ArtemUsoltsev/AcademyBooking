@@ -2,6 +2,7 @@
  * Вхід на демо-стенд. У продукті тут буде корпоративний вхід (AD / Microsoft 365);
  * на стенді: особисте посилання учасника, посилання виконавця з листа або вигадана персона за роллю.
  */
+import { LogoMark } from '../ui/Logo';
 import { useEffect, useRef } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -39,7 +40,7 @@ export function Login() {
   return (
     <div className="login">
       <header className="ab-header">
-        <span className="ab-logo"><span className="ab-dbox" aria-hidden /><span>Академія ДТЕК<small>Бронювання аудиторій</small></span></span>
+        <span className="ab-logo"><LogoMark /></span>
         <span className="ab-badge ab-badge--plain demo-mark">Демо</span>
       </header>
       <main className="login__main">

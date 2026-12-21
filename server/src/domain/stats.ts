@@ -45,7 +45,8 @@ export function dashboard(db: Db, f: StatsFilter) {
   const s = getSettings(db);
   const cal = new WorkCalendar(db);
   const days = cal.workingDaysIn(f.from, f.to);
-  const dayHours = hoursBetween(atKyiv('2026-01-05', s.working_hours_from), atKyiv('2026-01-05', s.working_hours_to));
+  // Норма — utilization_norm_hours (9) у кожен робочий день; у чисельнику всі заброньовані години, тож понад 100% можливо.
+  const dayHours = s.utilization_norm_hours;
   const bookings = periodBookings(db, f);
   const ids = new Set(bookings.map((b) => b.id));
   const slots = db.all<any>(`SELECT s.*, b.status FROM booking_slots s JOIN bookings b ON b.id = s.booking_id WHERE b.status <> 'draft'`)
@@ -79,24 +80,36 @@ export function dashboard(db: Db, f: StatsFilter) {
     hours: row.slice(fromH, toH).map((v, j) => ({ hour: fromH + j, pct: pct(v, rooms.length * (dayCount[i] || 1)) })),
   }));
 
-  // 2. Бізнеси
+  // 2. Бізнеси: 10 бізнесів групи (з Академією) і ключові клієнти — кожен окремо, інші зовнішні клієнти — одним рядком
+  const EXT = { id: 'external', name: 'Інші зовнішні клієнти' };
+  const segmentOf = new Map(db.all<{ id: string; segment: string | null }>('SELECT id, segment FROM companies').map((c) => [c.id, c.segment]));
+  const groupOf = (id: string, name: string, kind: string) => (kind === 'external' && segmentOf.get(id) !== 'key' ? EXT : { id, name });
+  const extOrgs = new Set<string>();
   const byCompany = new Map<string, any>();
   for (const b of bookings) {
-    const c = byCompany.get(b.company_id) ?? { company_id: b.company_id, company: b.company, kind: b.company_kind, events: 0, hours: 0, participants: 0, cancelled: 0, late_cancelled: 0, submitted: 0 };
+    const g = groupOf(b.company_id, b.company, b.company_kind);
+    if (g.id === EXT.id) extOrgs.add(b.company_id);
+    const c = byCompany.get(g.id) ?? { company_id: g.id, company: g.name, kind: b.company_kind, segment: b.company_kind === 'external' ? (g.id === EXT.id ? 'other' : 'key') : null, events: 0, hours: 0, participants: 0, cancelled: 0, late_cancelled: 0, submitted: 0 };
     c.submitted++;
     const bs = slots.filter((x) => x.booking_id === b.id);
     if (held(b.status)) { c.events++; c.participants += b.participants; c.hours += bs.reduce((h, x) => h + hoursBetween(x.start_at, x.end_at), 0); }
     if (b.status === 'cancelled') { c.cancelled++; if (b.is_late_cancellation) c.late_cancelled++; }
-    byCompany.set(b.company_id, c);
+    byCompany.set(g.id, c);
   }
-  const allCompanies = db.all<any>(`SELECT id, short_name, kind FROM companies WHERE is_active = 1 AND kind <> 'academy'`);
-  for (const c of allCompanies) if (!byCompany.has(c.id) && !f.company_id) byCompany.set(c.id, { company_id: c.id, company: c.short_name, kind: c.kind, events: 0, hours: 0, participants: 0, cancelled: 0, late_cancelled: 0, submitted: 0 });
-  const companies = [...byCompany.values()].map((c) => ({ ...c, hours: r1(c.hours), cancel_pct: pct(c.cancelled, c.submitted) })).sort((a, b) => b.hours - a.hours);
+  const allCompanies = db.all<any>(`SELECT id, short_name, kind FROM companies WHERE is_active = 1`);
+  for (const c of allCompanies) {
+    const g = groupOf(c.id, c.short_name, c.kind);
+    if (!byCompany.has(g.id) && !f.company_id) byCompany.set(g.id, { company_id: g.id, company: g.name, kind: c.kind, segment: c.kind === 'external' ? (g.id === EXT.id ? 'other' : 'key') : null, events: 0, hours: 0, participants: 0, cancelled: 0, late_cancelled: 0, submitted: 0 });
+  }
+  const companies = [...byCompany.values()]
+    .map((c) => ({ ...c, hours: r1(c.hours), cancel_pct: pct(c.cancelled, c.submitted), ...(c.company_id === EXT.id ? { organizations: extOrgs.size } : {}) }))
+    .sort((a, b) => b.hours - a.hours);
   const months = new Map<string, Map<string, number>>();
   for (const b of bookings.filter((b) => held(b.status))) {
     const m = kyivDate(b.first_start).slice(0, 7);
     const mm = months.get(m) ?? new Map();
-    mm.set(b.company, (mm.get(b.company) ?? 0) + 1);
+    const g = groupOf(b.company_id, b.company, b.company_kind);
+    mm.set(g.name, (mm.get(g.name) ?? 0) + 1);
     months.set(m, mm);
   }
 
@@ -195,6 +208,7 @@ export function dashboard(db: Db, f: StatsFilter) {
   return {
     filter: f,
     working_days: days.length,
+    utilization_norm_hours: dayHours,
     totals: {
       bookings: bookings.length,
       held: heldBookings.length,

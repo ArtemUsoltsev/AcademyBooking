@@ -16,6 +16,41 @@ export class Db {
     this.raw = new DatabaseSync(path);
     this.raw.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
     this.raw.exec(schema);
+    this.migrate();
+  }
+
+  /** Нові стовпці для баз, створених старішою схемою (CREATE TABLE IF NOT EXISTS їх не додає). */
+  private migrate() {
+    const add: [string, string, string][] = [
+      ['service_items', 'meal_kind', "TEXT CHECK (meal_kind IN ('coffee','lunch'))"],
+      ['service_items', 'duration_min', 'INTEGER'],
+      ['service_items', 'pack_label', 'TEXT'],
+      ['service_items', 'suggest_with_json', 'TEXT'],
+      ['companies', 'segment', "TEXT CHECK (segment IN ('key','other'))"],
+      ['bookings', 'room_keep', 'INTEGER NOT NULL DEFAULT 0'],
+      ['service_requests', 'channel', "TEXT CHECK (channel IN ('service','supplier'))"],
+      ['service_requests', 'supplier_id', 'TEXT'],
+      ['service_requests', 'ordered_at', 'TEXT'],
+    ];
+    for (const [t, c, def] of add) {
+      const cols = this.raw.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[];
+      if (!cols.some((x) => x.name === c)) this.raw.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${def}`);
+    }
+    // зал у слоті став необов'язковим (заявка «зал призначить адміністратор»): SQLite змінює NOT NULL лише перебудовою таблиці
+    const slotCols = this.raw.prepare('PRAGMA table_info(booking_slots)').all() as { name: string; notnull: number }[];
+    if (slotCols.find((x) => x.name === 'room_id')?.notnull) {
+      this.raw.exec(`PRAGMA foreign_keys = OFF; BEGIN;
+        CREATE TABLE booking_slots_new (
+          id TEXT PRIMARY KEY, booking_id TEXT NOT NULL REFERENCES bookings(id) ON DELETE CASCADE, room_id TEXT REFERENCES rooms(id),
+          start_at TEXT NOT NULL, end_at TEXT NOT NULL, buffer_before_min INTEGER NOT NULL, buffer_after_min INTEGER NOT NULL,
+          blocked_from TEXT NOT NULL, blocked_to TEXT NOT NULL, participants INTEGER, CHECK (end_at > start_at));
+        INSERT INTO booking_slots_new SELECT id, booking_id, room_id, start_at, end_at, buffer_before_min, buffer_after_min, blocked_from, blocked_to, participants FROM booking_slots;
+        DROP TABLE booking_slots;
+        ALTER TABLE booking_slots_new RENAME TO booking_slots;
+        CREATE INDEX IF NOT EXISTS slots_room_time ON booking_slots(room_id, blocked_from, blocked_to);
+        CREATE INDEX IF NOT EXISTS slots_booking ON booking_slots(booking_id);
+        COMMIT; PRAGMA foreign_keys = ON;`);
+    }
   }
 
   private bind(p?: Params): Record<string, SQLInputValue> {

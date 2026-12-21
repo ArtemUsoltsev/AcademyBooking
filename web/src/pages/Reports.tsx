@@ -8,7 +8,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { DateTime } from 'luxon';
 import { api, call, fileUrl, type S } from '../api/client';
 import { can, useMe, useReference, useRooms } from '../api/queries';
-import { ZONE, at, dm, num } from '../lib/format';
+import { ZONE, at, dm, num, plural } from '../lib/format';
 import { Badge, ErrorNotice, Icon, PageHead, Panel, Skeleton, Tabs, cx } from '../ui/ui';
 
 type D = S['Dashboard'];
@@ -72,7 +72,7 @@ export function Reports() {
         <label className="ab-input"><span className="sr-only">Компанія</span>
           <select value={sp.get('company') ?? ''} onChange={(e) => set({ company: e.target.value })}>
             <option value="">Усі компанії</option>
-            {ref.data?.companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            {ref.data?.companies.map((c) => <option key={c.id} value={c.id}>{c.kind === 'external' ? c.name : c.short_name ?? c.name}</option>)}
           </select><Icon name="chevron-down" size="sm" />
         </label>
       </div>
@@ -112,7 +112,7 @@ function Totals({ d }: { d: D }) {
   const t = d.totals, c = d.cancellations, p = d.process;
   const tiles: { label: string; value: string; note?: string; attention?: boolean }[] = [
     { label: 'Заходів проведено', value: num(t.held), note: `${num(t.participants)} учасників` },
-    { label: 'Завантаження залів', value: `${num(t.utilization_pct)}%`, note: `${num(t.booked_hours)} год у робочий час` },
+    { label: 'Завантаження залів', value: `${num(t.utilization_pct)}%`, note: `${num(t.booked_hours)} год з норми ${num((d.utilization_norm_hours ?? 9) * (d.working_days ?? 0) * d.utilization.length)}` },
     { label: 'Скасовано', value: `${num(t.cancelled_pct, 1)}%`, note: `пізніх: ${c.late ?? 0}, у день заходу: ${c.last_day ?? 0}`, attention: (c.late ?? 0) > 0 && t.cancelled_pct > 15 },
     { label: 'Без погодження', value: `${num(t.auto_approved_pct)}%`, note: `${p.auto_approved ?? 0} заявок за правилами` },
     { label: 'Відповідь адміністратора', value: p.avg_admin_response_hours == null ? '—' : `${num(p.avg_admin_response_hours, 1)} год`, note: 'у середньому, у робочих годинах' },
@@ -134,7 +134,7 @@ function LoadTab({ d }: { d: D }) {
   const rows = [...d.utilization].sort((a, b) => b.utilization_pct - a.utilization_pct);
   return (
     <div className="card-grid card-grid--even">
-      <Panel title="Завантаження залів" actions={<span className="muted small">частка робочого часу 08:00–18:00</span>}>
+      <Panel title="Завантаження залів" actions={<span className="muted small">від норми {num(d.utilization_norm_hours ?? 9)} год у робочий день</span>}>
         <div className="meters">
           {rows.map((u) => {
             const cat = u.utilization_pct >= 75 ? 'high' : u.utilization_pct < 15 ? 'low' : '';
@@ -156,11 +156,11 @@ function LoadTab({ d }: { d: D }) {
       </Panel>
       <Panel title="Бізнеси за годинами" flush className="span-all">
         <table className="ab-table">
-          <thead><tr><th>Компанія</th><th className="num">Заходів</th><th className="num">Годин</th><th className="num">Учасників</th><th className="num">Скасовано</th><th className="num">Пізніх</th></tr></thead>
+          <thead><tr><th>Бізнес</th><th className="num">Заходів</th><th className="num">Годин</th><th className="num">Учасників</th><th className="num">Скасовано</th><th className="num">Пізніх</th></tr></thead>
           <tbody>
             {[...d.companies].sort((a, b) => (b.hours ?? 0) - (a.hours ?? 0)).map((c) => (
               <tr key={c.company_id}>
-                <td>{c.company}{c.kind === 'external' && <span className="sub">зовнішній клієнт</span>}</td>
+                <td>{c.company}{c.company_id === 'external' ? <span className="sub">{c.organizations ?? 0} {plural(c.organizations ?? 0, 'організація', 'організації', 'організацій')}</span> : c.segment === 'key' && <span className="sub">ключовий клієнт</span>}</td>
                 <td className="num">{c.events}</td><td className="num">{num(c.hours)}</td><td className="num">{num(c.participants)}</td>
                 <td className="num">{c.cancelled} <span className="muted">({num(c.cancel_pct)}%)</span></td>
                 <td className="num">{c.late_cancelled ? <b className="danger-text">{c.late_cancelled}</b> : 0}</td>

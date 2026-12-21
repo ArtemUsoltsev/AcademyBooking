@@ -9,6 +9,7 @@ import { api, call, type S } from '../api/client';
 import { can, useInvalidate, useMe, useReference } from '../api/queries';
 import { CancelDialog, HoldDialog, RejectDialog, WarningsConfirm, useApprove } from '../features/actions';
 import { waitingFor } from '../features/BookingLine';
+import { OrderSupplier, OrderedVia } from '../features/OrderSupplier';
 import { at, dm, hm, isPast, kyiv, people, relative } from '../lib/format';
 import { CHANGE_STATUS, FIELD, SR_STATUS, VIA } from '../lib/labels';
 import { Badge, Btn, Dialog, ErrorNotice, Field, Icon, Notice, PageHead, Panel, Skeleton, StatusBadge, cx } from '../ui/ui';
@@ -41,7 +42,7 @@ function Card({ b }: { b: S['BookingDetail'] }) {
       <nav className="crumbs" aria-label="Шлях"><Link to="/bookings">Заявки</Link><Icon name="chevron-right" size="sm" /><span className="ab-num">{b.number}</span></nav>
       <PageHead
         title={<>{b.title} <StatusBadge b={b} /></>}
-        sub={<>{b.company?.name}{b.event_format && ` · ${b.event_format}`}{b.event_kind === 'external' && ' · зовнішній клієнт'} · <span className="ab-num">{b.number}</span></>}
+        sub={<>{b.event_kind === 'external' ? b.company?.name : b.company?.short_name ?? b.company?.name}{b.event_format && ` · ${b.event_format}`}{b.event_kind === 'external' && ' · зовнішній клієнт'} · <span className="ab-num">{b.number}</span></>}
         actions={
           <>
             {A.has('approve') && <Btn kind="primary" busy={ap.busy} disabled={blockRisk} onClick={() => ap.approve(warnRisk)}>{b.status === 'tentative' ? 'Підтвердити' : 'Погодити'}</Btn>}
@@ -180,6 +181,8 @@ function Services({ b, me, onAdd }: { b: S['BookingDetail']; me?: S['Me']; onAdd
   const manage = can(me, 'service.manage');
   const send = useMutation({ mutationFn: (id: string) => call(api.POST('/service-requests/{id}/send', { params: { path: { id } } })), onSuccess: inv });
   const cancel = useMutation({ mutationFn: (id: string) => call(api.POST('/service-requests/{id}/cancel', { params: { path: { id } }, body: { reason: null } })), onSuccess: inv });
+  const confirm = useMutation({ mutationFn: (id: string) => call(api.POST('/tasks/{id}/accept', { params: { path: { id } } })), onSuccess: inv });
+  const [ordering, setOrdering] = useState<string | null>(null);
   return (
     <Panel title="Послуги по службах" actions={b.allowed_actions.includes('add_service_request') && <Btn size="sm" icon="plus" onClick={onAdd}>Додати запит</Btn>}>
       {b.service_requests.length === 0 ? (
@@ -196,7 +199,7 @@ function Services({ b, me, onAdd }: { b: S['BookingDetail']; me?: S['Me']; onAdd
                   {r.changed_since_sent && <Badge tone="warning">Змінено після надсилання</Badge>}
                 </div>
                 <div className="muted small">
-                  {r.items?.map((i) => `${i.name}${i.quantity ? ` × ${i.quantity}` : ''}${i.serve_at ? ` о ${hm(i.serve_at)}` : ''}`).join(', ')}
+                  {r.items?.map((i) => `${i.name}${i.quantity ? ` × ${i.quantity}` : ''}${i.serve_at ? ` о ${hm(i.serve_at)}` : ''}${i.place ? `, ${i.place}` : ''}`).join('; ')}
                 </div>
                 <div className="small">
                   {r.status === 'planned' && <>Надішлемо {relative(r.scheduled_send_at)}</>}
@@ -208,9 +211,13 @@ function Services({ b, me, onAdd }: { b: S['BookingDetail']; me?: S['Me']; onAdd
                     <span className={cx('ab-deadline', isPast(r.change_deadline) ? 'ab-deadline--past' : '')}> · {isPast(r.change_deadline) ? 'змінити вже не можна' : `змінити до ${at(r.change_deadline)}`}</span>
                   )}
                 </div>
+                {manage && <OrderedVia r={r as any} />}
+                {ordering === r.id && <OrderSupplier r={r as any} onDone={inv} onClose={() => setOrdering(null)} />}
               </div>
               {manage && !['done', 'cancelled'].includes(r.status) && (
                 <div className="svc-row__actions">
+                  {r.service_code === 'catering' && ordering !== r.id && <Btn size="sm" onClick={() => setOrdering(r.id)}>{r.channel ? 'Замовити інакше' : 'Як замовити'}</Btn>}
+                  {r.channel === 'supplier' && r.status === 'sent' && <Btn size="sm" busy={confirm.isPending && confirm.variables === r.id} onClick={() => confirm.mutate(r.id)}>Постачальник підтвердив</Btn>}
                   {r.status === 'planned' && <Btn size="sm" busy={send.isPending && send.variables === r.id} onClick={() => send.mutate(r.id)}>Надіслати зараз</Btn>}
                   <Btn size="sm" kind="ghost" busy={cancel.isPending && cancel.variables === r.id} onClick={() => cancel.mutate(r.id)}>Скасувати запит</Btn>
                 </div>
@@ -219,7 +226,7 @@ function Services({ b, me, onAdd }: { b: S['BookingDetail']; me?: S['Me']; onAdd
           ))}
         </div>
       )}
-      <ErrorNotice error={send.error ?? cancel.error} />
+      <ErrorNotice error={send.error ?? cancel.error ?? confirm.error} />
     </Panel>
   );
 }

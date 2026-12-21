@@ -2,6 +2,8 @@
  * «Мої завдання» виконавця (docs/20-screens.md, 4.7). Відкривається з листа без пароля, тому зроблено під телефон:
  * групи за часом, кнопки 44 px на всю ширину, «змінено» з переліком змін.
  */
+import { OrderSupplier, OrderedVia } from '../features/OrderSupplier';
+import { MealsPanel } from '../features/MealsPanel';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -59,6 +61,7 @@ export function Tasks() {
   return (
     <div className="page page--narrow">
       <PageHead title="Мої завдання" sub={all ? 'Запити всіх служб. Виконавці бачать лише свою службу і лише надіслані запити.' : service ? `Служба: ${service}` : undefined} />
+      {!all && me.data?.user.service_type_codes?.includes('catering') && <MealsPanel linkToBookings={false} />}
       <div className="row gap-2 wrap">
         <Tabs value={view} onChange={setView} tabs={[{ value: 'open', label: 'Активні' }, { value: 'done', label: 'Виконані за 2 тижні' }]} />
         {all && (
@@ -92,6 +95,7 @@ const isoAfter = (iso: string, date: string) => kyiv(iso).toISODate()! >= date;
 function TaskCard({ t, focus, lead, showService }: { t: S['Task']; focus: boolean; lead: boolean; showService: boolean }) {
   const inv = useInvalidate();
   const [problem, setProblem] = useState<string | null>(null);
+  const [ordering, setOrdering] = useState(false);
   const d = (t.details ?? {}) as Details;
   const A = new Set(t.allowed_actions ?? []);
   const act = useMutation({
@@ -120,7 +124,7 @@ function TaskCard({ t, focus, lead, showService }: { t: S['Task']; focus: boolea
         {d.participants && <span><Icon name="users" size="sm" />{d.participants} осіб</span>}
         {d.layout && <span><Icon name="layout" size="sm" />{d.layout}</span>}
       </div>
-      {t.items?.some((i) => i.serve_at) && <div className="small">Подача: {t.items.filter((i) => i.serve_at).map((i) => `${i.name} о ${hm(i.serve_at)}`).join(', ')}</div>}
+      {t.items?.some((i) => i.serve_at) && <div className="small">Подача: {t.items.filter((i) => i.serve_at).map((i) => `${i.name} о ${hm(i.serve_at)}${i.until ? `–${hm(i.until)}` : ''}${i.place ? `, ${i.place}` : ''}`).join('; ')}</div>}
       <div className="small muted">Захід: {t.booking_title} · <span className="ab-num">{t.booking_number}</span></div>
       {d.dietary_notes && <div className="small"><b>Харчування:</b> {d.dietary_notes}</div>}
       {d.responsible?.name && (
@@ -131,6 +135,10 @@ function TaskCard({ t, focus, lead, showService }: { t: S['Task']; focus: boolea
       )}
       {t.status === 'sent' && t.accept_due_at && <div className={cx('small', overdue && 'danger-text')}>{overdue ? 'Прийняти треба було' : 'Прийміть до'} {relative(t.accept_due_at)}</div>}
       {t.provider_comment && <div className="small">Ваш коментар: «{t.provider_comment}»</div>}
+      <OrderedVia r={t as any} />
+      {A.has('order') && (ordering
+        ? <OrderSupplier r={t as any} onDone={inv} onClose={() => setOrdering(false)} />
+        : <div><Btn size="sm" kind="ghost" icon="mail" onClick={() => setOrdering(true)}>{t.channel === 'supplier' ? 'Замовити інакше' : 'Замовити в постачальника'}</Btn></div>)}
 
       {problem != null ? (
         <div className="stack stack--tight">

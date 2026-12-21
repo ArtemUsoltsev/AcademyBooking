@@ -1,4 +1,5 @@
 /** Оболонка: біла шапка з жовтою смугою, меню за роллю, сповіщення, перемикач ролі для демо. */
+import { LogoMark } from '../ui/Logo';
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -66,6 +67,7 @@ function Nav({ me }: { me: S['Me'] }) {
   const items: Item[] = [
     { to: '/today', label: 'Сьогодні', icon: 'today', count: counts.data?.queue, show: can(me, 'booking.approve') },
     { to: '/calendar', label: 'Календар', icon: 'calendar', show: role !== 'provider' },
+    { to: '/placement', label: 'Розміщення дня', icon: 'layout', show: can(me, 'booking.approve') },
     { to: '/new', label: 'Нова заявка', icon: 'plus', show: can(me, 'booking.create.any') || can(me, 'booking.create.own_company') },
     { to: '/bookings', label: 'Заявки', icon: 'list', show: role !== 'provider' },
     { to: '/rooms', label: 'Аудиторії', icon: 'room', show: role !== 'provider' },
@@ -108,8 +110,7 @@ function Header({ me, onMenu, menuOpen }: { me: S['Me']; onMenu: () => void; men
     <header className="ab-header app__head">
       <button className="ab-iconbtn app__burger" aria-label="Меню" aria-expanded={menuOpen} onClick={onMenu}><Icon name="list" /></button>
       <Link to="/" className="ab-logo">
-        <span className="ab-dbox" aria-hidden />
-        <span>Академія ДТЕК<small>Бронювання аудиторій</small></span>
+        <LogoMark />
       </Link>
       <span className="ab-badge ab-badge--plain demo-mark">Демо</span>
       <div className="ab-header__spacer" />

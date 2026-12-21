@@ -19,11 +19,13 @@ export interface BookingInput {
   layout_type?: string | null;
   layout_note?: string | null;
   equipment?: { equipment_type_id: string; quantity: number }[];
-  items?: { service_item_id: string; quantity?: number; serve_at?: string | null; note?: string | null }[];
+  items?: { service_item_id: string; quantity?: number; serve_at?: string | null; note?: string | null; zone_id?: string | null }[];
   dietary_notes?: string | null;
   notes?: string | null;
   buffer_extension_min?: number | null;
   buffer_extension_reason?: string | null;
+  /** Бажано зберегти саме цей зал; без позначки адміністратор може перенести захід в інший зал, щоб розмістити всіх */
+  room_keep?: boolean;
   slots?: SlotDraft[];
 }
 
@@ -31,7 +33,7 @@ export type BookingRow = Record<string, any> & { id: string; status: string; com
 
 const ACTIVE = ['draft', 'pending', 'tentative', 'confirmed'];
 /** Поля, які замовник змінює сам навіть у підтвердженому бронюванні [П-11]. */
-const SAFE_FIELDS = ['title', 'notes', 'responsible', 'dietary_notes', 'layout_note', 'event_format'];
+const SAFE_FIELDS = ['title', 'notes', 'responsible', 'dietary_notes', 'layout_note', 'event_format', 'room_keep'];
 
 export const getBooking = (db: Db, id: string) => db.get<BookingRow>('SELECT * FROM bookings WHERE id = $id', { id });
 export const getSlots = (db: Db, id: string) =>
@@ -45,8 +47,8 @@ const fmtWhen = (slots: { start_at: string; end_at: string }[]) => {
   const extra = slots.length > 1 ? ` (+${slots.length - 1})` : '';
   return `${kyiv(s.start_at).toFormat('dd.MM HH:mm')}–${kyiv(s.end_at).toFormat('HH:mm')}${extra}`;
 };
-const roomNames = (db: Db, slots: { room_id: string }[]) =>
-  [...new Set(slots.map((s) => db.get<{ name: string }>('SELECT name FROM rooms WHERE id = $id', { id: s.room_id })?.name))].join(', ');
+const roomNames = (db: Db, slots: { room_id: string | null }[]) =>
+  [...new Set(slots.map((s) => (s.room_id ? db.get<{ name: string }>('SELECT name FROM rooms WHERE id = $id', { id: s.room_id })?.name : 'зал призначить адміністратор')))].join(', ');
 
 /** Чи бачить людина деталі заходу (назва, контакти, послуги). */
 export function canSeeDetails(a: Actor, b: { company_id: string; created_by: string | null; responsible_user_id?: string | null }) {
@@ -113,11 +115,12 @@ function fieldsFrom(db: Db, a: Actor, input: BookingInput, base?: BookingRow) {
     if (k in input) out[k] = input[k] ?? null;
   if ('equipment' in input) out.equipment_json = json(input.equipment ?? []);
   if ('items' in input) out.items_json = json(input.items ?? []);
+  if ('room_keep' in input) out.room_keep = input.room_keep ? 1 : 0;
   if ('buffer_extension_min' in input) out.buffer_extension_approved = can(a, 'booking.approve') && input.buffer_extension_min ? 1 : 0;
   return out;
 }
 
-function checkFor(db: Db, b: BookingRow, slots?: SlotDraft[], opts: { allowPast?: boolean } = {}): CheckResult {
+function checkFor(db: Db, b: BookingRow, slots?: SlotDraft[], opts: { allowPast?: boolean; soft?: boolean } = {}): CheckResult {
   const rules = new Rules(db);
   return rules.check({
     slots: slots ?? getSlots(db, b.id),
@@ -128,6 +131,7 @@ function checkFor(db: Db, b: BookingRow, slots?: SlotDraft[], opts: { allowPast?
     exclude_booking_id: b.id,
     buffer_extension_min: b.buffer_extension_approved ? b.buffer_extension_min : 0,
     allow_past: opts.allowPast,
+    soft_conflicts: opts.soft,
   });
 }
 
@@ -174,7 +178,8 @@ export function updateBooking(db: Db, a: Actor, id: string, input: BookingInput 
     const next = { ...b, ...f } as BookingRow;
     const slotsChanged = !!input.slots && JSON.stringify(input.slots.map((s) => [s.room_id, new Date(s.start_at).toISOString(), new Date(s.end_at).toISOString()])) !==
       JSON.stringify(oldSlots.map((s) => [s.room_id, s.start_at, s.end_at]));
-    if (b.status !== 'draft') enforce(checkFor(db, next, input.slots ?? oldSlots), !!input.acknowledge_warnings);
+    // замовник може лишити конфлікт у заявці на погодженні; адміністратор зберігає лише без конфліктів, крім заявок, що ще чекають рішення
+    if (b.status !== 'draft') enforce(checkFor(db, next, input.slots ?? oldSlots, { soft: !admin || b.status === 'pending' }), !!input.acknowledge_warnings);
     db.update('bookings', id, { ...f, updated_at: nowIso() });
     if (input.slots) writeSlots(db, rules, id, input.slots, next.buffer_extension_approved ? next.buffer_extension_min : 0);
     if (b.status !== 'draft') {
@@ -196,9 +201,9 @@ export function updateBooking(db: Db, a: Actor, id: string, input: BookingInput 
 const pick = (o: Record<string, any>, keys: string[]) => Object.fromEntries(keys.filter((k) => k in o).map((k) => [k, o[k]]));
 
 /** Що станеться після надсилання: для підказки «Що далі» у майстрі. */
-export function previewOutcome(db: Db, a: Actor, b: { event_kind: string; slots: { room_id: string; start_at: string }[] }) {
+export function previewOutcome(db: Db, a: Actor, b: { event_kind: string; slots: { room_id: string | null; start_at: string }[] }, needsAdmin = false) {
   if (can(a, 'booking.auto_confirm_always')) return { outcome: 'confirmed' as const, rule_ids: [] as string[], respond_by: null };
-  if (b.event_kind === 'internal') {
+  if (b.event_kind === 'internal' && !needsAdmin) {
     const rules = matchApprovalRules(db, a.userId, b.slots);
     if (rules) return { outcome: 'auto_confirmed' as const, rule_ids: rules, respond_by: null };
   }
@@ -214,13 +219,17 @@ export function submitBooking(db: Db, a: Actor, id: string, opts: { acknowledge_
     if (b.status !== 'draft') throw badState('Надіслати можна лише чернетку');
     if (!canManageOwn(a, b)) throw new ApiError(403, 'forbidden', 'Надіслати може автор або адміністратор');
     const slots = getSlots(db, id);
-    enforce(checkFor(db, b), !!opts.acknowledge_warnings);
+    // адміністратор, що підтверджує одразу, розводить конфлікти сам; решта подає і з конфліктом — він піде на погодження
+    const direct = can(a, 'booking.auto_confirm_always');
+    const res = checkFor(db, b, undefined, { soft: !direct });
+    enforce(res, !!opts.acknowledge_warnings);
+    const needsAdmin = res.violations.some((v) => v.resolvable || v.code === 'ROOM_UNASSIGNED');
     const now = nowIso();
     const first = slots[0].start_at;
     const base = { submitted_at: now, updated_at: now, warnings_acknowledged: opts.acknowledge_warnings ? 1 : 0,
       after_hours: slots.some((s) => new Rules(db).isAfterHours(s.start_at, s.end_at)) ? 1 : 0 };
 
-    if (can(a, 'booking.auto_confirm_always')) {
+    if (direct) {
       if (opts.hold_until) {
         db.update('bookings', id, { ...base, status: 'tentative', hold_until: new Date(opts.hold_until).toISOString(), approved_by: a.userId, approved_on_behalf_of: a.onBehalfOf });
         bookingEvent(db, a, id, 'held', { firstStart: first });
@@ -234,7 +243,7 @@ export function submitBooking(db: Db, a: Actor, id: string, opts: { acknowledge_
       return getBooking(db, id)!.status;
     }
 
-    const p = previewOutcome(db, a, { event_kind: b.event_kind, slots });
+    const p = previewOutcome(db, a, { event_kind: b.event_kind, slots }, needsAdmin);
     db.update('bookings', id, { ...base, status: 'pending' });
     bookingEvent(db, a, id, 'submitted', { firstStart: first });
     if (p.outcome === 'auto_confirmed') {

@@ -65,7 +65,7 @@ describe('сценарій замовника й адміністратора ч
     const slots = [{ room_id: 'room-excellence', start_at: '2027-02-17T08:00:00.000Z', end_at: '2027-02-17T12:00:00.000Z' }];
     const chk = (await call('checkAvailability', '/availability/check', { cookie: hr, body: { slots, participants: 20 } })).data;
     expect(chk.outcome.outcome).toBe('pending');
-    const b = (await call('createBooking', '/bookings', { cookie: hr, body: { title: 'Воркшоп з продажів', event_format: 'Воркшоп', participants: 20, slots, items: [{ service_item_id: 'si-coffee' }] } })).data;
+    const b = (await call('createBooking', '/bookings', { cookie: hr, body: { title: 'Воркшоп з продажів', event_format: 'Воркшоп', participants: 20, slots, items: [{ service_item_id: 'si-coffee', serve_at: '2027-02-17T09:00:00.000Z' }] } })).data;
     expect(b.status).toBe('draft');
     expect(b.allowed_actions).toContain('submit');
     const sent = (await call('submitBooking', `/bookings/${b.id}/submit`, { cookie: hr, body: {} })).data;
