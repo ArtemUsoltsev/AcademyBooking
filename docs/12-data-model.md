@@ -10,13 +10,14 @@
 Company 1─* User *─* Role *─* Permission
 Company 1─* Booking *─1 User (created_by)
 Booking 1─* BookingSlot *─1 Room
-Room 1─* Room (parent → sections: 218 → 218.1..3)
-Room *─1 Room (requires: Тераса → Дзен-сад)
+Room 1─* RoomRelation *─1 Room (part_of: 218.1 → 218; requires: Тераса → Дзен-сад; blocks; near)
 Room 1─* RoomLayout
+Room 1─* IssueReport *─0..1 EquipmentItem
 Room 1─* EquipmentItem *─1 EquipmentType
 Booking 1─* BookingEquipment *─1 EquipmentType
 Booking 1─* BookingStationery *─1 StationeryItem
 Booking 1─0..1 CateringOrder
+ServiceType 1─* ServiceItem
 Booking 1─* ServiceRequest *─1 ServiceType
 Booking 1─* ChangeRequest
 Booking *─0..1 CancellationReason
@@ -69,14 +70,32 @@ Settings, WorkCalendarDay — глобальні
 | kind | `bookable` / `office` / `common` | `office` — робочий кабінет, у календарі не показується (ТЗ 2.2.2) |
 | status | `available` / `maintenance` | `maintenance` — тимчасово не бронюється, з датами і причиною |
 | maintenance_from, maintenance_to, maintenance_note | | |
-| parent_id | ⟶ Room | Для секцій 218.1–218.3 |
-| requires_room_id | ⟶ Room | Тераса → Дзен-сад |
 | max_parallel | число, за замовч. 1 | Дзен-сад — 3 |
 | buffer_before_min, buffer_after_min | число або порожньо | Порожньо = глобальне значення |
 | description | текст | |
 | photos | URL[] | Відео — URL, якщо буде |
 | floor_plan_pin | {floor, x%, y%} | Пін на плані поверху |
 | sort_order | число | |
+
+### RoomRelation — зв'язок між залами
+Окремий довідник замість полів у Room (так зроблено в 25Live; у Skedda — «space sharing»). Нові випадки (ще один розділюваний зал, зал, що «закриває» сусідній через шум) додаються без зміни схеми.
+
+| Поле | Тип | Примітка |
+|---|---|---|
+| id | ID | |
+| room_id | ⟶ Room, обов. | Від кого зв'язок |
+| related_room_id | ⟶ Room, обов. | До кого |
+| kind | `part_of` / `requires` / `blocks` / `near`, обов. | Див. нижче |
+| note | текст | Пояснення для адміна |
+
+| kind | Приклад | Правило |
+|---|---|---|
+| `part_of` | 218.1 → 218 | Взаємне блокування: зайнята частина блокує цілий зал, цілий — усі частини; частини між собою незалежні |
+| `requires` | Тераса → Дзен-сад | Перший бронюється лише разом з другим (у тому самому бронюванні, на той самий час) |
+| `blocks` | Зал A → Зал B | Однобічне: бронювання A робить B недоступним (наприклад, спільна перегородка або шум) |
+| `near` | Excellence → Openness | Без правил, лише для підказок альтернатив |
+
+Блокування через зв'язок діє на **заблокований інтервал**, тобто разом з буфером (як у Skedda).
 
 ### RoomLayout — розстановка меблів у залі
 | Поле | Тип | Примітка |
@@ -101,8 +120,18 @@ Settings, WorkCalendarDay — глобальні
 | id, type_id ⟶ EquipmentType | | |
 | room_id | ⟶ Room або порожньо | Порожньо = загальний запас |
 | inventory_no | текст | |
-| status | `working` / `repair` / `awaiting_parts` / `written_off` | ТЗ 2.2.3 |
+| status | `working` / `reported` / `repair` / `awaiting_parts` / `written_off` | ТЗ 2.2.3; `reported` — повідомили про несправність, ще не перевірено [П-32] |
 | status_note, status_changed_at, status_changed_by | | |
+
+### IssueReport — повідомлення про несправність
+| Поле | Тип | Примітка |
+|---|---|---|
+| id, room_id ⟶ Room | | |
+| equipment_item_id | ⟶ EquipmentItem або порожньо | Порожньо = «інше» (світло, клімат, меблі) |
+| source | `display` / `admin` / `provider` / `customer` | З табло — без входу |
+| comment, photo | | |
+| status | `new` / `confirmed` / `rejected` / `fixed` | Адмін або ІТ перевіряє |
+| created_at, resolved_by, resolved_at | | |
 
 ## 3. Бронювання
 
@@ -119,6 +148,8 @@ Settings, WorkCalendarDay — глобальні
 | participants | число, обов., > 0 | |
 | status | див. `11-lifecycle.md` | |
 | hold_until | дата-час | Для `tentative` |
+| hold_extensions | число | Скільки разів продовжено резерв |
+| respond_by | дата-час | Для `pending`: submitted_at + `admin_response_working_hours`; HR бачить «відповімо до …» |
 | needs_review | так/ні | Резерв прострочено |
 | layout_type | ⟶ RoomLayout.layout_type | Розстановка (рекомендоване) |
 | layout_note | текст | Опис, якщо нестандартна |
@@ -184,17 +215,37 @@ id, name, is_active.
 |---|---|---|
 | id, code, name | | `tech`, `furniture`, `catering`, `stationery`, `cleaning`, `security`, `after_hours` |
 | trigger | опис правила | Див. `11-lifecycle.md` розділ 6 |
-| lead_working_days | число | За скільки робочих днів відправляти |
+| lead_working_days | число | За скільки робочих днів відправляти (за замовчуванням для позицій) |
+| accept_sla_working_hours | число | За скільки робочих годин служба має прийняти запит, інакше ескалація [П-29] |
 | recipients | email[] / користувачі / черга helpdesk | |
 | channel | `email` / `helpdesk` / `in_app` | |
 | is_auto | так/ні | Позаробочий персонал — лише вручну |
+
+### ServiceItem — позиція послуги (налаштування)
+Строки задаються для кожної позиції, а не лише для служби (як в Eptura): кава-брейк можна за 2 дні, обід — за 5.
+
+| Поле | Тип | Примітка |
+|---|---|---|
+| id, service_type_id ⟶ ServiceType, name | | «Кава-брейк стандарт», «Обід бізнес», «Проєктор», «Розстановка «клас»», «Бейджі» |
+| unit | `per_person` / `per_hour` / `per_item` / `fixed` | Одиниця (Peerspace) |
+| default_quantity | `participants` / число | За замовчуванням = кількість учасників (Eptura) |
+| min_lead_working_days | число | Пізніше — попередження «пізно замовляти» |
+| change_until_working_days, change_until_time | число, час | Після «змінити до» HR не змінює позицію сам — лише через адміна [П-28] |
+| free_cancel_until_working_days | число | Пізніше — скасування позиції рахується пізнім |
+| min_quantity, max_quantity | число | |
+| available_rooms | ⟶ Room[] або всі | Наприклад, обід лише в Дзен-саду |
+| visible_to_customer | так/ні | Частину бачить лише адмін |
+| is_default | так/ні | Одразу додано у форму |
 
 ### ServiceRequest — запит на послугу
 | Поле | Тип | Примітка |
 |---|---|---|
 | id, booking_id, service_type_id | | |
 | status | `planned` / `sent` / `accepted` / `problem` / `done` / `cancelled` | |
+| items | список: ⟶ ServiceItem, кількість, час подачі, примітка | Рядки замовлення |
 | scheduled_send_at | дата-час | Обчислюється з дати заходу і lead_working_days |
+| change_deadline | дата-час | Найраніше «змінити до» серед позицій; показується в майстрі й картці |
+| accept_due_at, escalated_at | дата-час | Строк прийняття службою; коли спрацювала ескалація |
 | sent_at, sent_to, sent_via | | Запис про відправку (ТЗ 2.4.3) |
 | payload | структура | Знімок даних, які пішли службі |
 | changed_since_sent | так/ні + список змін | |
@@ -206,7 +257,7 @@ id, name, is_active.
 ## 5. Налаштування, календар, журнали
 
 ### Settings (ключ — значення, кожна зміна в аудит)
-`buffer_before_default_min` = 30, `buffer_after_default_min` = 30, `hold_default_working_days` = 5 [П-10], `hold_reminder_days_before` = 1, `late_cancellation_working_days` = 2 [П-22], `working_hours` = 08:00–20:00 [П-14], `customer_can_see_busy_titles` = ні [П-3], `pending_holds_slot` = так [П-9], шаблони сповіщень.
+`buffer_before_default_min` = 30, `buffer_after_default_min` = 30, `hold_default_working_days` = 5 [П-10], `hold_reminder_days_before` = 1, `late_cancellation_working_days` = 2 [П-22], `working_hours` = 08:00–20:00 [П-14], `customer_can_see_busy_titles` = ні [П-3], `pending_holds_slot` = так [П-9], `admin_response_working_hours` = 8, тобто 1 робочий день [П-30], `hold_extension_working_days` = 3 [П-31], шаблони сповіщень.
 
 ### WorkCalendarDay
 Дата, `is_working`, назва свята. Для обчислення робочих днів.
@@ -219,14 +270,16 @@ id, to_user / to_email, channel, template, payload, status (`queued` / `sent` / 
 
 ## 6. Що з цього обчислюється, а не зберігається
 
-- Доступність залу на інтервал (з урахуванням батьківських/дочірніх, ліміту паралельних, обслуговування, буферів).
+- Доступність залу на інтервал (з урахуванням зв'язків RoomRelation, ліміту паралельних, обслуговування, буферів, стану обладнання).
 - Завантаженість залу за період = сума заброньованих годин / робочі години (для звіту ТЗ 2.5.1).
 - Статистика скасувань за компанією (ТЗ 2.5.2).
 - Потік для табло: поточний і наступні заходи по залу (ТЗ 5.3).
 
 ## 7. Демо-дані для прототипу
 
-- 10 аудиторій з `data/halls.json` + секції 218.1–218.3 у Big idea [П-15]; Тераса пов'язана з Дзен-садом; Дзен-сад `max_parallel` = 3.
+- 10 аудиторій з `data/halls.json` + секції 218.1–218.3 у Big idea [П-15] (`part_of`); Тераса `requires` Дзен-сад; Дзен-сад `max_parallel` = 3; кілька `near` для підказок.
+- Позиції послуг з різними строками (кава-брейк, обід, фуршет, проєктор, мікрофони, розстановки, канцелярія) — щоб на демо було видно «змінити до …» і «пізно замовляти».
+- 1–2 повідомлення про несправність з табло.
 - 2 робочі кабінети (для перевірки, що їх не видно в календарі).
 - Компанії: 10 внутрішніх бізнесів [П-27] і 3 зовнішні клієнти.
 - Користувачі: 2 адміни, по 1–2 HR на кілька бізнесів, по 1 виконавцю на службу, 1 керівник.
