@@ -2,7 +2,7 @@
   "name": "academybooking",
   "private": true,
   "workspaces": [
-    "server"
+    "server", "web"
   ],
   "scripts": {
     "dev": "npm run dev -w server",

@@ -77,7 +77,7 @@ export function createApp(db: Db, cfg: AppConfig, webDir?: string) {
   // Інтерфейс (етап 5): статичні файли зі збірки, усі інші адреси — index.html (маршрутизація у браузері)
   app.get(`${base}/*`, (c) => {
     if (!webDir || !existsSync(join(webDir, 'index.html')))
-      return c.text('AcademyBooking: API працює. Інтерфейс з\'явиться на етапі 5. Контракт: ' + `${api}/openapi.yaml`);
+      return c.text('AcademyBooking: API працює, інтерфейс не зібрано (npm run build -w web). Контракт: ' + `${api}/openapi.yaml`);
     const rel = decodeURIComponent(c.req.path.slice(base.length)).replace(/^\/+/, '');
     const file = normalize(join(webDir, rel));
     if (rel && file.startsWith(normalize(webDir)) && existsSync(file) && extname(file))

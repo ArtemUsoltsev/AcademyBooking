@@ -639,7 +639,7 @@ export const handlers: Record<string, Handler> = {
       notifyUsers(db, [...providerIds(db, 'tech'), ...adminIds(db)], {
         template: 'issue_reported', subject: `Несправність у ${r.name}${eq ? ': ' + eq.name : ''}`,
         lines: [`З табло біля ${r.name} повідомили про несправність${eq ? ` (${eq.name})` : ''}.`, ...(ctx.body.comment ? [`Коментар: ${ctx.body.comment}`] : [])],
-        button: { label: 'Відкрити повідомлення', path: '/equipment?tab=issues' }, entity: { type: 'issue', id },
+        button: { label: 'Відкрити повідомлення', path: '/rooms?tab=equipment' }, entity: { type: 'issue', id },
       });
     });
     return issueView(db, db.get<any>('SELECT * FROM issue_reports WHERE id = $id', { id }));

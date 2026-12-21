@@ -162,13 +162,16 @@ describe('демо-стенд', () => {
 
 
 describe('тексти без емоджі', () => {
-  it('у коді сервера й контракті немає емоджі (листи, сповіщення, помилки)', async () => {
+  it('у коді сервера, інтерфейсу й контракті немає емоджі', async () => {
     const { readdirSync, readFileSync, statSync } = await import('node:fs');
     const files: string[] = [];
     const walk = (d: string) => readdirSync(d).forEach((f) => (statSync(join(d, f)).isDirectory() ? walk(join(d, f)) : files.push(join(d, f))));
-    walk(new URL('../src', import.meta.url).pathname.replace(/^\/(\w:)/, '$1'));
+    const here = (rel: string) => new URL(rel, import.meta.url).pathname.replace(/^\/(\w:)/, '$1');
+    walk(here('../src'));
+    walk(here('../../web/src'));
+    walk(here('../../design'));
     files.push(new URL('../../api/openapi.yaml', import.meta.url).pathname.replace(/^\/(\w:)/, '$1'));
-    const bad = files.filter((f) => /\p{Extended_Pictographic}/u.test(readFileSync(f, 'utf8')));
+    const bad = files.filter((f) => !/\.(woff2?|png|jpe?g|pdf)$/i.test(f)).filter((f) => /\p{Extended_Pictographic}/u.test(readFileSync(f, 'utf8')));
     expect(bad).toEqual([]);
   });
 });

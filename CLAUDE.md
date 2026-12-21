@@ -2,17 +2,18 @@
 
 > Прототип сервісу підготовки заходів Академії ДТЕК: бронювання аудиторій + послуги; фронт для майбутнього IT Enterprise
 
-**Живе:** ні (етап 4 з 9: контракт API і прототипний бекенд готові, інтерфейс — етап 5)
+**Живе:** ні (етап 5 з 9: інтерфейс готовий, далі автотести сценаріїв — етап 6)
 
 ## Що де лежить
 - `docs/00-plan.md` — план робіт, етапи, ролі, стек, архітектурне рішення (фронт ↔ контракт OpenAPI ↔ бекенд)
 - `docs/01-questions.md` — відкриті питання до власника; відповіді вписуються туди
 - `docs/10-roles-journeys.md` (ролі, дозволи, персони, user journey), `docs/11-lifecycle.md` (статуси, переходи, правила, послуги, сповіщення), `docs/12-data-model.md` (сутності й поля) — етап 1 v0 на припущеннях; `docs/13-assumptions.md` — реєстр `[П-N]`, при відповіді виправляти всі три документи
 - `docs/20-screens.md` (карта екранів, меню за ролями), `docs/21-scenarios.md` (12 сценаріїв), `docs/wireframes/index.html` (клікабельні каркаси, один файл без збірки; у вбудованому браузері хеш з адреси губиться — перемикати через `location.hash`)
-- `DESIGN.md` — правила дизайну; `design/` — токени, компоненти, іконки (спрайт), тема Tailwind, шрифт Inter; вітрина `design/showcase.html` збирається `node design/build-showcase.mjs` (правити `showcase.src.html`)
+- `DESIGN.md` — правила дизайну; `design/` — токени, компоненти (`ab-*`, їх же використовує `web/`), іконки (спрайт), тема Tailwind (запас, інтерфейс її не використовує), шрифт Inter; вітрина `design/showcase.html` збирається `node design/build-showcase.mjs` (правити `showcase.src.html`)
 - `PRODUCT.md` — продуктовий контекст для дизайну (користувачі, принципи, доступність)
 - `api/openapi.yaml` — контракт API (джерело правди: маршрути сервера реєструються з нього за `operationId`, запити перевіряються його схемами)
 - `server/` — прототипний бекенд: Node 24 запускає TypeScript без збірки, `node:sqlite`, Hono. `src/domain` — правила (`rules.ts` доступність, `bookings.ts` життєвий цикл, `services.ts` запити службам, `jobs.ts` фонові правила, `stats.ts` і `exportXlsx.ts` статистика), `src/http` — контракт і обробники, `src/demo` — довідники, генератор демо-даних, стенд, `src/mail` — лист і черга, `test/` — vitest
+- `web/` — інтерфейс: React 19 + TS + Vite, React Router, TanStack Query, `openapi-fetch`. `src/api` — клієнт і типи з контракту (`schema.d.ts` генерується), `src/ui` — тонкі обгортки над класами `design/components.css`, `src/features` — дії й рядок заявки, `src/pages` — екрани, `src/app.css` — розкладка й адаптив. Без Tailwind і без бібліотек форм — рішення в `docs/00-plan.md`
 - `docs/30-demo-stand.md` — демо-стенд на Games: сесія, особисті посилання з роллю, листи Brevo без ознак фішингу
 - `docs/report.html` — підсумковий звіт для власника (архітектура, процеси, етапи, функції, наступні кроки, критичні питання); оновлювати після кожного етапу
 - `docs/14-benchmark.md` — що запозичити у схожих сервісів, по екранах з пріоритетами P1–P3; сирі дослідження з посиланнями — `docs/research/`
@@ -22,7 +23,10 @@
 
 ## Команди
 - `npm install` у корені (workspaces); `npm run dev -w server` — сервер на :8787/booking, порожня база заповнюється сама
-- `npm test -w server`, `npm run typecheck -w server`
+- `npm test -w server`, `npm run typecheck -w server` (тест «без емоджі» перевіряє й `web/src`, `design/`)
+- `npm run dev -w web` — інтерфейс на :5173/booking/ (проксі на :8787); `npm run build -w web` → `web/dist`, його віддає сервер під `/booking/`; `npm run typecheck -w web`
+- `npm run gen:api -w web` — після зміни `api/openapi.yaml` перегенерувати типи фронту (openapi-typescript через npx з TS 5)
+- `.claude/launch.json` — `api` і `web` для вбудованого браузера
 - `node src/demo/cli.ts init | reset <regenerate|keep_participants|full> | import-people <файл> | invite <email>` (з теки `server`)
 
 ## Правила й пастки
@@ -32,7 +36,8 @@
 - Відповідність HALL_MAP (пін на плані поверху) — у `C:\Claude\Events\app.py` біля `HALL_MAP`.
 - GitHub: `origin` = github.com/ArtemUsoltsev/AcademyBooking. Коміт і пуш — лише за командою власника.
 - Стек ІТ ще не відомий; прототип — React + TS + Vite, рішення в `docs/00-plan.md`.
-- Нова операція API: спершу в `api/openapi.yaml`, потім обробник з тим самим `operationId` у `server/src/http/handlers.ts` — тест падає, якщо одного з двох бракує.
+- Нова операція API: спершу в `api/openapi.yaml`, потім обробник з тим самим `operationId` у `server/src/http/handlers.ts` — тест падає, якщо одного з двох бракує. Потім `npm run gen:api -w web`.
+- Фронт: одна жовта (primary) кнопка на екран; кольори лише змінними з `design/tokens.css`; події «зайнято» в календарі приходять без `booking_id`.
 - Час у сервері — лише через `clock`/`nowIso()` з `domain/time.ts` (тести й генератор підміняють годинник); дати-час в UTC ISO, показ — Europe/Kyiv.
 - TypeScript лише зі стираним синтаксисом (`erasableSyntaxOnly`): без enum, namespace і параметрів-властивостей у конструкторі; імпорти з `.ts`.
 - `node:sqlite` пише ExperimentalWarning — це нормально; запуск з `--no-warnings`, щоб прибрати.

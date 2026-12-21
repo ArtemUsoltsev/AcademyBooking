@@ -1151,8 +1151,24 @@ components:
             layout_type: { type: [string, 'null'] }
             layout_name: { type: [string, 'null'] }
             layout_note: { type: [string, 'null'] }
-            equipment: { type: array, items: { type: object } }
-            items: { type: array, items: { type: object } }
+            equipment:
+              type: array
+              items: { type: object, required: [equipment_type_id, quantity], properties: { equipment_type_id: { type: string }, quantity: { type: integer }, name: { type: string } } }
+            items:
+              type: array
+              items:
+                type: object
+                required: [service_item_id]
+                properties:
+                  service_item_id: { type: string }
+                  quantity: { type: [integer, 'null'] }
+                  serve_at: { type: [string, 'null'], format: date-time }
+                  note: { type: [string, 'null'] }
+                  name: { type: string }
+                  service_code: { type: [string, 'null'] }
+            buffer_extension_min: { type: [integer, 'null'] }
+            buffer_extension_reason: { type: [string, 'null'] }
+            buffer_extension_approved: { type: boolean }
             dietary_notes: { type: [string, 'null'] }
             notes: { type: [string, 'null'] }
             after_hours: { type: boolean }
@@ -1161,9 +1177,29 @@ components:
             approved_at: { type: [string, 'null'] }
             approval_rule: { type: [object, 'null'], properties: { id: { type: string }, description: { type: string } } }
             reject_reason: { type: [string, 'null'] }
-            cancel: { type: [object, 'null'] }
+            cancel:
+              type: [object, 'null']
+              properties:
+                reason: { type: [string, 'null'] }
+                comment: { type: [string, 'null'] }
+                by_name: { type: [string, 'null'] }
+                at: { type: [string, 'null'], format: date-time }
+                is_late: { type: boolean }
             service_requests: { type: array, items: { $ref: '#/components/schemas/ServiceRequest' } }
-            change_requests: { type: array, items: { type: object } }
+            change_requests:
+              type: array
+              items:
+                type: object
+                required: [id, status]
+                properties:
+                  id: { type: string }
+                  status: { type: string, enum: [pending, approved, rejected, closed] }
+                  requested_by_name: { type: [string, 'null'] }
+                  requested_at: { type: string, format: date-time }
+                  reason: { type: [string, 'null'] }
+                  changes: { type: object, description: 'Ті самі поля, що в BookingPatch' }
+                  decided_at: { type: [string, 'null'], format: date-time }
+                  decision_note: { type: [string, 'null'] }
             violations: { type: array, items: { $ref: '#/components/schemas/Violation' } }
             history:
               type: array
@@ -1337,18 +1373,131 @@ components:
       type: object
       required: [totals, utilization, companies, cancellations, reliability, interceptions, process, services]
       properties:
-        filter: { type: object }
+        filter: { type: object, properties: { from: { type: string, format: date }, to: { type: string, format: date } }, additionalProperties: true }
         working_days: { type: integer }
-        totals: { type: object }
-        utilization: { type: array, items: { type: object } }
-        heatmap: { type: array, items: { type: object } }
-        companies: { type: array, items: { type: object } }
-        companies_by_month: { type: array, items: { type: object } }
-        cancellations: { type: object }
-        reliability: { type: object }
-        interceptions: { type: array, items: { type: object } }
-        process: { type: object }
-        services: { type: object }
+        totals:
+          type: object
+          required: [bookings, held, participants, booked_hours, utilization_pct, cancelled_pct, auto_approved_pct]
+          properties:
+            bookings: { type: integer }
+            held: { type: integer }
+            participants: { type: integer }
+            booked_hours: { type: number }
+            utilization_pct: { type: number }
+            cancelled_pct: { type: number }
+            auto_approved_pct: { type: number }
+        utilization:
+          type: array
+          items:
+            type: object
+            required: [room_id, room_name, utilization_pct]
+            properties:
+              room_id: { type: string }
+              room_name: { type: string }
+              booked_hours: { type: number }
+              available_hours: { type: number }
+              utilization_pct: { type: number }
+              cancelled_hours: { type: number }
+              events: { type: integer }
+        heatmap:
+          type: array
+          items:
+            type: object
+            properties:
+              weekday: { type: integer, description: '1 — понеділок' }
+              hours: { type: array, items: { type: object, properties: { hour: { type: integer }, pct: { type: number } } } }
+        companies:
+          type: array
+          items:
+            type: object
+            required: [company_id, company]
+            properties:
+              company_id: { type: string }
+              company: { type: string }
+              kind: { type: string }
+              events: { type: integer }
+              hours: { type: number }
+              participants: { type: integer }
+              cancelled: { type: integer }
+              late_cancelled: { type: integer }
+              submitted: { type: integer }
+              cancel_pct: { type: number }
+        companies_by_month:
+          type: array
+          items: { type: object, properties: { month: { type: string }, companies: { type: object, additionalProperties: { type: number } } } }
+        cancellations:
+          type: object
+          properties:
+            total: { type: integer }
+            share_pct: { type: number }
+            late: { type: integer }
+            last_day: { type: integer }
+            by_reason: { type: object, additionalProperties: { type: integer } }
+        reliability:
+          type: object
+          properties:
+            people:
+              type: array
+              items:
+                type: object
+                properties:
+                  user_id: { type: string }
+                  name: { type: string }
+                  company: { type: [string, 'null'] }
+                  submitted: { type: integer }
+                  cancelled: { type: integer }
+                  late_cancelled: { type: integer }
+                  moved: { type: integer }
+                  cancel_pct: { type: number }
+                  attention: { type: boolean }
+            companies:
+              type: array
+              items:
+                type: object
+                properties:
+                  company_id: { type: string }
+                  company: { type: string }
+                  submitted: { type: integer }
+                  cancelled: { type: integer }
+                  late_cancelled: { type: integer }
+                  cancel_pct: { type: number }
+                  attention: { type: boolean }
+            thresholds: { type: object, properties: { late_per_quarter: { type: number }, cancel_share_pct: { type: number } } }
+        interceptions:
+          type: array
+          items:
+            type: object
+            required: [kind]
+            properties:
+              kind: { type: string, enum: [freed_slot, moved_by_admin] }
+              room_name: { type: [string, 'null'] }
+              start_at: { type: [string, 'null'], format: date-time }
+              released_by: { type: [string, 'null'] }
+              released_number: { type: [string, 'null'] }
+              taken_by: { type: [string, 'null'] }
+              taken_number: { type: [string, 'null'] }
+              hours_after: { type: [number, 'null'] }
+              at: { type: [string, 'null'], format: date-time }
+        process:
+          type: object
+          properties:
+            submitted: { type: integer }
+            avg_admin_response_hours: { type: [number, 'null'] }
+            auto_approved: { type: integer }
+            auto_approved_pct: { type: number }
+            rules: { type: array, items: { type: object, properties: { rule_id: { type: string }, count: { type: integer }, description: { type: string } } } }
+            on_behalf_actions: { type: integer }
+            requests_sent: { type: integer }
+            requests_accepted_on_time: { type: integer }
+            requests_escalated: { type: integer }
+            requests_problem: { type: integer }
+            requests_done: { type: integer }
+        services:
+          type: object
+          properties:
+            by_type: { type: array, items: { type: object, properties: { code: { type: string }, name: { type: string }, requests: { type: integer }, quantity: { type: number } } } }
+            catering_portions: { type: number }
+            after_hours_events: { type: integer }
     Display:
       type: object
       required: [room, now, today]

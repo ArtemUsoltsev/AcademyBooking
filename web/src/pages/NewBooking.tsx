@@ -1,0 +1,634 @@
+/**
+ * Майстер заявки (docs/20-screens.md, 4.3): 1 Захід і люди → 2 Коли і де → 3 Послуги → 4 Перевірка.
+ * Підказки «підходить / не підходить» рахуються з календаря для швидкості; рішення завжди за бекендом
+ * (POST /availability/check перед кожним кроком і POST /bookings/{id}/submit).
+ * Той самий майстер редагує чернетку, а для підтвердженої заявки формує запит на зміну.
+ */
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { DateTime } from 'luxon';
+import { api, ApiError, call, type S } from '../api/client';
+import { isAdminLike, useInvalidate, useMe, useReference, useRooms } from '../api/queries';
+import { useSettings } from '../features/actions';
+import { ZONE, dm, hm, isoDate, nowKyiv, people, relative, toIso } from '../lib/format';
+import { Btn, ErrorNotice, Field, Icon, Notice, PageHead, Panel, Skeleton, Stepper, cx } from '../ui/ui';
+
+type Slot = { room_id: string; date: string; start: string; end: string };
+type ItemSel = { quantity: number; time: string; note: string };
+type Form = {
+  title: string; event_format: string; company_id: string;
+  resp_name: string; resp_email: string; resp_phone: string;
+  participants: number; layout_type: string; layout_note: string;
+  equipment: Record<string, number>;
+  items: Record<string, ItemSel>;
+  dietary_notes: string; notes: string;
+  slots: Slot[];
+  hold: boolean; hold_until: string;
+};
+
+const TIMES = Array.from({ length: 29 }, (_, i) => { const m = 7 * 60 + i * 30; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${m % 60 ? '30' : '00'}`; });
+const STEPS = ['Захід і люди', 'Коли і де', 'Послуги', 'Перевірка'];
+const SAFE = ['title', 'notes', 'responsible', 'dietary_notes', 'layout_note', 'event_format'];
+
+function addWorkingDays(d: DateTime, n: number) { let x = d; let k = Math.abs(n); const dir = Math.sign(n) || 1; while (k > 0) { x = x.plus({ days: dir }); if (x.weekday <= 5) k--; } return x; }
+function nextWorkday(d: DateTime) { let x = d; while (x.weekday > 5) x = x.plus({ days: 1 }); return x; }
+
+function emptyForm(me: S['Me'], sp: URLSearchParams): Form {
+  const date = sp.get('date') || nextWorkday(nowKyiv().plus({ days: 1 })).toISODate()!;
+  const start = sp.get('start') || '10:00';
+  const endM = Math.min(21 * 60, Number(start.slice(0, 2)) * 60 + Number(start.slice(3)) + 180);
+  const end = `${String(Math.floor(endM / 60)).padStart(2, '0')}:${endM % 60 ? '30' : '00'}`;
+  return {
+    title: '', event_format: '', company_id: isAdminLike(me) ? '' : me.user.company?.id ?? '',
+    resp_name: me.user.full_name, resp_email: me.user.email ?? '', resp_phone: '',
+    participants: 20, layout_type: '', layout_note: '', equipment: {}, items: {}, dietary_notes: '', notes: '',
+    slots: [{ room_id: sp.get('room') ?? '', date, start, end }], hold: false, hold_until: '',
+  };
+}
+
+function fromDetail(b: S['BookingDetail']): Form {
+  return {
+    title: b.title, event_format: b.event_format ?? '', company_id: b.company?.id ?? '',
+    resp_name: b.responsible?.name ?? b.responsible_name ?? '', resp_email: b.responsible?.email ?? '', resp_phone: b.responsible?.phone ?? '',
+    participants: b.participants, layout_type: b.layout_type ?? '', layout_note: b.layout_note ?? '',
+    equipment: Object.fromEntries((b.equipment ?? []).map((e) => [e.equipment_type_id, e.quantity])),
+    items: Object.fromEntries((b.items ?? []).map((i) => [i.service_item_id, { quantity: i.quantity ?? 1, time: i.serve_at ? hm(i.serve_at) : '', note: i.note ?? '' }])),
+    dietary_notes: b.dietary_notes ?? '', notes: b.notes ?? '',
+    slots: b.slots.map((s) => ({ room_id: s.room_id!, date: isoDate(s.start_at!), start: hm(s.start_at), end: hm(s.end_at) })),
+    hold: false, hold_until: '',
+  };
+}
+
+function toInput(f: Form, ref?: S['Reference']): S['BookingFields'] {
+  const kind = ref?.companies.find((c) => c.id === f.company_id)?.kind === 'external' ? 'external' : 'internal';
+  const firstDate = f.slots[0]?.date;
+  return {
+    title: f.title.trim(), event_kind: kind, event_format: f.event_format || undefined, company_id: f.company_id || null,
+    responsible: { name: f.resp_name.trim(), email: f.resp_email.trim() || null, phone: f.resp_phone.trim() || null },
+    participants: f.participants, layout_type: f.layout_type || null, layout_note: f.layout_note.trim() || null,
+    equipment: Object.entries(f.equipment).filter(([, q]) => q > 0).map(([equipment_type_id, quantity]) => ({ equipment_type_id, quantity })),
+    items: Object.entries(f.items).map(([service_item_id, s]) => ({
+      service_item_id, quantity: s.quantity, note: s.note.trim() || null,
+      serve_at: s.time && firstDate ? toIso(firstDate, s.time) : null,
+    })),
+    dietary_notes: f.dietary_notes.trim() || null, notes: f.notes.trim() || null,
+    slots: f.slots.filter((s) => s.room_id && s.date && s.start && s.end).map((s) => ({ room_id: s.room_id, start_at: toIso(s.date, s.start), end_at: toIso(s.date, s.end) })),
+  };
+}
+
+export function NewBooking() {
+  const { id } = useParams();
+  const [sp] = useSearchParams();
+  const me = useMe();
+  const ref = useReference();
+  const rooms = useRooms();
+  const existing = useQuery({ queryKey: ['booking', id], queryFn: () => call(api.GET('/bookings/{id}', { params: { path: { id: id! } } })), enabled: !!id });
+  const [form, setForm] = useState<Form | null>(null);
+  useEffect(() => {
+    if (form || !me.data) return;
+    if (id) { if (existing.data) setForm(fromDetail(existing.data)); }
+    else setForm(emptyForm(me.data, sp));
+  }, [form, me.data, id, existing.data, sp]);
+
+  if (!me.data || !ref.data || !rooms.data || !form) return <div className="page"><PageHead title={id ? 'Зміна заявки' : 'Нова заявка'} /><ErrorNotice error={existing.error} /><Skeleton rows={8} /></div>;
+  return <Wizard me={me.data} refd={ref.data} rooms={rooms.data} form={form} setForm={setForm} booking={existing.data} />;
+}
+
+function Wizard({ me, refd, rooms, form, setForm, booking }: { me: S['Me']; refd: S['Reference']; rooms: S['Room'][]; form: Form; setForm: (f: Form) => void; booking?: S['BookingDetail'] }) {
+  const nav = useNavigate();
+  const inv = useInvalidate();
+  const [step, setStep] = useState(0);
+  const [touched, setTouched] = useState(false);
+  const [warn, setWarn] = useState<S['Violation'][] | null>(null);
+  const [reason, setReason] = useState('');
+  const upd = (p: Partial<Form>) => setForm({ ...form, ...p });
+  const admin = isAdminLike(me);
+  const mode: 'new' | 'draft' | 'edit' | 'change' = !booking ? 'new' : booking.status === 'draft' ? 'draft' : booking.allowed_actions.includes('edit') ? 'edit' : 'change';
+  const input = useMemo(() => toInput(form, refd), [form, refd]);
+
+  // Перевірка на бекенді: правила, конфлікти, «що далі». Без дебаунсу не потрібна: змінюється лише при зміні форми, кеш за вмістом.
+  const ready = !!input.slots?.length && input.slots.length === form.slots.length;
+  const check = useQuery({
+    queryKey: ['check', input, booking?.id],
+    queryFn: () => call(api.POST('/availability/check', { body: {
+      slots: input.slots!, participants: form.participants, layout_type: input.layout_type, equipment: input.equipment, items: input.items,
+      event_kind: input.event_kind, exclude_booking_id: booking?.id ?? null,
+    } })),
+    enabled: ready && step >= 1,
+    placeholderData: (prev) => prev,
+    staleTime: 10_000,
+  });
+  const violations = (check.data?.violations ?? []);
+  const blocks = violations.filter((v) => v.level === 'block');
+
+  const errs0 = {
+    title: !form.title.trim() ? 'Назвіть захід: її побачать адміністратор і служби.' : null,
+    format: !form.event_format ? 'Оберіть формат: від нього залежить розстановка і звіти.' : null,
+    company: !form.company_id ? 'Оберіть компанію.' : null,
+    resp: !form.resp_name.trim() ? 'Вкажіть, хто відповідає за захід на місці.' : null,
+    participants: form.participants < 1 ? 'Скільки людей прийде?' : null,
+  };
+  const errs1 = form.slots.map((s) => !s.room_id ? 'Оберіть зал.' : s.start >= s.end ? 'Кінець має бути пізніше за початок.' : null);
+  const stepOk = (n: number) => n === 0 ? !Object.values(errs0).some(Boolean) : n === 1 ? !errs1.some(Boolean) && ready : true;
+  const go = (n: number) => {
+    if (n > step) { for (let k = step; k < n; k++) if (!stepOk(k)) { setTouched(true); setStep(k); return; } }
+    setTouched(false); setWarn(null); setStep(n); window.scrollTo({ top: 0 });
+  };
+
+  const save = useMutation({
+    mutationFn: async (ack: boolean): Promise<S['BookingDetail']> => {
+      if (!booking) return call(api.POST('/bookings', { body: input as S['BookingInput'] }));
+      return call(api.PATCH('/bookings/{id}', { params: { path: { id: booking.id } }, body: { ...input, acknowledge_warnings: ack } }));
+    },
+  });
+  const submit = useMutation({
+    mutationFn: async (ack: boolean) => {
+      if (mode === 'change') {
+        const changes = diffPatch(booking!, input);
+        const onlySafe = Object.keys(changes).every((k) => SAFE.includes(k));
+        if (onlySafe && booking!.allowed_actions.includes('edit_safe_fields'))
+          return call(api.PATCH('/bookings/{id}', { params: { path: { id: booking!.id } }, body: changes }));
+        return call(api.POST('/bookings/{id}/change-requests', { params: { path: { id: booking!.id } }, body: { changes, reason: reason.trim() || null } }));
+      }
+      const saved = await save.mutateAsync(ack);
+      if (mode === 'edit') return saved;
+      return call(api.POST('/bookings/{id}/submit', { params: { path: { id: saved.id } }, body: { acknowledge_warnings: ack, hold_until: admin && form.hold && form.hold_until ? toIso(form.hold_until, '18:00') : null } }));
+    },
+    onSuccess: (b) => { inv(); nav(`/bookings/${b.id}`, { state: { justSubmitted: true } }); },
+    onError: (e) => { if (e instanceof ApiError && e.code === 'warnings_not_acknowledged') setWarn(e.violations); },
+  });
+  const draft = useMutation({ mutationFn: () => save.mutateAsync(true), onSuccess: (b) => { inv(); nav(`/bookings/${b.id}`); } });
+
+  const title = mode === 'new' ? 'Нова заявка' : mode === 'draft' ? 'Чернетка заявки' : mode === 'edit' ? `Зміна заявки ${booking!.number}` : `Запит на зміну ${booking!.number}`;
+  return (
+    <div className="page page--form">
+      <PageHead title={title} sub={mode === 'change' ? 'Підтверджену заявку змінює адміністратор. Назву, коментарі й відповідальну особу можна змінити одразу, решту — запитом.' : undefined}
+        actions={booking && <Link className="ab-btn ab-btn--ghost" to={`/bookings/${booking.id}`}>Скасувати зміни</Link>} />
+      <ol className="ab-steps" aria-label="Кроки">
+        {STEPS.map((s, i) => (
+          <li key={s} aria-current={i === step ? 'step' : undefined} data-state={i < step ? 'done' : undefined}>
+            <button type="button" className="step-btn" onClick={() => go(i)}>{s}</button>
+          </li>
+        ))}
+      </ol>
+
+      {step > 0 && <Summaries form={form} refd={refd} rooms={rooms} upto={step} onEdit={go} />}
+
+      {step === 0 && <StepEvent form={form} upd={upd} refd={refd} me={me} admin={admin} errs={touched ? errs0 : {}} />}
+      {step === 1 && <StepWhen form={form} upd={upd} rooms={rooms} errs={touched ? errs1 : []} check={check.data} checking={check.isFetching} excludeId={booking?.id} />}
+      {step === 2 && <StepServices form={form} upd={upd} refd={refd} rooms={rooms} check={check.data} />}
+      {step === 3 && (
+        <StepReview form={form} upd={upd} refd={refd} rooms={rooms} admin={admin} mode={mode} check={check.data} checking={check.isFetching} reason={reason} setReason={setReason} />
+      )}
+
+      {warn && <WarnBox warnings={warn} busy={submit.isPending} onConfirm={() => submit.mutate(true)} onCancel={() => setWarn(null)} />}
+      {submit.error && !(submit.error instanceof ApiError && submit.error.code === 'warnings_not_acknowledged') && (
+        <ConflictBox error={submit.error} />
+      )}
+      <ErrorNotice error={draft.error} title="Чернетку не збережено" />
+
+      <div className="wizard-foot">
+        {step > 0 && <Btn onClick={() => go(step - 1)} icon="chevron-left">Назад</Btn>}
+        <div className="wizard-foot__spacer" />
+        {(mode === 'new' || mode === 'draft') && <Btn kind="ghost" busy={draft.isPending} onClick={() => draft.mutate()} disabled={!form.title.trim() || !form.event_format} title={!form.event_format ? "Спершу оберіть формат" : undefined}>Зберегти чернетку</Btn>}
+        {step < 3 ? (
+          <Btn kind="primary" size="lg" onClick={() => go(step + 1)}>Далі: {STEPS[step + 1].toLowerCase()}</Btn>
+        ) : (
+          <Btn kind="primary" size="lg" busy={submit.isPending} disabled={blocks.length > 0 || !ready}
+            onClick={() => submit.mutate(violations.some((v) => v.level === 'warn' && v.code !== 'ALTERNATIVES'))}>
+            {submitLabel(mode, check.data, admin, form.hold)}
+          </Btn>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function submitLabel(mode: string, c: S['CheckResult'] | undefined, admin: boolean, hold: boolean) {
+  if (mode === 'edit') return 'Зберегти зміни';
+  if (mode === 'change') return 'Надіслати зміну';
+  if (admin && hold) return 'Поставити резерв';
+  if (c?.outcome.outcome === 'pending') return 'Надіслати на погодження';
+  return 'Забронювати';
+}
+
+/** Поля, що відрізняються від збереженої заявки: саме їх надсилаємо як запит на зміну. */
+function diffPatch(b: S['BookingDetail'], input: S['BookingFields']) {
+  const before = toInput(fromDetail(b));
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(input)) {
+    if (k === 'event_kind' || k === 'company_id') continue;
+    if (JSON.stringify(v) !== JSON.stringify((before as Record<string, unknown>)[k])) out[k] = v;
+  }
+  return out as S['BookingPatch'];
+}
+
+/* ---------------- Крок 1. Захід і люди ---------------- */
+function StepEvent({ form, upd, refd, me, admin, errs }: { form: Form; upd: (p: Partial<Form>) => void; refd: S['Reference']; me: S['Me']; admin: boolean; errs: Record<string, string | null> }) {
+  return (
+    <div className="wizard-body">
+      <Panel title="Захід">
+        <div className="form-grid">
+          <Field label="Назва заходу" req error={errs.title} className="span-2">
+            {(id) => <div className={cx('ab-input', errs.title && 'ab-input--invalid')}><input id={id} value={form.title} maxLength={200} onChange={(e) => upd({ title: e.target.value })} placeholder="Наприклад: Тренінг «Ефективні переговори»" /></div>}
+          </Field>
+          <Field label="Формат" req error={errs.format}>
+            {(id) => (
+              <div className={cx('ab-input', errs.format && 'ab-input--invalid')}><select id={id} value={form.event_format} onChange={(e) => upd({ event_format: e.target.value })}>
+                <option value="">Оберіть</option>
+                {refd.event_formats.map((f) => <option key={f}>{f}</option>)}
+              </select><Icon name="chevron-down" size="sm" /></div>
+            )}
+          </Field>
+          {admin ? (
+            <Field label="Компанія" req error={errs.company} hint="Зовнішні клієнти бронюються лише адміністратором і завжди підтверджуються вручну.">
+              {(id) => (
+                <div className={cx('ab-input', errs.company && 'ab-input--invalid')}><select id={id} value={form.company_id} onChange={(e) => upd({ company_id: e.target.value })}>
+                  <option value="">Оберіть компанію</option>
+                  <optgroup label="Академія і бізнеси ДТЕК">{refd.companies.filter((c) => c.kind !== 'external').map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup>
+                  <optgroup label="Зовнішні клієнти">{refd.companies.filter((c) => c.kind === 'external').map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup>
+                </select><Icon name="chevron-down" size="sm" /></div>
+              )}
+            </Field>
+          ) : (
+            <Field label="Компанія" hint="З вашого профілю">
+              {(id) => <div className="ab-input ab-input--disabled"><input id={id} value={me.user.company?.name ?? ''} readOnly /></div>}
+            </Field>
+          )}
+        </div>
+      </Panel>
+      <Panel title="Відповідальна особа на місці">
+        <div className="form-grid form-grid--3">
+          <Field label="Ім'я" req error={errs.resp}>
+            {(id) => <div className={cx('ab-input', errs.resp && 'ab-input--invalid')}><input id={id} value={form.resp_name} onChange={(e) => upd({ resp_name: e.target.value })} autoComplete="name" /></div>}
+          </Field>
+          <Field label="Телефон" hint="Його побачать служби в день заходу">
+            {(id) => <div className="ab-input"><Icon name="phone" size="sm" /><input id={id} type="tel" value={form.resp_phone} onChange={(e) => upd({ resp_phone: e.target.value })} placeholder="+380" autoComplete="tel" /></div>}
+          </Field>
+          <Field label="Пошта" opt>
+            {(id) => <div className="ab-input"><input id={id} type="email" value={form.resp_email} onChange={(e) => upd({ resp_email: e.target.value })} autoComplete="email" /></div>}
+          </Field>
+        </div>
+      </Panel>
+      <Panel title="Люди, розстановка, техніка">
+        <div className="form-grid">
+          <Field label="Учасників" req error={errs.participants}>
+            {(id) => (
+              <div className="ab-input field-narrow">
+                <input id={id} inputMode="numeric" value={form.participants || ''} onChange={(e) => upd({ participants: Math.min(500, Number(e.target.value.replace(/\D/g, '')) || 0) })} />
+                <span className="ab-input__suffix">осіб</span>
+              </div>
+            )}
+          </Field>
+          <div className="ab-field span-2">
+            <span className="ab-label" id="layout-l">Розстановка</span>
+            <div className="ab-choices" role="group" aria-labelledby="layout-l">
+              <button type="button" className="ab-choice" aria-pressed={!form.layout_type} onClick={() => upd({ layout_type: '' })}>Як є в залі</button>
+              {refd.layouts.map((l) => (
+                <button key={l.code} type="button" className="ab-choice" aria-pressed={form.layout_type === l.code} onClick={() => upd({ layout_type: l.code! })}>{l.name}</button>
+              ))}
+            </div>
+            <span className="ab-hint">Місткість залу залежить від розстановки: перевіримо на наступному кроці.</span>
+          </div>
+          {form.layout_type && (
+            <Field label="Побажання до розстановки" opt className="span-2">
+              {(id) => <div className="ab-input"><input id={id} value={form.layout_note} onChange={(e) => upd({ layout_note: e.target.value })} placeholder="Наприклад: стіл спікера ліворуч від екрана" /></div>}
+            </Field>
+          )}
+          <div className="ab-field span-2">
+            <span className="ab-label" id="eq-l">Техніка</span>
+            <div className="ab-choices" role="group" aria-labelledby="eq-l">
+              {refd.equipment_types.map((t) => {
+                const q = form.equipment[t.id!] ?? 0;
+                return (
+                  <span key={t.id} className="eq-choice">
+                    <button type="button" className="ab-choice" aria-pressed={q > 0} onClick={() => upd({ equipment: { ...form.equipment, [t.id!]: q > 0 ? 0 : 1 } })}>{t.name}</button>
+                    {q > 0 && t.is_portable && <Stepper label={`${t.name}, кількість`} value={q} min={1} max={10} onChange={(n) => upd({ equipment: { ...form.equipment, [t.id!]: n } })} />}
+                  </span>
+                );
+              })}
+            </div>
+            <span className="ab-hint">Якщо в залі техніка в ремонті, ви побачите попередження до надсилання.</span>
+          </div>
+          <Field label="Коментар для адміністратора" opt className="span-2">
+            {(id) => <div className="ab-input ab-input--area"><textarea id={id} value={form.notes} onChange={(e) => upd({ notes: e.target.value })} /></div>}
+          </Field>
+        </div>
+      </Panel>
+    </div>
+  );
+}
+
+/* ---------------- Крок 2. Коли і де ---------------- */
+function StepWhen({ form, upd, rooms, errs, check, checking, excludeId }: { form: Form; upd: (p: Partial<Form>) => void; rooms: S['Room'][]; errs: (string | null)[]; check?: S['CheckResult']; checking: boolean; excludeId?: string }) {
+  const [active, setActive] = useState(0);
+  const slot = form.slots[Math.min(active, form.slots.length - 1)];
+  const setSlot = (i: number, p: Partial<Slot>) => upd({ slots: form.slots.map((s, k) => (k === i ? { ...s, ...p } : s)) });
+  const addDay = () => {
+    const last = form.slots[form.slots.length - 1];
+    const d = nextWorkday(DateTime.fromISO(last.date).plus({ days: 1 })).toISODate()!;
+    upd({ slots: [...form.slots, { ...last, date: d }] });
+    setActive(form.slots.length);
+  };
+  const today = nowKyiv().toISODate()!;
+  return (
+    <div className="wizard-body">
+      <Panel title="Дати і час" actions={<Btn size="sm" icon="plus" onClick={addDay}>Додати день</Btn>}>
+        <div className="slots">
+          {form.slots.map((s, i) => {
+            const v = (check?.violations ?? []).filter((x) => x.slot_index === i);
+            const room = rooms.find((r) => r.id === s.room_id);
+            return (
+              <div key={i} className={cx('slot', i === active && 'is-active')} onClick={() => setActive(i)}>
+                <div className="slot__fields">
+                  <span className="slot__n ab-num">{i + 1}</span>
+                  <label className="ab-input"><span className="sr-only">Дата</span><input type="date" min={today} value={s.date} onChange={(e) => setSlot(i, { date: e.target.value })} /></label>
+                  <label className="ab-input"><span className="sr-only">Початок</span><select value={s.start} onChange={(e) => setSlot(i, { start: e.target.value })}>{TIMES.map((t) => <option key={t}>{t}</option>)}</select></label>
+                  <span aria-hidden>–</span>
+                  <label className="ab-input"><span className="sr-only">Кінець</span><select value={s.end} onChange={(e) => setSlot(i, { end: e.target.value })}>{TIMES.map((t) => <option key={t}>{t}</option>)}</select></label>
+                  <span className={cx('slot__room', !room && 'muted')}>{room ? room.name : 'зал не обрано'}</span>
+                  {form.slots.length > 1 && <button className="ab-iconbtn" aria-label={`Прибрати день ${i + 1}`} onClick={(e) => { e.stopPropagation(); upd({ slots: form.slots.filter((_, k) => k !== i) }); setActive(0); }}><Icon name="x" size="sm" /></button>}
+                </div>
+                {errs[i] && <span className="ab-error"><Icon name="x-circle" size="sm" />{errs[i]}</span>}
+                <SlotViolations v={v} onTime={(t) => setSlot(i, { date: isoDate(t.start_at!), start: hm(t.start_at), end: hm(t.end_at) })} onRoom={(r) => setSlot(i, { room_id: r })} />
+              </div>
+            );
+          })}
+        </div>
+        {check?.after_hours && <Notice tone="info" icon="clock" title="Захід виходить за робочий час">Охорону і чергового на цей час замовить адміністратор: ви побачите це в заявці.</Notice>}
+        {checking && <p className="muted small" aria-live="polite">Перевіряємо зали і час…</p>}
+      </Panel>
+      {slot && <RoomPicker slot={slot} idx={active} form={form} rooms={rooms} excludeId={excludeId} onPick={(room_id) => setSlot(active, { room_id })}
+        onAddRequired={(room_id) => { upd({ slots: [...form.slots, { ...slot, room_id }] }); }} />}
+    </div>
+  );
+}
+
+function SlotViolations({ v, onTime, onRoom }: { v: S['Violation'][]; onTime: (t: { start_at?: string; end_at?: string }) => void; onRoom: (id: string) => void }) {
+  const alt = v.find((x) => x.code === 'ALTERNATIVES')?.alternatives;
+  const list = v.filter((x) => x.code !== 'ALTERNATIVES');
+  if (!list.length) return null;
+  return (
+    <div className="slot__v">
+      {list.map((x, i) => (
+        <div key={i} className={cx('vline', x.level === 'block' ? 'vline--block' : 'vline--warn')}>
+          <Icon name={x.level === 'block' ? 'x-circle' : 'warning'} size="sm" />{x.message}
+        </div>
+      ))}
+      {alt && (alt.times?.length || alt.rooms?.length) ? (
+        <div className="alts">
+          <span className="muted small">Вільно поруч:</span>
+          {alt.times?.map((t, i) => <button key={`t${i}`} type="button" className="ab-filter alt" onClick={() => onTime(t)}>{dm(t.start_at)} {hm(t.start_at)}–{hm(t.end_at)}</button>)}
+          {alt.rooms?.map((r) => <button key={r.room_id} type="button" className="ab-filter alt" onClick={() => onRoom(r.room_id!)}>{r.name}, до {r.capacity}</button>)}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Підбір залу: усі зали з причиною, чому підходить чи ні (бенчмарк Tagvenue/EMS). */
+function RoomPicker({ slot, idx, form, rooms, excludeId, onPick, onAddRequired }: { slot: Slot; idx: number; form: Form; rooms: S['Room'][]; excludeId?: string; onPick: (id: string) => void; onAddRequired: (id: string) => void }) {
+  const day = DateTime.fromISO(slot.date, { zone: ZONE });
+  const cal = useQuery({
+    queryKey: ['calendar', day.toISO(), day.plus({ days: 1 }).toISO()],
+    queryFn: () => call(api.GET('/calendar', { params: { query: { from: day.toUTC().toISO()!, to: day.plus({ days: 1 }).toUTC().toISO()! } } })),
+    enabled: !!slot.date,
+  });
+  const start = toIso(slot.date, slot.start), end = toIso(slot.date, slot.end);
+  const fit = (r: S['Room']) => {
+    const reasons: string[] = [];
+    const cap = form.layout_type ? r.layouts?.find((l) => l.layout_type === form.layout_type)?.capacity : r.capacity;
+    if (form.layout_type && cap == null) reasons.push('немає такої розстановки');
+    else if ((cap ?? 0) < form.participants) reasons.push(`місткість ${cap}${form.layout_type ? ' у цій розстановці' : ''}, а вас ${form.participants}`);
+    if (r.status === 'maintenance') reasons.push('на обслуговуванні');
+    const bs = DateTime.fromISO(start).minus({ minutes: r.buffer_before_min ?? 30 }).toISO()!, be = DateTime.fromISO(end).plus({ minutes: r.buffer_after_min ?? 30 }).toISO()!;
+    const overl = (cal.data?.events ?? []).filter((e) => e.room_id === r.id && (!excludeId || e.booking_id !== excludeId) && new Date(e.blocked_from) < new Date(be) && new Date(bs) < new Date(e.blocked_to));
+    const parallel = (r.max_parallel ?? 1) > 1;
+    if (overl.length && (!parallel || overl.length >= (r.max_parallel ?? 1))) {
+      const e = overl[0];
+      reasons.push(e.visibility === 'busy' ? `зайнято ${hm(e.start_at)}–${hm(e.end_at)}` : `зайнято: ${e.title}${e.company_short_name ? `, ${e.company_short_name}` : ''}, ${hm(e.start_at)}–${hm(e.end_at)}`);
+    }
+    const via = (cal.data?.blocked_via ?? []).find((v) => v.room_id === r.id && new Date(v.blocked_from!) < new Date(be) && new Date(bs) < new Date(v.blocked_to!));
+    if (via) reasons.push(`зайнято через ${via.through_room_name}`);
+    const notes: string[] = [];
+    if (parallel && overl.length) notes.push(`уже ${overl.length} ${overl.length === 1 ? 'захід' : 'заходи'} в цей час, разом до ${r.max_parallel}`);
+    const req = r.relations?.find((x) => x.kind === 'requires');
+    if (req) notes.push(`лише разом з ${req.room_name}`);
+    if (r.has_auto_confirm_rule) notes.push('без погодження');
+    const broken = (r.equipment ?? []).filter((e) => e.status !== 'working' && e.status !== 'written_off');
+    if (broken.length) notes.push(`${broken.map((b) => b.name).join(', ')}: не працює`);
+    return { ok: reasons.length === 0, reasons, notes, cap: cap ?? r.capacity, req };
+  };
+  const list = rooms.filter((r) => r.kind === 'bookable').map((r) => ({ r, f: fit(r) }))
+    .sort((a, b) => Number(b.f.ok) - Number(a.f.ok) || (a.f.ok ? a.r.capacity - b.r.capacity : 0));
+  const okCount = list.filter((x) => x.f.ok).length;
+  return (
+    <Panel title={<h3>Зал для дня {idx + 1}: {DateTime.fromISO(slot.date).setLocale('uk').toFormat('ccc dd.MM')}, {slot.start}–{slot.end}</h3>}
+      actions={<span className="muted small">{cal.isPending ? 'Завантаження…' : `підходить ${okCount} з ${list.length}`}</span>}>
+      <div className="rooms-pick">
+        {list.map(({ r, f }) => {
+          const selected = slot.room_id === r.id;
+          const hasReq = f.req && form.slots.some((s) => s.room_id === f.req!.room_id && s.date === slot.date);
+          return (
+            <div key={r.id} className={cx('ab-room', !f.ok && 'ab-room--unfit')} aria-selected={selected}>
+              {r.photos?.[0] ? <img className="ab-room__img" src={r.photos[0]} alt="" loading="lazy" /> : <div className="ab-room__img" />}
+              <div>
+                <h3>{r.name}</h3>
+                <div className="ab-room__facts">
+                  <span><Icon name="users" size="sm" />до {f.cap}</span>
+                  {r.area_m2 && <span>{r.area_m2} м²</span>}
+                  {r.floor != null && <span><Icon name="floor" size="sm" />{r.floor} поверх</span>}
+                </div>
+                <div className="ab-room__reason">
+                  {f.ok ? <><Icon name="check" size="sm" /><span>Підходить{f.notes.length ? `: ${f.notes.join('; ')}` : ''}</span></>
+                    : <><Icon name="x" size="sm" /><span>Не підходить: {f.reasons.join('; ')}</span></>}
+                </div>
+                {selected && f.req && !hasReq && (
+                  <div className="mt-2"><Btn size="sm" icon="plus" onClick={() => onAddRequired(f.req!.room_id!)}>Додати {f.req.room_name} на той самий час</Btn></div>
+                )}
+              </div>
+              <div className="ab-room__pick">
+                {selected ? <span className="ab-badge ab-badge--brand"><Icon name="check" />Обрано</span>
+                  : <Btn size="sm" kind={f.ok ? undefined : 'ghost'} onClick={() => onPick(r.id)}>{f.ok ? 'Обрати' : 'Все одно обрати'}</Btn>}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </Panel>
+  );
+}
+
+/* ---------------- Крок 3. Послуги ---------------- */
+function StepServices({ form, upd, refd, rooms, check }: { form: Form; upd: (p: Partial<Form>) => void; refd: S['Reference']; rooms: S['Room'][]; check?: S['CheckResult'] }) {
+  const first = form.slots.map((s) => s.date).sort()[0];
+  const firstDay = DateTime.fromISO(first, { zone: ZONE });
+  const codes = new Set(form.slots.map((s) => rooms.find((r) => r.id === s.room_id)?.code));
+  const types = refd.service_types.filter((t) => t.is_auto !== false && refd.service_items.some((i) => i.service_code === t.code));
+  const setItem = (id: string, v: ItemSel | null) => { const items = { ...form.items }; if (v) items[id] = v; else delete items[id]; upd({ items }); };
+  const hasCatering = Object.keys(form.items).some((id) => refd.service_items.find((i) => i.id === id)?.service_code === 'catering');
+  const late = (check?.violations ?? []).filter((v) => v.code === 'SERVICE_LATE');
+  return (
+    <div className="wizard-body">
+      <Notice tone="info" title="Служби отримають запит самі">
+        Кожна служба отримає запит у свій строк: техніка за 2 робочі дні, кейтеринг за 3, прибирання в день заходу. Змінити замовлення можна до строку, вказаного біля послуги.
+      </Notice>
+      {types.map((t) => (
+        <Panel key={t.code} title={t.name}>
+          {refd.service_items.filter((i) => i.service_code === t.code).map((i) => {
+            const sel = form.items[i.id!];
+            const lead = i.min_lead_working_days ?? t.lead_working_days ?? 0;
+            const deadline = addWorkingDays(firstDay, -lead).set({ hour: 17 });
+            const tooLate = deadline < nowKyiv();
+            const roomBlocked = i.room_codes?.length && ![...codes].some((c) => c && i.room_codes!.includes(c));
+            const disabled = !sel && (tooLate || !!roomBlocked);
+            const qty = i.unit === 'per_person' ? form.participants : 1;
+            return (
+              <div key={i.id} className={cx('ab-service', disabled && 'ab-service--locked')}>
+                <input type="checkbox" className="svc-check" aria-label={i.name} checked={!!sel} disabled={disabled}
+                  onChange={(e) => setItem(i.id!, e.target.checked ? { quantity: qty, time: form.slots[0]?.start ?? '', note: '' } : null)} />
+                <div className="ab-service__name">
+                  <b>{i.name}</b>
+                  <span>{i.unit === 'per_person' ? 'на учасника' : i.unit === 'per_hour' ? 'за годину' : 'штук'}{roomBlocked ? ` · лише: ${rooms.filter((r) => i.room_codes!.includes(r.code)).map((r) => r.name).join(', ')}` : ''}</span>
+                </div>
+                <div>{sel && <Stepper label={`${i.name}, кількість`} value={sel.quantity} min={1} max={999} onChange={(n) => setItem(i.id!, { ...sel, quantity: n })} />}</div>
+                <div>
+                  {sel && t.code !== 'cleaning' && (
+                    <label className="ab-input svc-time"><span className="sr-only">Час подачі</span><Icon name="clock" size="sm" />
+                      <select value={sel.time} onChange={(e) => setItem(i.id!, { ...sel, time: e.target.value })}>{TIMES.map((x) => <option key={x}>{x}</option>)}</select>
+                    </label>
+                  )}
+                </div>
+                <span className={cx('ab-deadline', tooLate ? 'ab-deadline--past' : deadline.diff(nowKyiv(), 'days').days < 2 && 'ab-deadline--soon')}>
+                  <Icon name="clock" size="sm" />
+                  {tooLate ? `пізно: замовляють за ${lead} роб. дн.` : `змінити до ${deadline.toFormat('HH:mm, dd.MM')}`}
+                </span>
+              </div>
+            );
+          })}
+        </Panel>
+      ))}
+      {hasCatering && (
+        <Panel title="Харчування">
+          <Field label="Харчові обмеження і побажання" opt hint="Наприклад: 3 вегетаріанські порції, без лактози">
+            {(id) => <div className="ab-input ab-input--area"><textarea id={id} value={form.dietary_notes} onChange={(e) => upd({ dietary_notes: e.target.value })} /></div>}
+          </Field>
+        </Panel>
+      )}
+      {late.map((v, i) => <Notice key={i} tone="warning">{v.message}</Notice>)}
+      <p className="muted small">Охорону й чергового на позаробочий час замовляє адміністратор.</p>
+    </div>
+  );
+}
+
+/* ---------------- Крок 4. Перевірка ---------------- */
+function StepReview({ form, upd, refd, rooms, admin, mode, check, checking, reason, setReason }: { form: Form; upd: (p: Partial<Form>) => void; refd: S['Reference']; rooms: S['Room'][]; admin: boolean; mode: string; check?: S['CheckResult']; checking: boolean; reason: string; setReason: (s: string) => void }) {
+  const settings = useSettings();
+  const v = (check?.violations ?? []).filter((x) => x.code !== 'ALTERNATIVES');
+  const blocks = v.filter((x) => x.level === 'block');
+  const warns = v.filter((x) => x.level === 'warn');
+  const items = Object.entries(form.items).map(([id, s]) => ({ i: refd.service_items.find((x) => x.id === id), s }));
+  const external = refd.companies.find((c) => c.id === form.company_id)?.kind === 'external';
+  return (
+    <div className="wizard-body">
+      <Panel title="Усе разом">
+        <dl className="facts facts--wide">
+          <div><dt>Захід</dt><dd>{form.title}{form.event_format && <span className="muted"> · {form.event_format}</span>}</dd></div>
+          <div><dt>Компанія</dt><dd>{refd.companies.find((c) => c.id === form.company_id)?.name}</dd></div>
+          <div><dt>Відповідальна особа</dt><dd>{form.resp_name}{form.resp_phone && `, ${form.resp_phone}`}</dd></div>
+          <div><dt>Люди і розстановка</dt><dd>{people(form.participants)} · {refd.layouts.find((l) => l.code === form.layout_type)?.name ?? 'розстановка як є'}{form.layout_note && ` · ${form.layout_note}`}</dd></div>
+          <div><dt>Час і зал</dt><dd><ul className="plain-list">{form.slots.map((s, i) => <li key={i} className="ab-num">{DateTime.fromISO(s.date).setLocale('uk').toFormat('ccc dd.MM')}, {s.start}–{s.end} · {rooms.find((r) => r.id === s.room_id)?.name}</li>)}</ul></dd></div>
+          <div><dt>Техніка</dt><dd>{Object.entries(form.equipment).filter(([, q]) => q).map(([id, q]) => `${refd.equipment_types.find((t) => t.id === id)?.name}${q > 1 ? ` × ${q}` : ''}`).join(', ') || 'не потрібна'}</dd></div>
+          <div><dt>Послуги</dt><dd>{items.length ? <ul className="plain-list">{items.map(({ i, s }) => <li key={i?.id}>{i?.name} × {s.quantity}{s.time && `, о ${s.time}`}</li>)}</ul> : 'не потрібні'}</dd></div>
+          {form.notes && <div><dt>Коментар</dt><dd>{form.notes}</dd></div>}
+        </dl>
+      </Panel>
+
+      {checking && !check && <Skeleton rows={2} />}
+      {blocks.length > 0 && (
+        <Notice tone="danger" title="Так забронювати не вийде">
+          <ul className="plain-list">{blocks.map((b, i) => <li key={i}>{b.message}</li>)}</ul>
+          Поверніться на крок «Коли і де»: там є вільні варіанти поруч.
+        </Notice>
+      )}
+      {warns.length > 0 && (
+        <Notice tone="warning" title="Зверніть увагу">
+          <ul className="plain-list">{warns.map((b, i) => <li key={i}>{b.message}</li>)}</ul>
+        </Notice>
+      )}
+
+      {mode === 'change' ? (
+        <Panel title="Що змінюється і чому">
+          <Field label="Причина зміни" opt hint="Адміністратор побачить її разом зі змінами.">
+            {(id) => <div className="ab-input ab-input--area"><textarea id={id} value={reason} onChange={(e) => setReason(e.target.value)} /></div>}
+          </Field>
+        </Panel>
+      ) : mode !== 'edit' && check && blocks.length === 0 && (
+        <NextBlock check={check} admin={admin} hold={form.hold} external={external} />
+      )}
+
+      {admin && mode !== 'edit' && mode !== 'change' && (
+        <Panel title="Резерв">
+          <label className="ab-switch">
+            <input type="checkbox" checked={form.hold} onChange={(e) => upd({ hold: e.target.checked, hold_until: form.hold_until || addWorkingDays(nowKyiv(), settings.data?.hold_default_working_days ?? 5).toISODate()! })} />
+            Поставити резерв замість підтвердження
+          </label>
+          {form.hold && (
+            <Field label="Резерв до" hint="Служби не отримають запитів, доки резерв не підтвердите.">
+              {(id) => <div className="ab-input field-narrow"><input id={id} type="date" value={form.hold_until} onChange={(e) => upd({ hold_until: e.target.value })} /></div>}
+            </Field>
+          )}
+        </Panel>
+      )}
+    </div>
+  );
+}
+
+function NextBlock({ check, admin, hold, external }: { check: S['CheckResult']; admin: boolean; hold: boolean; external: boolean }) {
+  const o = check.outcome;
+  let h: string, p: ReactNode;
+  if (admin && hold) { h = 'Зал буде в резерві'; p = 'Служби отримають запити, коли ви підтвердите резерв.'; }
+  else if (o.outcome === 'confirmed') { h = 'Буде підтверджено одразу'; p = 'Ви бронюєте як адміністратор. Служби отримають запити у свій строк.'; }
+  else if (o.outcome === 'auto_confirmed') { h = 'Буде підтверджено одразу, без погодження'; p = 'Для цього залу або для вас діє правило «без погодження». Адміністратор отримає сповіщення до відома.'; }
+  else { h = 'Піде на погодження'; p = <>Адміністратор відповість до <b>{relative(o.respond_by)}</b>{external ? '. Заходи зовнішніх клієнтів завжди погоджуються вручну.' : '. Ви отримаєте сповіщення і лист.'}</>; }
+  return (
+    <div className="ab-next" role="status">
+      <span className="ab-next__mark"><Icon name={o.outcome === 'pending' && !(admin && hold) ? 'hourglass' : 'check'} /></span>
+      <div><h3>{h}</h3><p>{p}</p></div>
+    </div>
+  );
+}
+
+/** Пройдені кроки згортаються в рядок з кнопкою «Змінити». */
+function Summaries({ form, refd, rooms, upto, onEdit }: { form: Form; refd: S['Reference']; rooms: S['Room'][]; upto: number; onEdit: (n: number) => void }) {
+  if (upto === 3) return null;
+  const rows: [string, string][] = [
+    ['Захід і люди', `${form.title || 'без назви'} · ${people(form.participants)} · ${refd.companies.find((c) => c.id === form.company_id)?.short_name ?? ''}`],
+    ['Коли і де', form.slots.map((s) => `${DateTime.fromISO(s.date).toFormat('dd.MM')} ${s.start}–${s.end} ${rooms.find((r) => r.id === s.room_id)?.name ?? ''}`).join('; ')],
+  ];
+  return (
+    <div className="summaries">
+      {rows.slice(0, upto).map(([k, v], i) => (
+        <div className="ab-summary" key={k}><b>{k}</b><span>{v}</span><Btn size="sm" kind="ghost" onClick={() => onEdit(i)}>Змінити</Btn></div>
+      ))}
+    </div>
+  );
+}
+
+function WarnBox({ warnings, busy, onConfirm, onCancel }: { warnings: S['Violation'][]; busy: boolean; onConfirm: () => void; onCancel: () => void }) {
+  return (
+    <Notice tone="warning" title="Підтвердіть, що бачили попередження">
+      <ul className="plain-list">{warnings.map((w, i) => <li key={i}>{w.message}</li>)}</ul>
+      <div className="row gap-2 mt-2"><Btn size="sm" busy={busy} onClick={onConfirm}>Так, надіслати</Btn><Btn size="sm" kind="ghost" onClick={onCancel}>Повернутися</Btn></div>
+    </Notice>
+  );
+}
+
+function ConflictBox({ error }: { error: Error }) {
+  const e = error as ApiError;
+  if (e instanceof ApiError && e.violations.length)
+    return <Notice tone="danger" title={e.message}><ul className="plain-list">{e.violations.filter((v) => v.code !== 'ALTERNATIVES').map((v, i) => <li key={i}>{v.message}</li>)}</ul></Notice>;
+  return <ErrorNotice error={error} />;
+}
+

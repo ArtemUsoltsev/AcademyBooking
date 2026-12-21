@@ -1,0 +1,97 @@
+/** Заявки: вкладки за станом, фільтри для адміністратора (docs/20-screens.md, 4.4). */
+import { useState } from 'react';
+import { Link, useSearchParams } from 'react-router';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { api, call } from '../api/client';
+import { can, isAdminLike, useMe, useReference, useRooms } from '../api/queries';
+import { BookingLine } from '../features/BookingLine';
+import { nowKyiv } from '../lib/format';
+import { Btn, Empty, ErrorNotice, Icon, PageHead, Skeleton, Tabs } from '../ui/ui';
+
+type Tab = 'action' | 'upcoming' | 'past' | 'cancelled' | 'drafts';
+const PAGE = 40;
+
+export function Bookings() {
+  const me = useMe();
+  const ref = useReference();
+  const rooms = useRooms();
+  const [sp, setSp] = useSearchParams();
+  const admin = isAdminLike(me.data);
+  const tab = (sp.get('tab') as Tab) || (can(me.data, 'booking.approve') ? 'action' : 'upcoming');
+  const [limit, setLimit] = useState(PAGE);
+  const [q, setQ] = useState(sp.get('q') ?? '');
+  const company = sp.get('company') ?? '';
+  const room = sp.get('room') ?? '';
+  const today = nowKyiv().toISODate()!;
+  const query = {
+    action: { needs_action: true },
+    upcoming: { status: 'pending,tentative,confirmed', from: today },
+    past: { status: 'completed,confirmed', to: nowKyiv().minus({ days: 1 }).toISODate()! },
+    cancelled: { status: 'cancelled,rejected' },
+    drafts: { status: 'draft' },
+  }[tab];
+  const list = useQuery({
+    queryKey: ['bookings', tab, company, room, sp.get('q'), limit],
+    queryFn: () => call(api.GET('/bookings', { params: { query: { ...query, company_id: company || undefined, room_id: room || undefined, q: sp.get('q') || undefined, limit } } })),
+    placeholderData: keepPreviousData,
+  });
+  const set = (k: string, v: string) => { const n = new URLSearchParams(sp); if (v) n.set(k, v); else n.delete(k); setSp(n, { replace: true }); setLimit(PAGE); };
+  const canCreate = can(me.data, 'booking.create.any') || can(me.data, 'booking.create.own_company');
+  const tabs: { value: Tab; label: string }[] = [
+    ...(can(me.data, 'booking.approve') ? [{ value: 'action' as Tab, label: 'Чекають дії' }] : [{ value: 'action' as Tab, label: 'Потребують уваги' }]),
+    { value: 'upcoming', label: 'Майбутні' },
+    { value: 'past', label: 'Минулі' },
+    { value: 'cancelled', label: 'Скасовані й відхилені' },
+    ...(canCreate ? [{ value: 'drafts' as Tab, label: 'Чернетки' }] : []),
+  ];
+  const scope = admin || me.data?.active_role === 'viewer' || me.data?.active_role === 'academy_staff' ? 'усі заявки' : `заявки ${me.data?.user.company?.short_name ?? 'вашого бізнесу'}`;
+
+  return (
+    <div className="page">
+      <PageHead title="Заявки" sub={`Тут ${scope}.`} actions={canCreate && <Link className="ab-btn ab-btn--primary" to="/new"><Icon name="plus" size="sm" />Нова заявка</Link>} />
+      <Tabs value={tab} tabs={tabs} onChange={(v) => set('tab', v)} />
+      <form className="filters" role="search" onSubmit={(e) => { e.preventDefault(); set('q', q.trim()); }}>
+        <label className="ab-input filters__q">
+          <Icon name="search" size="sm" />
+          <span className="sr-only">Пошук</span>
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Назва, номер або відповідальна особа" />
+        </label>
+        {(admin || me.data?.active_role === 'viewer' || me.data?.active_role === 'academy_staff') && (
+          <label className="ab-input">
+            <span className="sr-only">Компанія</span>
+            <select value={company} onChange={(e) => set('company', e.target.value)}>
+              <option value="">Усі компанії</option>
+              {ref.data?.companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+            <Icon name="chevron-down" size="sm" />
+          </label>
+        )}
+        <label className="ab-input">
+          <span className="sr-only">Зал</span>
+          <select value={room} onChange={(e) => set('room', e.target.value)}>
+            <option value="">Усі зали</option>
+            {rooms.data?.filter((r) => r.kind === 'bookable').map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+          </select>
+          <Icon name="chevron-down" size="sm" />
+        </label>
+        <Btn type="submit" size="sm">Знайти</Btn>
+        {(sp.get('q') || company || room) && <Btn size="sm" kind="ghost" onClick={() => { setQ(''); setSp(new URLSearchParams(tab ? { tab } : {}), { replace: true }); }}>Скинути фільтри</Btn>}
+      </form>
+      <ErrorNotice error={list.error} title="Заявки не завантажились" />
+      {list.isPending ? <Skeleton rows={8} /> : list.data && list.data.items.length === 0 ? (
+        <Empty title={tab === 'action' ? 'Нічого не чекає дії' : 'Заявок не знайдено'}
+          action={canCreate && tab !== 'action' ? <Link className="ab-btn" to="/new">Створити заявку</Link> : undefined}>
+          {tab === 'action' ? 'Тут з\'являться нові заявки, резерви, що спливли, і запити на зміну.' : 'Змініть фільтри або вкладку.'}
+        </Empty>
+      ) : (
+        <>
+          <p className="muted small" aria-live="polite">Знайдено {list.data?.total}</p>
+          <div className="lines lines--boxed">{list.data?.items.map((b) => <BookingLine key={b.id} b={b} />)}</div>
+          {list.data && list.data.items.length < list.data.total && (
+            <div className="center mt-3"><Btn busy={list.isFetching} onClick={() => setLimit(limit + PAGE)}>Показати ще</Btn></div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

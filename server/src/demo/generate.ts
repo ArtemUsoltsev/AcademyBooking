@@ -186,7 +186,10 @@ export function generateDemoData(db: Db, opts: GenerateOptions = {}) {
                   if (fate < 0.08) rejectBooking(db, adm, id, r.pick(['Зал зайнятий іншим заходом Академії', 'Формат не відповідає залу — оберіть більшу аудиторію', 'Дата збігається з ремонтом']));
                   else if (future && fate > 0.9) holdBooking(db, adm, id);
                   else approveBooking(db, adm, id, { acknowledge_warnings: true });
-                } catch { /* рішення не пройшло — заявка лишається на погодженні */ }
+                } catch {
+                  // погодити не вдалося (ремонт, несправна техніка): майбутня чекає рішення, минулу адміністратор відхилив
+                  if (!future) try { rejectBooking(db, adm, id, 'Зал недоступний у цей час — оберіть інший'); } catch { /* */ }
+                }
               },
             });
           }
@@ -216,7 +219,11 @@ export function generateDemoData(db: Db, opts: GenerateOptions = {}) {
                             const id2 = createBooking(db, who2, { ...input, title: `${r.pick(FORMATS).title(r.pick(TOPICS))}`, event_kind: 'internal', company_id: other, items: [], equipment: [], slots: slots.slice(0, 1) });
                             const st2 = submitBooking(db, who2, id2, { acknowledge_warnings: true });
                             stats.bookings++;
-                            if (st2 === 'pending') plans.push({ at: new WorkCalendar(db).addWorkingHours(nowIso(), 2), run: () => { try { approveBooking(db, approverAt(nowIso()), id2, { acknowledge_warnings: true }); } catch { /* */ } } });
+                            if (st2 === 'pending') plans.push({ at: new WorkCalendar(db).addWorkingHours(nowIso(), 2), run: () => {
+                              const adm = approverAt(nowIso());
+                              try { approveBooking(db, adm, id2, { acknowledge_warnings: true }); }
+                              catch { try { rejectBooking(db, adm, id2, 'Зал недоступний у цей час — оберіть інший'); } catch { /* */ } }
+                            } });
                           } catch { /* слот уже зайняли */ }
                         },
                       });
