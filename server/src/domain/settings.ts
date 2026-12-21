@@ -1,0 +1,38 @@
+// Налаштування системи (ключ — значення). Значення за замовчуванням — з docs/12-data-model.md, розділ 5.
+import { json, parse, type Db } from '../db/db.ts';
+
+export const DEFAULT_SETTINGS = {
+  buffer_before_default_min: 30,
+  buffer_after_default_min: 30,
+  working_hours_from: '08:00', // межі звичайного часу заходів [П-14]
+  working_hours_to: '20:00',
+  office_hours_from: 9, // для строків у робочих годинах (відповідь адміна, прийняття службою)
+  office_hours_to: 17,
+  admin_response_working_hours: 8, // [П-30]
+  hold_default_working_days: 5, // [П-10]
+  hold_extension_working_days: 3, // [П-31]
+  hold_reminder_days_before: 1,
+  late_cancellation_working_days: 2, // [П-22]
+  pending_holds_slot: true, // [П-9]
+  busy_visibility: 'busy_only' as 'busy_only' | 'titles', // [П-33]
+  provider_link_days: 30, // [П-38]
+  reliability_attention_late_per_quarter: 3, // [П-40]
+  reliability_attention_cancel_share: 0.3,
+  interception_working_days: 2, // [П-39]
+};
+export type Settings = typeof DEFAULT_SETTINGS;
+export type SettingKey = keyof Settings;
+
+export function getSettings(db: Db): Settings {
+  const s: Record<string, unknown> = { ...DEFAULT_SETTINGS };
+  for (const r of db.all<{ key: string; value_json: string }>('SELECT key, value_json FROM settings'))
+    if (r.key in s) s[r.key] = parse(r.value_json, s[r.key]);
+  return s as Settings;
+}
+
+export function setSetting(db: Db, key: SettingKey, value: unknown) {
+  db.run('INSERT INTO settings(key, value_json) VALUES ($k, $v) ON CONFLICT(key) DO UPDATE SET value_json = $v', {
+    k: key,
+    v: json(value),
+  });
+}

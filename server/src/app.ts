@@ -1,0 +1,89 @@
+// HTTP-застосунок: усі маршрути API беруться з контракту api/openapi.yaml і ведуть до обробника з тим самим operationId.
+import { existsSync, readFileSync } from 'node:fs';
+import { extname, join, normalize } from 'node:path';
+import { Hono, type Context } from 'hono';
+import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
+import type { Db } from './db/db.ts';
+import { actorFromSession, SESSION_COOKIE } from './domain/auth.ts';
+import { ApiError } from './domain/errors.ts';
+import { check, contractText, operations } from './http/contract.ts';
+import { FileResult, handlers, type AppConfig, type Ctx } from './http/handlers.ts';
+
+export function missingHandlers() {
+  return operations().map((o) => o.id).filter((id) => !handlers[id]);
+}
+
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png',
+  '.jpg': 'image/jpeg', '.webp': 'image/webp', '.woff2': 'font/woff2', '.json': 'application/json', '.ico': 'image/x-icon',
+};
+
+export function createApp(db: Db, cfg: AppConfig, webDir?: string) {
+  const app = new Hono();
+  const base = cfg.basePath.replace(/\/$/, '');
+  const api = `${base}/api`;
+  const cookiePath = base || '/';
+
+  app.onError((err, c) => {
+    if (err instanceof ApiError) return c.json({ code: err.code, message: err.message, details: err.details }, err.status as any);
+    if (err instanceof SyntaxError) return c.json({ code: 'bad_json', message: 'Тіло запиту — некоректний JSON' }, 400);
+    console.error(err);
+    return c.json({ code: 'internal', message: 'Внутрішня помилка сервера' }, 500);
+  });
+
+  app.get(`${api}/openapi.yaml`, (c) => c.body(contractText, 200, { 'content-type': 'text/yaml; charset=utf-8' }));
+  app.get(`${base}/healthz`, (c) => c.json({ ok: true }));
+
+  for (const op of operations()) {
+    const handler = handlers[op.id];
+    if (!handler) continue;
+    app.on(op.method.toUpperCase(), `${api}${op.honoPath}`, async (c: Context) => {
+      const token = getCookie(c, SESSION_COOKIE);
+      const actor = actorFromSession(db, token);
+      if (!op.public && !actor) throw new ApiError(401, 'unauthorized', 'Потрібен вхід');
+
+      const params = { ...c.req.param() } as Record<string, string>;
+      check(op.validateParams, params, 'шлях');
+      const query: Record<string, any> = { ...c.req.query() };
+      check(op.validateQuery, query, 'параметри');
+      let body: any = undefined;
+      if (op.validateBody) {
+        const text = await c.req.text();
+        if (!text) {
+          if (op.bodyRequired) throw new ApiError(400, 'validation_error', 'Потрібне тіло запиту');
+          body = {};
+        } else body = JSON.parse(text);
+        check(op.validateBody, body, 'тіло');
+      }
+
+      const ctx: Ctx = {
+        db, cfg, actor, params, query, body, token,
+        setSession: (t) => setCookie(c, SESSION_COOKIE, t, { path: cookiePath, httpOnly: true, secure: cfg.secureCookie, sameSite: 'Lax', maxAge: 30 * 24 * 3600 }),
+        clearSession: () => deleteCookie(c, SESSION_COOKIE, { path: cookiePath }),
+      };
+      const result = await handler(ctx);
+      if (result instanceof Response) return result;
+      if (result instanceof FileResult)
+        return c.body(new Uint8Array(result.buffer), 200, {
+          'content-type': result.type,
+          'content-disposition': `attachment; filename="${result.filename}"`,
+        });
+      if (op.successStatus === 204 || op.successStatus === 202) return c.body(null, op.successStatus as 204);
+      return c.json(result as object, op.successStatus as 200);
+    });
+  }
+  app.all(`${api}/*`, (c) => c.json({ code: 'not_found', message: 'Такої операції немає в контракті' }, 404));
+
+  // Інтерфейс (етап 5): статичні файли зі збірки, усі інші адреси — index.html (маршрутизація у браузері)
+  app.get(`${base}/*`, (c) => {
+    if (!webDir || !existsSync(join(webDir, 'index.html')))
+      return c.text('AcademyBooking: API працює. Інтерфейс з\'явиться на етапі 5. Контракт: ' + `${api}/openapi.yaml`);
+    const rel = decodeURIComponent(c.req.path.slice(base.length)).replace(/^\/+/, '');
+    const file = normalize(join(webDir, rel));
+    if (rel && file.startsWith(normalize(webDir)) && existsSync(file) && extname(file))
+      return c.body(readFileSync(file), 200, { 'content-type': MIME[extname(file)] ?? 'application/octet-stream', 'cache-control': rel.startsWith('assets/') ? 'public, max-age=31536000, immutable' : 'no-cache' });
+    return c.html(readFileSync(join(webDir, 'index.html'), 'utf8'));
+  });
+  if (base) app.get('/', (c) => c.redirect(`${base}/`));
+  return app;
+}

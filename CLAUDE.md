@@ -2,7 +2,7 @@
 
 > Прототип сервісу підготовки заходів Академії ДТЕК: бронювання аудиторій + послуги; фронт для майбутнього IT Enterprise
 
-**Живе:** ні (етап планування)
+**Живе:** ні (етап 4 з 9: контракт API і прототипний бекенд готові, інтерфейс — етап 5)
 
 ## Що де лежить
 - `docs/00-plan.md` — план робіт, етапи, ролі, стек, архітектурне рішення (фронт ↔ контракт OpenAPI ↔ бекенд)
@@ -11,12 +11,19 @@
 - `docs/20-screens.md` (карта екранів, меню за ролями), `docs/21-scenarios.md` (12 сценаріїв), `docs/wireframes/index.html` (клікабельні каркаси, один файл без збірки; у вбудованому браузері хеш з адреси губиться — перемикати через `location.hash`)
 - `DESIGN.md` — правила дизайну; `design/` — токени, компоненти, іконки (спрайт), тема Tailwind, шрифт Inter; вітрина `design/showcase.html` збирається `node design/build-showcase.mjs` (правити `showcase.src.html`)
 - `PRODUCT.md` — продуктовий контекст для дизайну (користувачі, принципи, доступність)
+- `api/openapi.yaml` — контракт API (джерело правди: маршрути сервера реєструються з нього за `operationId`, запити перевіряються його схемами)
+- `server/` — прототипний бекенд: Node 24 запускає TypeScript без збірки, `node:sqlite`, Hono. `src/domain` — правила (`rules.ts` доступність, `bookings.ts` життєвий цикл, `services.ts` запити службам, `jobs.ts` фонові правила, `stats.ts` і `exportXlsx.ts` статистика), `src/http` — контракт і обробники, `src/demo` — довідники, генератор демо-даних, стенд, `src/mail` — лист і черга, `test/` — vitest
 - `docs/30-demo-stand.md` — демо-стенд на Games: сесія, особисті посилання з роллю, листи Brevo без ознак фішингу
 - `docs/report.html` — підсумковий звіт для власника (архітектура, процеси, етапи, функції, наступні кроки, критичні питання); оновлювати після кожного етапу
 - `docs/14-benchmark.md` — що запозичити у схожих сервісів, по екранах з пріоритетами P1–P3; сирі дослідження з посиланнями — `docs/research/`
 - `docs/source/` — ТЗ v1 (docx і текст)
 - `brand/` — брендбук ДТЕК (PDF), логотипи, `BRAND.md` — як застосовувати кольори в інтерфейсі
 - `data/halls.json`, `data/floors/` — 10 аудиторій (назви, опис, фото-URL, площа, місткість) і плани поверхів, скопійовано з `C:\Claude\Events`
+
+## Команди
+- `npm install` у корені (workspaces); `npm run dev -w server` — сервер на :8787/booking, порожня база заповнюється сама
+- `npm test -w server`, `npm run typecheck -w server`
+- `node src/demo/cli.ts init | reset <regenerate|keep_participants|full> | import-people <файл> | invite <email>` (з теки `server`)
 
 ## Правила й пастки
 - Бекенд у продукті — IT Enterprise (CRM). Наш бекенд лише прототипний: фронт звертається тільки до контракту API, щоб ІТ підмінив реалізацію.
@@ -25,3 +32,8 @@
 - Відповідність HALL_MAP (пін на плані поверху) — у `C:\Claude\Events\app.py` біля `HALL_MAP`.
 - GitHub: `origin` = github.com/ArtemUsoltsev/AcademyBooking. Коміт і пуш — лише за командою власника.
 - Стек ІТ ще не відомий; прототип — React + TS + Vite, рішення в `docs/00-plan.md`.
+- Нова операція API: спершу в `api/openapi.yaml`, потім обробник з тим самим `operationId` у `server/src/http/handlers.ts` — тест падає, якщо одного з двох бракує.
+- Час у сервері — лише через `clock`/`nowIso()` з `domain/time.ts` (тести й генератор підміняють годинник); дати-час в UTC ISO, показ — Europe/Kyiv.
+- TypeScript лише зі стираним синтаксисом (`erasableSyntaxOnly`): без enum, namespace і параметрів-властивостей у конструкторі; імпорти з `.ts`.
+- `node:sqlite` пише ExperimentalWarning — це нормально; запуск з `--no-warnings`, щоб прибрати.
+- База й копії (`server/data/`, `*.sqlite`) і `people.json` — у `.gitignore`; імена колег лише на сервері.

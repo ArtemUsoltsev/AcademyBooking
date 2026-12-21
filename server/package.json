@@ -1,0 +1,33 @@
+{
+  "name": "academybooking-server",
+  "private": true,
+  "type": "module",
+  "description": "Прототипний бекенд AcademyBooking: реалізація контракту api/openapi.yaml на Node + SQLite",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "node --watch src/main.ts",
+    "start": "node src/main.ts",
+    "seed": "node src/demo/cli.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.13",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
+    "exceljs": "^4.4.0",
+    "hono": "^5.0.4",
+    "luxon": "^3.7.2",
+    "nodemailer": "^10.6.10",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@types/luxon": "^3.7.6",
+    "@types/node": "^26.6.12",
+    "@types/nodemailer": "^8.0.2",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

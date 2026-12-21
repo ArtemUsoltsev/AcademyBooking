@@ -3,3 +3,8 @@ dist/
 .env
 *.db
 .DS_Store
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+server/data/
+people.json

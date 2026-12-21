@@ -1,0 +1,196 @@
+// Як бронювання віддаються фронту: деталі, список, календар. Видимість обрізається тут, на бекенді [П-33].
+import { parse, type Db } from '../db/db.ts';
+import { can, type Actor } from './access.ts';
+import { allowedActions, canSeeDetails, getSlots, type BookingRow } from './bookings.ts';
+import { notFound } from './errors.ts';
+import { Rules, ACTIVE_STATUSES } from './rules.ts';
+import { getSettings } from './settings.ts';
+import { layoutName } from './services.ts';
+import { kyiv, nowIso } from './time.ts';
+
+const company = (db: Db, id: string) => db.get<{ id: string; name: string; short_name: string; kind: string }>('SELECT id, name, short_name, kind FROM companies WHERE id = $id', { id });
+const userName = (db: Db, id: string | null) => (id ? db.get<{ full_name: string }>('SELECT full_name FROM users WHERE id = $id', { id })?.full_name ?? null : null);
+
+export function bookingSummary(db: Db, b: BookingRow) {
+  const slots = getSlots(db, b.id);
+  const c = company(db, b.company_id);
+  return {
+    id: b.id,
+    number: b.number,
+    title: b.title,
+    status: b.status,
+    needs_review: !!b.needs_review,
+    event_kind: b.event_kind,
+    event_format: b.event_format,
+    company: c ? { id: c.id, name: c.name, short_name: c.short_name } : null,
+    responsible_name: b.responsible_name,
+    participants: b.participants,
+    slots: slots.map((s) => ({ id: s.id, room_id: s.room_id, room_name: roomName(db, s.room_id), start_at: s.start_at, end_at: s.end_at })),
+    first_start_at: slots[0]?.start_at ?? null,
+    respond_by: b.respond_by,
+    hold_until: b.hold_until,
+    auto_approved: !!b.approval_rule_id,
+    is_late_cancellation: !!b.is_late_cancellation,
+    created_by_name: userName(db, b.created_by),
+    created_at: b.created_at,
+    risks: risks(db, b),
+  };
+}
+
+const roomName = (db: Db, id: string) => db.get<{ name: string }>('SELECT name FROM rooms WHERE id = $id', { id })?.name ?? '';
+
+/** Короткий перелік ризиків для черги погодження (зламане обладнання, Дзен-сад, позаробочий час…). */
+function risks(db: Db, b: BookingRow) {
+  if (!['pending', 'tentative'].includes(b.status)) return [];
+  const res = new Rules(db).check({
+    slots: getSlots(db, b.id), participants: b.participants, layout_type: b.layout_type, equipment: parse(b.equipment_json, []),
+    exclude_booking_id: b.id, allow_past: true,
+  });
+  return res.violations.filter((v) => v.code !== 'ALTERNATIVES').map((v) => ({ code: v.code, level: v.level, message: v.message }));
+}
+
+export function bookingDetail(db: Db, a: Actor, id: string) {
+  const b = db.get<BookingRow>('SELECT * FROM bookings WHERE id = $id', { id });
+  if (!b || !canSeeDetails(a, b)) throw notFound('Бронювання');
+  const slots = getSlots(db, id);
+  const showServices = can(a, 'service.view.all') || canSeeDetails(a, b);
+  const requests = showServices
+    ? db.all<any>(`SELECT r.*, t.code, t.name AS type_name FROM service_requests r JOIN service_types t ON t.id = r.service_type_id WHERE r.booking_id = $b ORDER BY t.sort_order`, { b: id })
+        .map(serviceRequestView)
+    : [];
+  const history = db.all<any>(`SELECT a.*, u.full_name AS actor_name, o.full_name AS on_behalf_name FROM audit a
+      LEFT JOIN users u ON u.id = a.actor_id LEFT JOIN users o ON o.id = a.on_behalf_of
+      WHERE (a.entity_type = 'booking' AND a.entity_id = $b) OR (a.entity_type = 'service_request' AND a.entity_id IN (SELECT id FROM service_requests WHERE booking_id = $b))
+      ORDER BY a.at DESC, a.id DESC`, { b: id })
+    .map((h) => ({ at: h.at, actor_name: h.actor_name ?? 'Система', on_behalf_of_name: h.on_behalf_name, via: h.via, action: h.action, summary: h.summary }));
+  const rule = b.approval_rule_id ? db.get<any>('SELECT * FROM approval_rules WHERE id = $id', { id: b.approval_rule_id }) : null;
+  const items = parse<any[]>(b.items_json, []).map((i) => {
+    const si = db.get<any>('SELECT i.name, t.code FROM service_items i JOIN service_types t ON t.id = i.service_type_id WHERE i.id = $id', { id: i.service_item_id });
+    return { ...i, name: si?.name ?? '', service_code: si?.code ?? null };
+  });
+  const equipment = parse<any[]>(b.equipment_json, []).map((e) => ({ ...e, name: db.get<{ name: string }>('SELECT name FROM equipment_types WHERE id = $id', { id: e.equipment_type_id })?.name ?? '' }));
+  const changeRequests = db.all<any>('SELECT * FROM change_requests WHERE booking_id = $b ORDER BY requested_at DESC', { b: id })
+    .map((c) => ({ id: c.id, status: c.status, requested_by_name: userName(db, c.requested_by), requested_at: c.requested_at, reason: c.reason, changes: parse(c.changes_json, {}), decided_at: c.decided_at, decision_note: c.decision_note }));
+  const check = ['draft', 'pending', 'tentative', 'confirmed'].includes(b.status)
+    ? new Rules(db).check({ slots, participants: b.participants, layout_type: b.layout_type, equipment: parse(b.equipment_json, []), items: parse(b.items_json, []), exclude_booking_id: id, allow_past: true })
+    : null;
+  return {
+    ...bookingSummary(db, b),
+    responsible: { user_id: b.responsible_user_id, name: b.responsible_name, email: b.responsible_email, phone: b.responsible_phone },
+    layout_type: b.layout_type,
+    layout_name: layoutName(b.layout_type),
+    layout_note: b.layout_note,
+    equipment,
+    items,
+    dietary_notes: b.dietary_notes,
+    notes: b.notes,
+    after_hours: !!b.after_hours,
+    buffer_extension_min: b.buffer_extension_min,
+    buffer_extension_reason: b.buffer_extension_reason,
+    buffer_extension_approved: !!b.buffer_extension_approved,
+    slots: slots.map((s) => ({ ...s, room_name: roomName(db, s.room_id) })),
+    approved_by_name: userName(db, b.approved_by),
+    approved_on_behalf_of_name: userName(db, b.approved_on_behalf_of),
+    approved_at: b.approved_at,
+    approval_rule: rule ? { id: rule.id, description: ruleDescription(db, rule) } : null,
+    reject_reason: b.reject_reason,
+    cancel: b.status === 'cancelled' ? {
+      reason: db.get<{ name: string }>('SELECT name FROM cancellation_reasons WHERE id = $id', { id: b.cancel_reason_id })?.name ?? null,
+      comment: b.cancel_comment, by_name: userName(db, b.cancelled_by), at: b.cancelled_at, is_late: !!b.is_late_cancellation,
+    } : null,
+    service_requests: requests,
+    change_requests: changeRequests,
+    violations: check?.violations.filter((v) => v.code !== 'ALTERNATIVES') ?? [],
+    history,
+    allowed_actions: allowedActions(db, a, b),
+  };
+}
+
+export function ruleDescription(db: Db, r: { room_id: string | null; user_id: string | null; valid_from: string | null; valid_to: string | null }) {
+  const who = r.room_id ? `Зал ${roomName(db, r.room_id)}` : `${userName(db, r.user_id) ?? 'Людина'}`;
+  const period = r.valid_from || r.valid_to
+    ? ` з ${r.valid_from ? kyiv(r.valid_from + 'T12:00:00Z').toFormat('dd.MM.yyyy') : '…'} по ${r.valid_to ? kyiv(r.valid_to + 'T12:00:00Z').toFormat('dd.MM.yyyy') : '…'}`
+    : ', безстроково';
+  return `${who} — без погодження${period}`;
+}
+
+export function serviceRequestView(r: any) {
+  return {
+    id: r.id,
+    booking_id: r.booking_id,
+    service_code: r.code,
+    service_name: r.type_name,
+    status: r.status,
+    items: parse(r.items_json, []),
+    scheduled_send_at: r.scheduled_send_at,
+    change_deadline: r.change_deadline,
+    sent_at: r.sent_at,
+    accept_due_at: r.accept_due_at,
+    accepted_at: r.accepted_at,
+    done_at: r.done_at,
+    escalated: !!r.escalated_at,
+    is_urgent: !!r.is_urgent,
+    is_manual: !!r.is_manual,
+    changed_since_sent: !!r.changed_since_sent,
+    changes: parse(r.changes_json, []),
+    provider_comment: r.provider_comment,
+    details: parse(r.payload_json, null),
+  };
+}
+
+/** Календар: зали × слоти з буферами і зайнятістю через зв'язки; деталі за правами. */
+export function calendar(db: Db, a: Actor, from: string, to: string, roomIds?: string[]) {
+  const s = getSettings(db);
+  const rooms = db.all<any>(`SELECT * FROM rooms WHERE kind = 'bookable' ORDER BY sort_order`).filter((r) => !roomIds?.length || roomIds.includes(r.id));
+  const relations = db.all<any>('SELECT * FROM room_relations');
+  const statuses = can(a, 'booking.view.all') || can(a, 'booking.view.own_company') ? ACTIVE_STATUSES.concat('completed') : [];
+  const rows = db.all<any>(
+    `SELECT s.*, b.status, b.title, b.company_id, b.created_by, b.responsible_user_id, b.number, b.participants AS booking_participants,
+            b.hold_until, b.needs_review, b.event_kind, b.responsible_name
+     FROM booking_slots s JOIN bookings b ON b.id = s.booking_id
+     WHERE s.blocked_from < $to AND s.blocked_to > $from AND b.status IN (${statuses.map((x) => `'${x}'`).join(',') || "''"})
+     ORDER BY s.start_at`, { from, to });
+  const companyMode = (cid: string) => {
+    if (!a.companyId) return s.busy_visibility;
+    return db.get<{ busy_visibility_override: string | null }>('SELECT busy_visibility_override FROM companies WHERE id = $id', { id: a.companyId })?.busy_visibility_override ?? s.busy_visibility;
+  };
+  const mode = companyMode(a.companyId ?? '');
+
+  const events = rows.map((r) => {
+    const full = canSeeDetails(a, r);
+    const base = { slot_id: r.id, room_id: r.room_id, start_at: r.start_at, end_at: r.end_at, blocked_from: r.blocked_from, blocked_to: r.blocked_to };
+    if (full) {
+      const c = company(db, r.company_id);
+      return {
+        ...base, visibility: 'full', booking_id: r.booking_id, number: r.number, title: r.title, status: r.status, needs_review: !!r.needs_review,
+        hold_until: r.hold_until, company_short_name: c?.short_name ?? null, participants: r.participants ?? r.booking_participants,
+        responsible_name: r.responsible_name, is_mine: r.created_by === a.userId || r.responsible_user_id === a.userId,
+      };
+    }
+    if (mode === 'titles') return { ...base, visibility: 'title', title: r.title, company_short_name: company(db, r.company_id)?.short_name ?? null, status: 'busy' };
+    return { ...base, visibility: 'busy', status: 'busy' };
+  });
+
+  // зайнятість через зв'язки: частина і ціле, blocks
+  const via: any[] = [];
+  for (const rel of relations.filter((x) => x.kind === 'part_of' || x.kind === 'blocks')) {
+    const pairs = rel.kind === 'part_of' ? [[rel.room_id, rel.related_room_id], [rel.related_room_id, rel.room_id]] : [[rel.related_room_id, rel.room_id]];
+    for (const [target, source] of pairs)
+      for (const e of rows.filter((r) => r.room_id === source))
+        via.push({ room_id: target, through_room_id: source, through_room_name: roomName(db, source), blocked_from: e.blocked_from, blocked_to: e.blocked_to });
+  }
+
+  const now = nowIso();
+  return {
+    from, to,
+    rooms: rooms.map((r) => ({
+      id: r.id, code: r.code, name: r.name, capacity: r.capacity, max_parallel: r.max_parallel,
+      parent_room_id: relations.find((x) => x.kind === 'part_of' && x.room_id === r.id)?.related_room_id ?? null,
+      requires_room_id: relations.find((x) => x.kind === 'requires' && x.room_id === r.id)?.related_room_id ?? null,
+      has_auto_confirm_rule: !!db.get(`SELECT 1 FROM approval_rules WHERE room_id = $r AND is_active = 1 AND (valid_to IS NULL OR valid_to >= $d)`, { r: r.id, d: now.slice(0, 10) }),
+      maintenance: r.status === 'maintenance' ? { from: r.maintenance_from, to: r.maintenance_to, note: r.maintenance_note } : null,
+    })),
+    events,
+    blocked_via: via.filter((v) => v.blocked_from < to && v.blocked_to > from),
+  };
+}
