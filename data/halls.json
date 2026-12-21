@@ -1,0 +1,149 @@
+[
+  {
+    "name": "Coworking",
+    "name_uk": "Коворкінг",
+    "description": "У цьому просторі ви зможете непомітно провести кілька годин, працюючи на комп'ютері, проводячи конференц-дзвінок, робочу зустріч із колегами або ж перегорнувши одну з книг нашої бібліотеки. Відкритий і світлий дизайн: повітря від вікон змішується із зеленню на одній зі стін — тут легко перезавантажитися.",
+    "images": [
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%9A%D0%BE%D0%B2%D1%80%D0%BA%D1%96%D0%BD%D0%B3.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%92%D1%85%D0%BE%D0%B4_%D0%90%D0%BA%D0%B0%D0%B4%D0%B5%D0%BC%D0%B8%D1%8F_2.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%B1%D1%96%D0%B1%D1%96%D0%BB%D0%BE%D1%82%D0%B5%D0%BA%D0%B0_3.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%9A%D0%BE%D0%B2%D0%BE%D1%80%D0%BA%D1%96%D0%BD%D0%B3_3.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%9A%D0%BE%D0%B2%D0%BE%D1%80%D0%BA%D0%B8%D0%BD%D0%B3_2.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%BA%D0%BE%D0%B2%D0%BE%D1%80%D0%BA%D1%96%D0%BD%D0%B3_5.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%BA%D0%BE%D0%B2%D0%BE%D1%80%D0%BA%D1%96%D0%BD%D0%B3%207.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%9A%D0%BE%D0%B2%D0%BE%D1%80%D0%BA%D1%96%D0%BD%D0%B3%208.jpg"
+    ],
+    "area_m2": 100,
+    "capacity": 32
+  },
+  {
+    "name": "Coffee-point",
+    "name_uk": "Дзен-сад",
+    "description": "Наш Дзен-Сад — це місце, де неможливе стає можливим! Розглядаючи на стелі авторські керамічні світильники, що потопають в зелені, отримуючи багато денного світла, ви зарядитеся енергією та натхненням на ефективне навчання.",
+    "images": [
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%94%D0%B7%D0%B5%D0%BD_%D0%A1%D0%B0%D0%B4.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%94%D0%B7%D0%B5%D0%BD_%D1%81%D0%B0%D0%B4_2.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%94%D0%B7%D0%B5%D0%BD_%D1%81%D0%B0%D0%B4_3.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%94%D0%B7%D0%B5%D0%BD_%D0%A1%D0%B0%D0%B4_4.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%B4%D0%B7%D0%B5%D0%BD%20%D1%81%D0%B0%D0%B4%205.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%94%D0%B7%D0%B5%D0%BD%20%D1%81%D0%B0%D0%B4%209.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%94%D0%B7%D0%B5%D0%BD%20%D1%81%D0%B0%D0%B4%2010.jpg"
+    ],
+    "area_m2": 170,
+    "capacity": 80
+  },
+  {
+    "name": "Terrace",
+    "name_uk": "Тераса",
+    "description": "Ми зберегли улюблений простір наших гостей — терасу, яка стала ще більшою. Тепер вона поєднує в собі урбаністичний ландшафт та вид на наш Дзен-Сад. А тіньові парасольки-паруси віднесуть далеко від галасливого міста і змусять мріяти глобально.",
+    "images": [
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%A2%D0%B5%D1%80%D0%B0%D1%81%D0%B0.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%A2%D0%B5%D1%80%D0%B0%D1%81%D0%B0%202.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%A2%D0%B5%D1%80%D0%B0%D1%81%D0%B0%203.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%A2%D0%B5%D1%80%D0%B0%D1%81%D0%B0%204.jpg"
+    ],
+    "area_m2": 100,
+    "capacity": 100
+  },
+  {
+    "name": "Excellence",
+    "name_uk": "Удосконалення",
+    "description": "Аскетичний інтер'єр, де вистачить місця для найбільших ідей. Головний та єдиний акцент — латунні балки та колони — тренд та класика одночасно.",
+    "images": [
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/Excellence%202.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/Excellence_3.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%95%D0%BA%D1%81%D0%B5%D0%BB%D0%B5%D0%BD%D1%81_3.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%B5%D0%BA%D1%81%D0%B5%D0%BB%D0%B5%D0%BD%D1%81%206%20.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%95%D0%BA%D1%81%D0%B5%D0%BB%D0%B5%D0%BD%D1%81%204.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%95%D0%BA%D1%81%D0%B5%D0%BB%D0%B5%D0%BD%D1%81_5.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%95%D0%BA%D1%81%D0%B5%D0%BB%D0%B5%D0%BD%D1%81_6.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/201_8.jpg"
+    ],
+    "area_m2": 112,
+    "capacity": 60
+  },
+  {
+    "name": "Openness",
+    "name_uk": "Відкритість",
+    "description": "Білосніжна аудиторія з інтерактивною панеллю. Повітря і нічого більше — у найкращих традиціях мінімалізму. Стільці ніби літають над поверхнею — адже немає нічого неможливого. Завдяки червоним вікнам, у ясну погоду сонце стає художником та фарбує аудиторію у гранатові відтінки.",
+    "images": [
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/Openness.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%9E%D0%BF%D0%B5%D0%BD%D0%B5%D1%81_2.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%BE%D0%BF%D0%B5%D0%BD%D0%B5%D1%81%203.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%9E%D0%BF%D0%B5%D0%BD%D0%B5%D1%81.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%B2%D1%96%D0%B4%D0%BA%D1%80%D0%B8%D1%82%D1%96%D1%81%D1%82%D1%8C%204%20.jpg"
+    ],
+    "area_m2": 68,
+    "capacity": 52
+  },
+  {
+    "name": "Unity",
+    "name_uk": "Згуртованість",
+    "description": "Ідеальний простір для тимбілдінгу або для вирішення стратегічних завдань. Авторська керамічна плитка створює відчуття інтер'єру вишуканого, камерного і водночас простого та комфортного. Колірне рішення — спокійне та соковите одночасно. Один єдиний білий тетрапод про те, що виділятися не страшно.",
+    "images": [
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%97%D0%B3%D1%83%D1%80%D1%82%D0%BE%D0%B2%D0%B0%D0%BD%D1%96%D1%81%D1%82%D1%8C.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/Unity2.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%AE%D0%BD%D1%96%D1%82%D1%96_7.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%AE%D0%BD%D1%96%D1%82%D1%96%208.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D1%8E%D0%BD%D1%96%D1%82%D1%96%204.jpg"
+    ],
+    "area_m2": 143,
+    "capacity": 110
+  },
+  {
+    "name": "Big-idea",
+    "name_uk": "Велика Ідея",
+    "description": "Величезна аудиторія з правильною ергономічністю. Може бути зонованою, оскільки має 3 проєкційні екрани, чи об'єднаною — залежно від цілей. Комфортно вміщує 230 людей. Великі світлові стелі забезпечать комфортне світло для роботи.",
+    "images": [
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%91%D1%96%D0%B3_%D0%90%D0%B9%D0%B4%D1%96%D0%B0.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%91%D1%96%D0%B3_%D0%90%D0%B9%D0%B4%D1%96%D0%B0_3.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%91%D1%96%D0%B3%20%D0%90%D0%B9%D0%B4%D1%96%D0%B0%205.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%B1%D1%96%D0%B3%20%D0%B0%D0%B9%D0%B4%D1%96%D0%B0%204.jpg"
+    ],
+    "area_m2": 270,
+    "capacity": 230
+  },
+  {
+    "name": "Professionalism",
+    "name_uk": "Професіоналізм",
+    "description": "Легкий, сучасний та ненав'язливий інтер'єр. У цих стінах у центрі уваги завжди залишиться те, що тут говорять. Комфортне акустичне обладнання.",
+    "images": [
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%9F%D1%80%D0%BE%D1%84%D0%B5%D1%81%D1%96%D0%BE%D0%BD%D0%BB%D0%B0%D0%BB%D1%96%D0%B7%D0%BC.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%BF%D1%80%D0%BE%D1%84%D0%B5%D1%81%D1%96%D0%BE%D0%BD%D0%B0%D0%BB%D1%96%D0%B7%D0%BC_2.jpg"
+    ],
+    "area_m2": 50,
+    "capacity": 25
+  },
+  {
+    "name": "Cinema",
+    "name_uk": "Кінотеатр",
+    "description": "Власний кінотеатр з останніми технологічними нововведеннями. У дуеті з рішенням покрити всі поверхні тактильним однорідним покриттям, були створені не просто ідеальні акустичні умови, а цілий окремий світ. Тут ви зможете провести унікальні або інтерактивні формати навчання, які були раніше недоступні.",
+    "images": [
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%9A%D1%96%D0%BD%D0%BE%D1%82%D0%B5%D0%B0%D1%82%D1%80.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%9A%D1%96%D0%BD%D0%BE%D1%82%D0%B5%D0%B0%D1%82%D1%80%202.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%9A%D1%96%D0%BD%D0%BE%D1%82%D0%B5%D0%B0%D1%82%D1%80%203.jpg"
+    ],
+    "area_m2": 70,
+    "capacity": 70
+  },
+  {
+    "name": "Relax Zone",
+    "name_uk": "Зона відпочинку",
+    "description": "В Академії ДТЕК створено затишну та сучасну зону відпочинку, де кожен може розслабитись, зробити паузу в роботі чи просто насолодитися приємною атмосферою. Простір облаштовано з урахуванням потреб мешканців та відвідувачів — тут є зручні м'які крісла, стильні дивани, журнальні столики, жива зелень, природне освітлення та елементи декору, що сприяють відпочинку та натхненню.",
+    "images": [
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%A0%D0%B5%D0%BB%D0%B0%D0%BA%D1%81.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%A0%D0%B5%D0%BB%D0%B0%D0%BA%D1%81%202.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%B7%D0%BE%D0%BD%D0%B0%20%D0%B2%D1%96%D0%B4%D0%BF%D0%BE%D1%87%D0%B8%D0%BD%D0%BA%D1%83_2.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%B7%D0%BE%D0%BD%D0%B0%20%D0%B2%D1%96%D0%B4%D0%BF%D0%BE%D1%87%D0%B8%D0%BD%D0%BA%D1%83%204.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%B7%D0%BE%D0%BD%D0%B0%20%D0%B2%D1%96%D0%B4%D0%BF%D0%BE%D1%87%D0%B8%D0%BD%D0%BA%D1%83_6.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%B7%D0%BE%D0%BD%D0%B0%20%D0%B2%D1%96%D0%B4%D0%BF%D0%BE%D1%87%D0%B8%D0%BD%D0%BA%D1%83_7.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%B7%D0%BE%D0%BD%D0%B0%20%D0%B2%D1%96%D0%B4%D0%BF%D1%80%D1%87%D0%B8%D0%BD%D0%BA%D1%83_9.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%B7%D0%BE%D0%BD%D0%B0%20%D0%B2%D1%96%D0%B4%D0%BF%D0%BE%D1%87%D0%B8%D0%BD%D0%BA%D0%B0_10.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%B7%D0%BE%D0%BD%D0%B0%20%D0%B2%D1%96%D0%B4%D0%BF%D0%BE%D1%87%D0%B8%D0%BD%D0%BA%D1%83%2011.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%B7%D0%BE%D0%BD%D0%B0%20%D0%B2%D1%96%D0%B4%D0%BF%D0%BE%D1%87%D0%B8%D0%BD%D0%BA%D1%83_11.jpg",
+      "https://academydtek.com/storage/app/media/%D0%9A%D0%BE%D0%BD%D1%84%D0%B5%D1%80%D0%B5%D0%BD%D1%86_%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81/%D0%B7%D0%BE%D0%BD%D0%B0%20%D0%B2%D1%96%D0%B4%D0%BF%D0%BE%D1%87%D0%B8%D0%BD%D0%BA%D1%83%2012.jpg"
+    ],
+    "area_m2": 100,
+    "capacity": 150
+  }
+]
