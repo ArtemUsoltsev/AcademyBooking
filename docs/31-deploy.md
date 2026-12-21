@@ -12,7 +12,9 @@
 | nginx | сайт `games`, блок з `deploy/nginx-games-booking.conf` перед `location /`; `/booking/healthz` → 404, особисті посилання не пишуться в журнал |
 | ServerHub | `deploy/services.yml.snippet` → `/root/serverhub/services.yml` |
 
-## Перша викладка (один раз)
+## Перша викладка (один раз) — зроблено 2026-12-21
+
+Копії конфігів до змін: `/etc/nginx/sites-available/games.bak-2026-12-21`, `/root/crontab.bak-2026-12-21`, `/root/serverhub/services.yml.bak-2026-12-21`. ServerHub читає `services.yml` лише під час запуску: щоб стенд з'явився в панелі, перезапустити `serverhub-sockguard` і `serverhub`.
 
 1. На сервері: `.env` за зразком `deploy/env.example`, `chmod 600`.
 2. `sh deploy/deploy.sh` з ПК (Git Bash, з кореня репозиторію): копіює код, збирає образ (у збірці тести), запускає, перевіряє `healthz`. Порожня база заповнюється демо-даними сама.

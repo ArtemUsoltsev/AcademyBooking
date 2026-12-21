@@ -8,7 +8,12 @@ chown 1000:1000 /srv/academybooking-data /srv/academybooking-backup
 chmod 700 /srv/academybooking-data /srv/academybooking-backup
 
 echo "$(date -Is) збірка $(cat REVISION 2>/dev/null)"
-docker-compose build
+docker-compose build || {
+  # Невдала збірка (впали тести) лишає зупинений контейнер і проміжний образ — прибрати, стенд працює на старому.
+  docker container prune -f --filter label=service=academybooking >/dev/null
+  docker image prune -f --filter label=service=academybooking >/dev/null
+  echo "$(date -Is) ЗБІРКА НЕ ВДАЛАСЯ — стенд працює на попередній версії"; exit 1
+}
 
 if docker ps --format '{{.Names}}' | grep -qx academybooking-web; then
   BACKUP_TAG=predeploy sh deploy/backup.sh || { echo "Копія перед викладкою не вдалася — зупиняюсь"; exit 1; }
