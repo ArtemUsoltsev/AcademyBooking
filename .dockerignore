@@ -1,0 +1,12 @@
+**/node_modules
+**/dist
+**/*.sqlite
+**/*.sqlite-*
+server/data
+people.json
+.env
+.git
+.claude
+docs
+brand
+design/showcase*.html

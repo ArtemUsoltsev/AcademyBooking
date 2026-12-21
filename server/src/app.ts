@@ -31,6 +31,14 @@ export function createApp(db: Db, cfg: AppConfig, webDir?: string) {
     return c.json({ code: 'internal', message: 'Внутрішня помилка сервера' }, 500);
   });
 
+  // Особисті посилання (/i/<токен>, /t/<токен>) не мають витікати в Referer; стенд не індексується пошуковиками.
+  app.use('*', async (c, next) => {
+    await next();
+    c.header('Referrer-Policy', 'no-referrer');
+    c.header('X-Content-Type-Options', 'nosniff');
+    c.header('X-Robots-Tag', 'noindex, nofollow');
+  });
+
   app.get(`${api}/openapi.yaml`, (c) => c.body(contractText, 200, { 'content-type': 'text/yaml; charset=utf-8' }));
   app.get(`${base}/healthz`, (c) => c.json({ ok: true }));
 

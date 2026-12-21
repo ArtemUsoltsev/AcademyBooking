@@ -1,0 +1,7 @@
+# Додати в /root/serverhub/services.yml
+- id: academybooking
+  title: Бронювання Академії (демо-стенд, games./booking/)
+  containers: [academybooking-web]
+  host: games.acagame.pp.ua
+  # учасники заходять за особистими посиланнями або вигаданою персоною, тому шлях публічний
+  mode: always

@@ -1,0 +1,22 @@
+# docker-compose 1.25 на сервері: потрібен явний version, а mem_limit працює лише у 2.x.
+version: "2.4"
+services:
+  web:
+    build: .
+    image: academybooking:latest
+    container_name: academybooking-web
+    restart: unless-stopped
+    # node не PID 1: інакше SIGTERM ігнорується і зупинка чекає stop_grace_period
+    init: true
+    env_file: .env
+    ports:
+      - "127.0.0.1:8190:8787"
+    # База й копії — теки хоста поза текою коду (/root/academybooking): переживають перевикладку і `down -v`.
+    volumes:
+      - /srv/academybooking-data:/data
+      - /srv/academybooking-backup:/backup
+    stop_grace_period: 20s
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "3" }

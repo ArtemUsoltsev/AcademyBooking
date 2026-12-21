@@ -1,0 +1,6 @@
+# Скрипти й конфіги для сервера — завжди LF (git archive на Windows інакше віддає CRLF, і sh ламається)
+*.sh text eol=lf
+Dockerfile text eol=lf
+*.yml text eol=lf
+*.conf text eol=lf
+.env.example text eol=lf

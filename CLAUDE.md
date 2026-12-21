@@ -14,6 +14,7 @@
 - `api/openapi.yaml` — контракт API (джерело правди: маршрути сервера реєструються з нього за `operationId`, запити перевіряються його схемами)
 - `server/` — прототипний бекенд: Node 24 запускає TypeScript без збірки, `node:sqlite`, Hono. `src/domain` — правила (`rules.ts` доступність, `bookings.ts` життєвий цикл, `services.ts` запити службам, `jobs.ts` фонові правила, `stats.ts` і `exportXlsx.ts` статистика), `src/http` — контракт і обробники, `src/demo` — довідники, генератор демо-даних, стенд, `src/mail` — лист і черга, `test/` — vitest
 - `web/` — інтерфейс: React 19 + TS + Vite, React Router, TanStack Query, `openapi-fetch`. `src/api` — клієнт і типи з контракту (`schema.d.ts` генерується), `src/ui` — тонкі обгортки над класами `design/components.css`, `src/features` — дії й рядок заявки, `src/pages` — екрани, `src/app.css` — розкладка й адаптив. Без Tailwind і без бібліотек форм — рішення в `docs/00-plan.md`
+- `Dockerfile`, `docker-compose.yml`, `deploy/` — викладка стенду (`sh deploy/deploy.sh`), копії бази, блок nginx; як і що — `docs/31-deploy.md`
 - `docs/30-demo-stand.md` — демо-стенд на Games: сесія, особисті посилання з роллю, листи Brevo без ознак фішингу
 - `docs/report.html` — підсумковий звіт для власника (архітектура, процеси, етапи, функції, наступні кроки, критичні питання); оновлювати після кожного етапу
 - `docs/14-benchmark.md` — що запозичити у схожих сервісів, по екранах з пріоритетами P1–P3; сирі дослідження з посиланнями — `docs/research/`
@@ -37,6 +38,8 @@
 - GitHub: `origin` = github.com/ArtemUsoltsev/AcademyBooking. Коміт і пуш — лише за командою власника.
 - Стек ІТ ще не відомий; прототип — React + TS + Vite, рішення в `docs/00-plan.md`.
 - Нова операція API: спершу в `api/openapi.yaml`, потім обробник з тим самим `operationId` у `server/src/http/handlers.ts` — тест падає, якщо одного з двох бракує. Потім `npm run gen:api -w web`.
+- Викладка: лише закомічене (`git archive HEAD`); контейнер `academybooking-web` на 127.0.0.1:8190, база в `/srv/academybooking-data`. Імена й пошти учасників — лише в базі на сервері й `/srv/academybooking-data/people.json`.
+- Git Bash перетворює `BASE_PATH=/booking` на шлях Windows — для локальних запусків з такими змінними `MSYS_NO_PATHCONV=1`.
 - Фронт: одна жовта (primary) кнопка на екран; кольори лише змінними з `design/tokens.css`; події «зайнято» в календарі приходять без `booking_id`.
 - Час у сервері — лише через `clock`/`nowIso()` з `domain/time.ts` (тести й генератор підміняють годинник); дати-час в UTC ISO, показ — Europe/Kyiv.
 - TypeScript лише зі стираним синтаксисом (`erasableSyntaxOnly`): без enum, namespace і параметрів-властивостей у конструкторі; імпорти з `.ts`.
