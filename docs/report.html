@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AcademyBooking — де ми і що далі</title>
+<style>
+:root{
+  --yellow:#FFE500; --black:#000; --gray:#BCBEC0; --white:#fff;
+  --ink:#111; --ink-2:#4a4c4e; --ink-3:#626466;
+  --line:#dcdddf; --panel:#f4f4f5; --panel-2:#ebeced;
+  --r:3px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--white);color:var(--ink);font:15px/1.55 Inter,"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;font-feature-settings:"tnum" 1}
+a{color:inherit;text-decoration:underline;text-decoration-color:var(--gray);text-underline-offset:3px}
+a:hover{text-decoration-color:var(--black)}
+code{font:13px/1.4 Consolas,"SFMono-Regular",monospace;background:var(--panel);padding:1px 5px;border-radius:var(--r)}
+h1,h2,h3{line-height:1.2;margin:0}
+h2{font-size:26px;letter-spacing:-.01em;margin-bottom:6px}
+h3{font-size:17px;margin:28px 0 10px}
+p{margin:0 0 12px}
+.muted{color:var(--ink-2)}
+.small{font-size:13px}
+
+/* layout */
+.top{background:var(--black);color:var(--white)}
+.top-in{max-width:1240px;margin:0 auto;padding:28px 32px 30px;display:flex;gap:28px;align-items:flex-end;justify-content:space-between;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:14px}
+.dbox{width:38px;height:38px;border:3px solid var(--yellow);display:grid;place-items:center}
+.dbox i{width:12px;height:12px;background:var(--yellow);display:block}
+.top h1{font-size:30px;letter-spacing:-.01em}
+.top .sub{color:#c9cacb;margin-top:6px}
+.top .meta{text-align:right;color:#c9cacb;font-size:13px}
+.top .meta b{color:var(--white);font-weight:600}
+.stripe{height:6px;background:var(--yellow)}
+.wrap{max-width:1240px;margin:0 auto;padding:0 32px;display:grid;grid-template-columns:220px 1fr;gap:48px}
+nav.toc{position:sticky;top:0;align-self:start;padding:32px 0;font-size:14px}
+nav.toc b{display:block;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--ink-3);margin-bottom:10px}
+nav.toc a{display:block;text-decoration:none;padding:6px 0 6px 12px;border-left:2px solid var(--line);color:var(--ink-2)}
+nav.toc a:hover{border-left-color:var(--black);color:var(--ink)}
+main{padding:32px 0 80px;min-width:0}
+section{padding:36px 0;border-bottom:1px solid var(--line)}
+section:first-child{padding-top:8px}
+.lead{font-size:17px;color:var(--ink-2);max-width:780px;margin-bottom:20px}
+
+/* summary cards */
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.card{border:1px solid var(--line);border-radius:var(--r);padding:18px 18px 16px;background:var(--white)}
+.card.y{background:var(--yellow);border-color:var(--yellow)}
+.card.k{background:var(--black);color:var(--white);border-color:var(--black)}
+.card.k .muted{color:#c9cacb}
+.card h3{margin:0 0 10px;font-size:13px;text-transform:uppercase;letter-spacing:.06em}
+.card ul{margin:0;padding-left:18px}
+.card li{margin:4px 0}
+.big{font-size:34px;font-weight:700;line-height:1;margin-bottom:6px}
+
+/* generic boxes */
+.box{border:1px solid var(--black);border-radius:var(--r);padding:12px 14px;background:var(--white)}
+.box.soft{border-color:var(--line);background:var(--panel)}
+.box.y{background:var(--yellow);border-color:var(--black)}
+.box.k{background:var(--black);color:var(--white)}
+.box.dash{border-style:dashed}
+.box b{display:block;margin-bottom:3px}
+.box .s{font-size:13px;color:var(--ink-2)}
+.box.k .s{color:#c9cacb}
+.tag{display:inline-block;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;padding:2px 7px;border-radius:var(--r);background:var(--black);color:var(--white);margin-top:8px}
+.box.k .tag{background:var(--yellow);color:var(--black)}
+.tag.g{background:var(--panel-2);color:var(--ink)}
+
+/* architecture */
+.arch{display:grid;gap:10px;max-width:920px}
+.row{display:grid;gap:10px}
+.r4{grid-template-columns:repeat(4,1fr)}
+.r2{grid-template-columns:1fr 1fr}
+.down{display:flex;justify-content:center;align-items:center;gap:8px;color:var(--ink-3);font-size:12px;height:26px}
+.down svg{width:16px;height:16px}
+.side-note{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:22px}
+
+/* tables */
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 10px;border-bottom:1px solid var(--line)}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-3);font-weight:600;border-bottom:2px solid var(--black)}
+td:first-child{font-weight:600}
+.scroll{overflow-x:auto}
+
+/* swimlane */
+.lanes{display:grid;grid-template-columns:124px repeat(4,minmax(150px,1fr));min-width:720px;border:1px solid var(--line);border-radius:var(--r)}
+.lane-h{background:var(--black);color:var(--white);font-weight:600;font-size:13px;padding:10px 12px;border-left:1px solid #333}
+.lane-h.corner{background:var(--white);border-left:0}
+.stage{font-size:12px;color:var(--ink-3);text-transform:uppercase;letter-spacing:.05em;padding:12px;border-top:1px solid var(--line);background:var(--panel);font-weight:600}
+.cell{border-top:1px solid var(--line);border-left:1px dashed var(--line);padding:8px 10px;min-height:52px}
+.step{border:1px solid var(--black);border-radius:var(--r);background:var(--white);padding:8px 10px;font-size:13px;line-height:1.4}
+.step.sys{background:var(--panel)}
+.step.y{background:var(--yellow)}
+.step .n{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;background:var(--black);color:var(--white);font-size:11px;font-weight:700;margin-right:5px;vertical-align:1px}
+
+/* states */
+.flow{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.st{border:1px solid var(--black);border-radius:999px;padding:6px 12px;font-size:13px;font-weight:600;background:var(--white);white-space:nowrap}
+.st.y{background:var(--yellow)}
+.st.k{background:var(--black);color:var(--white)}
+.st.h{background:repeating-linear-gradient(135deg,var(--white) 0 6px,var(--panel-2) 6px 12px)}
+.st.dash{border-style:dashed}
+.st.g{border-color:var(--gray);color:var(--ink-2)}
+.arr{width:22px;height:14px;color:var(--ink-3);flex:none}
+.branch{margin-top:12px;display:flex;flex-wrap:wrap;gap:20px;font-size:13px;color:var(--ink-2)}
+.branch span.st{font-size:12px}
+.legend{display:flex;flex-wrap:wrap;gap:16px;margin-top:14px;font-size:12.5px;color:var(--ink-2)}
+.legend i{display:inline-block;width:22px;height:12px;border:1px solid var(--black);border-radius:6px;vertical-align:-1px;margin-right:6px}
+
+/* special rooms */
+.rooms{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.rooms .box svg{width:100%;height:auto;display:block;margin:4px 0 10px}
+
+/* timeline */
+.tl{list-style:none;margin:0;padding:0;border-left:2px solid var(--black);margin-left:8px}
+.tl li{position:relative;padding:0 0 22px 26px}
+.tl li::before{content:"";position:absolute;left:-9px;top:3px;width:14px;height:14px;border-radius:50%;background:var(--white);border:2px solid var(--black)}
+.tl li.done::before{background:var(--black)}
+.tl li.now::before{background:var(--yellow)}
+.tl li.next::before{border-color:var(--gray)}
+.tl .h{display:flex;flex-wrap:wrap;gap:10px;align-items:baseline}
+.tl .h b{font-size:15px}
+.tl .d{font-size:12px;color:var(--ink-3)}
+.tl .st{font-size:11px;padding:2px 8px}
+.tl p{margin:4px 0 0;font-size:14px;color:var(--ink-2)}
+
+/* features */
+.feat{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}
+.feat .box{padding:16px}
+.feat ul{margin:6px 0 0;padding-left:18px;font-size:14px}
+.feat li{margin:5px 0}
+.src{color:var(--ink-3);font-size:12px}
+.prio{display:inline-block;font-size:11px;font-weight:700;padding:1px 6px;border-radius:var(--r);margin-right:6px;vertical-align:1px}
+.p1{background:var(--yellow);border:1px solid var(--black)}
+.p2{background:var(--panel-2);border:1px solid var(--gray)}
+
+/* steps */
+.steps{counter-reset:s;list-style:none;padding:0;margin:0;display:grid;gap:10px}
+.steps li{counter-increment:s;display:grid;grid-template-columns:44px 1fr auto;gap:14px;align-items:start;border:1px solid var(--line);border-radius:var(--r);padding:14px}
+.steps li::before{content:counter(s);width:32px;height:32px;display:grid;place-items:center;background:var(--black);color:var(--white);font-weight:700;border-radius:var(--r)}
+.steps li.you::before{background:var(--yellow);color:var(--black);border:1px solid var(--black)}
+.who{font-size:12px;font-weight:600;white-space:nowrap;padding:3px 8px;border-radius:var(--r);background:var(--panel)}
+.steps li.you .who{background:var(--yellow)}
+
+/* questions */
+.q{border:1px solid var(--gray);background:var(--panel);padding:14px 16px;margin-bottom:10px;border-radius:var(--r)}
+.q.crit{border-color:var(--black);background:var(--white)}
+.q h3{margin:0 0 6px;font-size:15px}
+.q p{margin:0;font-size:14px;color:var(--ink-2)}
+.q .why{margin-top:6px;font-size:13px}
+.q .why b{color:var(--ink)}
+
+.files{columns:2;column-gap:28px;font-size:14px;padding-left:18px}
+.files li{margin:5px 0;break-inside:avoid}
+
+footer{max-width:1240px;margin:0 auto;padding:24px 32px 48px;color:var(--ink-3);font-size:13px}
+
+@media (max-width:1000px){
+  .wrap{grid-template-columns:1fr;gap:0}
+  nav.toc{display:none}
+  .cards,.rooms{grid-template-columns:1fr}
+  .feat,.side-note,.r2{grid-template-columns:1fr}
+  .r4{grid-template-columns:1fr 1fr}
+  .files{columns:1}
+}
+@media print{
+  nav.toc{display:none}
+  .wrap{grid-template-columns:1fr}
+  section{break-inside:avoid-page}
+  .top{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="ar" viewBox="0 0 22 14"><path d="M1 7h18M14 2l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="ad" viewBox="0 0 16 16"><path d="M8 1v13M3 9l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+
+<header class="top">
+  <div class="top-in">
+    <div>
+      <div class="brand"><div class="dbox"><i></i></div><div>
+        <h1>Сервіс підготовки заходів Академії ДТЕК</h1>
+        <div class="sub">Робоча назва AcademyBooking. Звіт: де ми зараз, що плануємо і що потрібно від вас</div>
+      </div></div>
+    </div>
+    <div class="meta">Станом на <b>21 грудня 2026</b><br>Гілка <b>stage1-research</b>, коміт 8f00cdc<br>github.com/ArtemUsoltsev/AcademyBooking</div>
+  </div>
+</header>
+<div class="stripe"></div>
+
+<div class="wrap">
+<nav class="toc" aria-label="Зміст">
+  <b>Зміст</b>
+  <a href="#summary">Коротко</a>
+  <a href="#scope">Що будуємо</a>
+  <a href="#arch">Архітектура</a>
+  <a href="#process">Бізнес-процеси</a>
+  <a href="#roadmap">Послідовність розробки</a>
+  <a href="#features">Функції, які беремо</a>
+  <a href="#status">Що вже зроблено</a>
+  <a href="#next">Наступні кроки</a>
+  <a href="#questions">Критичні питання</a>
+</nav>
+
+<main>
+
+<!-- 1 -->
+<section id="summary">
+  <h2>Де ми зараз</h2>
+  <p class="lead">Підготовку закінчено, модель процесу описано (поки на припущеннях), схожі сервіси досліджено. Наступний крок — карта екранів і каркаси. Почати можна вже зараз, але чотири відповіді від вас суттєво зменшать переробки.</p>
+  <div class="cards">
+    <div class="card k">
+      <h3>Зроблено</h3>
+      <div class="big">2 з 9</div>
+      <div class="muted">етапів: підготовка і модель процесу (версія 0)</div>
+      <ul class="small" style="margin-top:10px">
+        <li>ролі, дозволи, шлях користувача</li>
+        <li>статуси, правила, модель даних</li>
+        <li>дослідження 25+ схожих сервісів</li>
+      </ul>
+    </div>
+    <div class="card y">
+      <h3>Наступне</h3>
+      <div class="big">Етап 2</div>
+      <div>Карта екранів, 8 сценаріїв по ролях, каркаси ключових екранів. Потім ваше погодження.</div>
+    </div>
+    <div class="card">
+      <h3>Від вас</h3>
+      <div class="big">4</div>
+      <div class="muted">критичні питання і 5 припущень, які варто підтвердити (<a href="#questions">нижче</a>). Приблизно 30 хвилин.</div>
+    </div>
+  </div>
+</section>
+
+<!-- 2 -->
+<section id="scope">
+  <h2>Не лише бронювання, а підготовка заходу</h2>
+  <p class="lead">Аудиторія плюс техніка, розстановка меблів, канцелярія, кейтеринг, прибирання й позаробочий персонал. Дані й бізнес-процеси житимуть в IT Enterprise; користувачів туди не пускаємо, тому потрібен окремий зручний веб-інтерфейс.</p>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>Роль</th><th>Хто</th><th>Що робить</th><th>Пристрій</th></tr></thead>
+    <tbody>
+      <tr><td>Адміністратор Академії</td><td>Головний адмін / офіс-менеджер, 1–3 людини</td><td>Бронює для зовнішніх клієнтів, погоджує заявки бізнесів, ставить резерви, керує залами, обладнанням, налаштуваннями; звіти й журнал</td><td>Комп'ютер</td></tr>
+      <tr><td>HR бізнесу</td><td>Внутрішній замовник одного з 10 бізнесів групи</td><td>Бачить зайнятість, подає заявку «зал + послуги», стежить за статусом, просить зміни, скасовує</td><td>Комп'ютер, телефон</td></tr>
+      <tr><td>Виконавець служби</td><td>ІТ / техпідтримка, експлуатація, кейтеринг, клінінг, охорона</td><td>Отримує завдання із строками, приймає, відмічає «виконано», повідомляє про проблему</td><td>Телефон</td></tr>
+      <tr><td>Табло</td><td>Екран біля аудиторії</td><td>Поточний і наступні заходи; кнопка «Повідомити про несправність»</td><td>Екран</td></tr>
+      <tr><td>Перегляд звітів</td><td>Керівник Академії</td><td>Завантаженість, скасування — без права змін</td><td>Комп'ютер</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="small muted" style="margin-top:10px">Зовнішній клієнт у систему не входить: за нього бронює адміністратор.</p>
+</section>
+
+<!-- 3 -->
+<section id="arch">
+  <h2>Фронт говорить лише з контрактом API</h2>
+  <p class="lead">Щоб ІТ могли взяти наш прототип і довести до продукту, інтерфейс не знає, хто стоїть за API. Зараз за ним наш легкий бекенд для демо, потім — IT Enterprise. Замінюється лише нижній шар.</p>
+
+  <div class="arch" role="img" aria-label="Схема архітектури">
+    <div class="row r4">
+      <div class="box"><b>Адміністратор</b><span class="s">календар, погодження, налаштування</span></div>
+      <div class="box"><b>HR бізнесу</b><span class="s">підбір залу, заявка, статус</span></div>
+      <div class="box"><b>Виконавець</b><span class="s">мої завдання</span></div>
+      <div class="box"><b>Табло</b><span class="s">без входу</span></div>
+    </div>
+    <div class="down"><svg><use href="#ad"/></svg></div>
+    <div class="box k"><b>Веб-інтерфейс — React + TypeScript</b><span class="s">Екрани всіх ролей, дизайн-система в кольорах ДТЕК, форми з перевіркою, адаптив для телефона</span><br><span class="tag">Передаємо ІТ і перевикористовуємо</span></div>
+    <div class="down"><svg><use href="#ad"/></svg> HTTP / JSON</div>
+    <div class="box y"><b>Контракт API (OpenAPI)</b><span class="s" style="color:#111">Сутності й поля, статуси й переходи, коди помилок (конфлікт, буфер, ліміт Дзен-саду), перевірка доступності до збереження, потік для табло</span><br><span class="tag">Головна частина вимог до бекенду</span></div>
+    <div class="down"><svg><use href="#ad"/></svg></div>
+    <div class="row r2">
+      <div class="box"><b>Зараз: прототипний бекенд</b><span class="s">Node + SQLite. Усі бізнес-правила з ТЗ, покриті тестами. Вигадані демо-дані.</span><br><span class="tag g">Для демо, потім еталон поведінки</span></div>
+      <div class="box dash"><b>Потім: IT Enterprise</b><span class="s">Таблиці, бізнес-процеси, права. Шар API від ІТ реалізує той самий контракт.</span><br><span class="tag g">Робить ІТ</span></div>
+    </div>
+    <div class="down"><svg><use href="#ad"/></svg></div>
+    <div class="row r4">
+      <div class="box soft"><b>AD / Microsoft 365</b><span class="s">вхід, довідник людей</span></div>
+      <div class="box soft"><b>Пошта / helpdesk</b><span class="s">запити службам</span></div>
+      <div class="box soft"><b>Табло</b><span class="s">потік даних по залах</span></div>
+      <div class="box soft"><b>Excel</b><span class="s">вивантаження звітів</span></div>
+    </div>
+  </div>
+
+  <div class="side-note">
+    <div>
+      <h3 style="margin-top:0">Чому так</h3>
+      <ul class="small" style="padding-left:18px;margin:0">
+        <li>ІТ отримує готовий інтерфейс і точний опис того, що має віддавати бекенд, а не лише картинки.</li>
+        <li>Бізнес-правила (буфер, 218, Тераса, Дзен-сад, резерви) живуть на бекенді. Наш бекенд — їх перевірена еталонна реалізація з тестами.</li>
+        <li>Якщо стек ІТ інший (Angular, Vue), переносяться дизайн, екрани, контракт і тести; переписується лише шар компонентів.</li>
+      </ul>
+    </div>
+    <div>
+      <h3 style="margin-top:0">Стек прототипу</h3>
+      <table class="small">
+        <tbody>
+          <tr><td>Інтерфейс</td><td>React, TypeScript, Vite</td></tr>
+          <tr><td>Компоненти</td><td>Tailwind + shadcn/ui (код компонентів у проєкті)</td></tr>
+          <tr><td>Форми</td><td>React Hook Form + Zod</td></tr>
+          <tr><td>Дані</td><td>TanStack Query</td></tr>
+          <tr><td>Бекенд</td><td>Node (Fastify або Hono) + SQLite</td></tr>
+          <tr><td>Тести</td><td>Vitest (правила), Playwright (сценарії ролей)</td></tr>
+          <tr><td>Показ</td><td>Наш сервер, закритий доступ</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- 4 -->
+<section id="process">
+  <h2>Як проходить заявка</h2>
+  <p class="lead">Основний сценарій: HR бізнесу замовляє зал і послуги, адміністратор погоджує, служби отримують завдання самі й вчасно.</p>
+
+  <div class="scroll">
+  <div class="lanes" role="img" aria-label="Схема процесу заявки за ролями">
+    <div class="lane-h corner"></div><div class="lane-h">HR бізнесу</div><div class="lane-h">Система</div><div class="lane-h">Адміністратор</div><div class="lane-h">Служби</div>
+
+    <div class="stage">Пошук</div>
+    <div class="cell"><div class="step"><span class="n">1</span>Задає дату, кількість людей, розстановку, техніку</div></div>
+    <div class="cell"></div><div class="cell"></div><div class="cell"></div>
+
+    <div class="stage">Перевірка</div>
+    <div class="cell"></div>
+    <div class="cell"><div class="step y"><span class="n">2</span>Зали «підходить / ні, бо…», буфер 30/30, зв'язки залів, альтернативи</div></div>
+    <div class="cell"></div><div class="cell"></div>
+
+    <div class="stage">Заявка</div>
+    <div class="cell"><div class="step"><span class="n">3</span>Майстер: захід, коли і де, послуги, перевірка. Надсилає</div></div>
+    <div class="cell"><div class="step sys">Ще раз перевіряє правила, сповіщає адміна</div></div>
+    <div class="cell"></div><div class="cell"></div>
+
+    <div class="stage">Погодження</div>
+    <div class="cell"><div class="step sys">Бачить «адмін відповість до …»</div></div>
+    <div class="cell"></div>
+    <div class="cell"><div class="step"><span class="n">4</span>Перевіряє ризики. Підтвердити, резерв або відхилити з причиною</div></div>
+    <div class="cell"></div>
+
+    <div class="stage">Запити службам</div>
+    <div class="cell"><div class="step sys">Бачить статус кожної послуги і строк «змінити до»</div></div>
+    <div class="cell"><div class="step y"><span class="n">5</span>Створює запити й відправляє за N робочих днів</div></div>
+    <div class="cell"></div><div class="cell"></div>
+
+    <div class="stage">Виконання</div>
+    <div class="cell"></div>
+    <div class="cell"><div class="step sys">Не прийнято за 8 робочих годин — ескалація адміну</div></div>
+    <div class="cell"></div>
+    <div class="cell"><div class="step"><span class="n">6</span>Приймають, готують, відмічають «виконано»</div></div>
+
+    <div class="stage">День заходу</div>
+    <div class="cell"></div>
+    <div class="cell"><div class="step sys">Табло: що йде і що далі</div></div>
+    <div class="cell"><div class="step"><span class="n">7</span>За потреби вносить фактичний час</div></div>
+    <div class="cell"></div>
+
+    <div class="stage">Після</div>
+    <div class="cell"></div>
+    <div class="cell"><div class="step y"><span class="n">8</span>«Проведено», прибирання, дані для звітів</div></div>
+    <div class="cell"></div><div class="cell"></div>
+  </div>
+  </div>
+  <p class="small muted" style="margin-top:10px">Зовнішній клієнт: кроки 1–3 робить адміністратор, зазвичай спершу як резерв до дати. Зміна підтвердженого бронювання від HR іде запитом на зміну через адміна; служби отримують позначку «змінено» зі списком змін.</p>
+
+  <h3>Статуси бронювання</h3>
+  <div class="flow">
+    <span class="st g dash">Чернетка</span><svg class="arr"><use href="#ar"/></svg>
+    <span class="st dash">На погодженні</span><svg class="arr"><use href="#ar"/></svg>
+    <span class="st h">Резерв до дати</span><svg class="arr"><use href="#ar"/></svg>
+    <span class="st k">Підтверджене</span><svg class="arr"><use href="#ar"/></svg>
+    <span class="st g">Проведене</span>
+  </div>
+  <div class="branch">
+    <div>Резерв можна пропустити: адмін підтверджує одразу.</div>
+    <div><span class="st g">Відхилене</span> з «На погодженні», з причиною</div>
+    <div><span class="st g">Скасоване</span> з будь-якого активного, з причиною; пізнє скасування позначається</div>
+  </div>
+  <div class="legend">
+    <span><i style="border-style:dashed"></i>займає зал м'яко, чекає рішення</span>
+    <span><i style="background:repeating-linear-gradient(135deg,#fff 0 4px,#ebeced 4px 8px)"></i>резерв з відліком, можна продовжити</span>
+    <span><i style="background:#000"></i>підтверджено</span>
+  </div>
+
+  <h3>Запит на послугу</h3>
+  <div class="flow">
+    <span class="st g">Заплановано</span><svg class="arr"><use href="#ar"/></svg>
+    <span class="st y">Надіслано</span><svg class="arr"><use href="#ar"/></svg>
+    <span class="st">Прийнято</span><svg class="arr"><use href="#ar"/></svg>
+    <span class="st k">Виконано</span>
+  </div>
+  <div class="branch">
+    <div>Між «Надіслано» і «Прийнято» — строк 8 робочих годин, далі ескалація адміну.</div>
+    <div><span class="st g">Проблема</span> служба пише, що не так; адмін бачить одразу</div>
+    <div><span class="st g">Скасовано</span> разом із бронюванням</div>
+  </div>
+  <div class="scroll" style="margin-top:14px">
+  <table class="small">
+    <thead><tr><th>Послуга</th><th>Коли створюється</th><th>Відправка службі</th></tr></thead>
+    <tbody>
+      <tr><td>Техніка</td><td>Обрано обладнання</td><td>За 2 робочі дні</td></tr>
+      <tr><td>Розстановка меблів</td><td>Розстановка не стандартна для залу</td><td>За 1 робочий день</td></tr>
+      <tr><td>Кейтеринг</td><td>«Потрібен кейтеринг»</td><td>За 3–5 робочих днів</td></tr>
+      <tr><td>Канцелярія</td><td>Обрано позиції</td><td>За 2 робочі дні</td></tr>
+      <tr><td>Прибирання</td><td>Кожне підтверджене бронювання</td><td>У день заходу</td></tr>
+      <tr><td>Охорона</td><td>Захід зовнішнього клієнта</td><td>За 1 робочий день</td></tr>
+      <tr><td>Позаробочий персонал</td><td>Адмін вручну (вихідні, вечір)</td><td>Одразу</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="small muted" style="margin-top:8px">Для кожної позиції послуги є строк «змінити до»: до нього HR змінює сам, після — лише через адміна. Строки налаштовує адміністратор.</p>
+
+  <h3>Особливі приміщення</h3>
+  <div class="rooms">
+    <div class="box">
+      <b>Розділюваний зал (218)</b>
+      <svg viewBox="0 0 240 90" aria-hidden="true">
+        <rect x="2" y="8" width="236" height="74" fill="#FFE500" stroke="#000" stroke-width="2"/>
+        <line x1="80.7" y1="8" x2="80.7" y2="82" stroke="#000" stroke-dasharray="4 3"/>
+        <line x1="159.3" y1="8" x2="159.3" y2="82" stroke="#000" stroke-dasharray="4 3"/>
+        <text x="41" y="50" text-anchor="middle" font-size="14" font-weight="600">218.1</text>
+        <text x="120" y="50" text-anchor="middle" font-size="14" font-weight="600">218.2</text>
+        <text x="199" y="50" text-anchor="middle" font-size="14" font-weight="600">218.3</text>
+      </svg>
+      <span class="s">Цілий зал блокує всі секції, будь-яка секція блокує цілий зал. Секції між собою незалежні. У календарі: «зайнято через 218».</span>
+    </div>
+    <div class="box">
+      <b>Пов'язаний простір (Тераса)</b>
+      <svg viewBox="0 0 240 90" aria-hidden="true">
+        <rect x="2" y="8" width="150" height="74" fill="#FFE500" stroke="#000" stroke-width="2"/>
+        <rect x="160" y="22" width="78" height="46" fill="#fff" stroke="#000" stroke-width="2" stroke-dasharray="5 3"/>
+        <text x="77" y="50" text-anchor="middle" font-size="14" font-weight="600">Дзен-сад</text>
+        <text x="199" y="50" text-anchor="middle" font-size="13">Тераса</text>
+      </svg>
+      <span class="s">Тераса бронюється лише разом з Дзен-садом на той самий час. Дзен-сад — з терасою або без.</span>
+    </div>
+    <div class="box">
+      <b>Спільний простір (Дзен-сад)</b>
+      <svg viewBox="0 0 240 90" aria-hidden="true">
+        <rect x="2" y="8" width="236" height="74" fill="#fff" stroke="#000" stroke-width="2"/>
+        <rect x="14" y="20" width="62" height="50" fill="#000"/>
+        <rect x="89" y="20" width="62" height="50" fill="#FFE500" stroke="#000"/>
+        <rect x="164" y="20" width="62" height="50" fill="#fff" stroke="#BCBEC0" stroke-dasharray="4 3"/>
+        <text x="45" y="50" text-anchor="middle" font-size="12" fill="#fff" font-weight="600">40 осіб</text>
+        <text x="120" y="50" text-anchor="middle" font-size="12" font-weight="600">30 осіб</text>
+        <text x="195" y="50" text-anchor="middle" font-size="12" fill="#626466">вільно</text>
+      </svg>
+      <span class="s">До 3 заходів одночасно і разом не більше 80 осіб. Другий і третій — з попередженням, четвертий не пройде. Готового рішення ні в кого не знайшли — проєктуємо самі.</span>
+    </div>
+  </div>
+</section>
+
+<!-- 5 -->
+<section id="roadmap">
+  <h2>9 етапів, приблизно 2–3 тижні до демо</h2>
+  <p class="lead">Після етапів 1, 2 і 5 — погодження з вами. Строки залежать від того, як швидко прийдуть відповіді й погодження.</p>
+  <ol class="tl">
+    <li class="done"><div class="h"><b>0. Підготовка</b><span class="st k">зроблено</span><span class="d">21.12</span></div><p>Проєкт, ТЗ, брендбук, дані 10 аудиторій і плани поверхів, 9 нових скілів (перевірені на безпеку).</p></li>
+    <li class="done"><div class="h"><b>1. Модель процесу</b><span class="st k">версія 0 готова</span><span class="d">1–2 дні</span></div><p>Ролі й дозволи, шлях користувача, статуси й правила, модель даних, 32 припущення. Дослідження схожих сервісів. Лишилось: ваші відповіді, виправлення, погодження.</p></li>
+    <li class="now"><div class="h"><b>2. Карта екранів і сценарії</b><span class="st y">наступний</span><span class="d">1–2 дні</span></div><p>Перелік екранів по ролях, 8 сценаріїв, каркаси: календар, майстер заявки, картка бронювання, черга погодження, каталог залів. Ваше погодження.</p></li>
+    <li class="next"><div class="h"><b>3. Дизайн-система</b><span class="d">1 день</span></div><p>Кольори ДТЕК і статусів, шрифт, іконки, базові компоненти, вітрина компонентів.</p></li>
+    <li class="next"><div class="h"><b>4. Контракт API і прототипний бекенд</b><span class="d">2 дні</span></div><p>OpenAPI, бекенд з усіма правилами й тестами, демо-дані на 3 тижні.</p></li>
+    <li class="next"><div class="h"><b>5. Прототип інтерфейсу</b><span class="d">4–6 днів</span></div><p>Усі екрани чотирьох ролей і табло; адаптив для телефона. Стек ІТ бажано знати до цього етапу.</p></li>
+    <li class="next"><div class="h"><b>6. Перевірка якості</b><span class="d">1–2 дні</span></div><p>Автотести 8 сценаріїв, аудит зручності й доступності, перевірка на телефоні.</p></li>
+    <li class="next"><div class="h"><b>7. Демо замовнику</b><span class="d">1–2 цикли правок</span></div><p>Прототип за посиланням із закритим доступом, сценарій показу на 15–20 хвилин.</p></li>
+    <li class="next"><div class="h"><b>8. Пакет для ІТ</b></div><p>Вимоги до бекенду, OpenAPI, тести правил як еталон, інструкція підключення справжнього API, адаптація під стек ІТ.</p></li>
+  </ol>
+</section>
+
+<!-- 6 -->
+<section id="features">
+  <h2>Що запозичуємо у схожих сервісів</h2>
+  <p class="lead">Найближчі до нас Eptura Engage (колишній Condeco) і Accruent EMS: бронювання тягне послуги, у кожної свій строк, у виконавців свій кабінет. EMS при цьому лають за важкий інтерфейс. Наш шанс — їхні можливості з простотою споживчих сервісів.</p>
+  <p class="small"><span class="prio p1">P1</span>у прототип до демо <span class="prio p2" style="margin-left:14px">P2</span>бажано до демо</p>
+  <div class="feat">
+    <div class="box">
+      <b>Підбір залу і заявка HR</b>
+      <ul>
+        <li><span class="prio p1">P1</span>Пошук від заходу: дата, люди, розстановка, техніка. Зали «підходить» і «не підходить, бо…» <span class="src">Tagvenue, EMS</span></li>
+        <li><span class="prio p1">P1</span>Альтернативи, коли зайнято: сусідній час, інший день, схожий зал <span class="src">OpenTable, Google</span></li>
+        <li><span class="prio p1">P1</span>Послуги рядками: кількість = учасники, видно строк «змінити до 12.03» <span class="src">Eptura, EMS</span></li>
+        <li><span class="prio p1">P1</span>Легка форма і крок «Перевірка» перед відправкою <span class="src">Baymard</span></li>
+        <li><span class="prio p2">P2</span>«Повторити заявку» з минулої <span class="src">Mangomint</span></li>
+      </ul>
+    </div>
+    <div class="box">
+      <b>Календар і «Сьогодні» адміна</b>
+      <ul>
+        <li><span class="prio p1">P1</span>Сітка «зали × час», буфер світлим тоном, «зайнято через 218» штрихуванням <span class="src">Skedda</span></li>
+        <li><span class="prio p1">P1</span>Черга заявок: схвалення через перегляд, конфліктні заявки поруч <span class="src">Skedda</span></li>
+        <li><span class="prio p1">P1</span>Резерви з відліком і кнопкою «продовжити» <span class="src">Momentus, Oracle</span></li>
+        <li><span class="prio p1">P1</span>Блок «служби не відповіли» <span class="src">Tripleseat, 25Live</span></li>
+        <li><span class="prio p2">P2</span>Лист служб на день, версія для друку <span class="src">EMS</span></li>
+      </ul>
+    </div>
+    <div class="box">
+      <b>Картка заявки і статуси</b>
+      <ul>
+        <li><span class="prio p1">P1</span>«Адміністратор відповість до 15:00, 13.03» <span class="src">Airbnb, Peerspace</span></li>
+        <li><span class="prio p1">P1</span>Статус бронювання окремо від статусу кожної служби <span class="src">25Live, Eptura</span></li>
+        <li><span class="prio p1">P1</span>Стрічка подій: хто, коли, що змінив <span class="src">Linear, Tactic</span></li>
+        <li><span class="prio p1">P1</span>Картка залу: місткість за розстановками, фото, пін на плані поверху <span class="src">25Live, Peerspace</span></li>
+      </ul>
+    </div>
+    <div class="box">
+      <b>Виконавці, табло, звіти</b>
+      <ul>
+        <li><span class="prio p1">P1</span>Завдання: «прострочено / до виконання / виконано», строк «відповісти до» <span class="src">25Live</span></li>
+        <li><span class="prio p1">P1</span>Табло: що йде, що далі, «вільно до …» <span class="src">Envoy, Joan</span></li>
+        <li><span class="prio p2">P2</span>«Повідомити про несправність» з табло — одразу впливає на бронювання залу (у Robin — ні) <span class="src">Robin</span></li>
+        <li><span class="prio p1">P1</span>Завантаженість: «понад норму / норма / низька / порожньо», скасування за компаніями <span class="src">Google</span></li>
+      </ul>
+    </div>
+  </div>
+  <h3>Свідомо не беремо</h3>
+  <ul class="small" style="padding-left:18px">
+    <li><b>Відмітку присутності з автозвільненням залу</b> (Robin, Teams). Це для стихійних нарад; у нас тренінги з підготовленими послугами. Замість цього — фактичний час від адміна.</li>
+    <li><b>Штучний дефіцит</b> на кшталт «залишився 1 зал» — лише справжня зайнятість.</li>
+    <li><b>Ціни й оплату</b> — поки невідомо, чи є гроші в процесі.</li>
+  </ul>
+  <p class="small muted">Повне зведення з посиланнями: <a href="14-benchmark.md">docs/14-benchmark.md</a> і <a href="research/">docs/research/</a>.</p>
+</section>
+
+<!-- 7 -->
+<section id="status">
+  <h2>Документи в репозиторії</h2>
+  <ul class="files">
+    <li><a href="00-plan.md">00-plan.md</a> — план робіт, етапи, стек</li>
+    <li><a href="01-questions.md">01-questions.md</a> — 22 питання, відповіді вписувати туди</li>
+    <li><a href="10-roles-journeys.md">10-roles-journeys.md</a> — ролі, дозволи, персони, шлях користувача</li>
+    <li><a href="11-lifecycle.md">11-lifecycle.md</a> — статуси, правила, послуги, сповіщення</li>
+    <li><a href="12-data-model.md">12-data-model.md</a> — модель даних для бекенду</li>
+    <li><a href="13-assumptions.md">13-assumptions.md</a> — 32 припущення з колонкою «Рішення»</li>
+    <li><a href="14-benchmark.md">14-benchmark.md</a> — що запозичити, по екранах</li>
+    <li><a href="research/">research/</a> — три звіти з джерелами</li>
+    <li><a href="../brand/BRAND.md">brand/BRAND.md</a> — кольори ДТЕК в інтерфейсі</li>
+    <li><a href="../data/halls.json">data/halls.json</a> — 10 аудиторій, плани поверхів поруч</li>
+  </ul>
+  <p class="small muted">Скіли для роботи: 9 нових встановлено глобально (React, дизайн-токени, контракт API, OpenAPI, шлях користувача, user flow, e2e-тести), плюс наявні для дизайну, доступності й тестування.</p>
+</section>
+
+<!-- 8 -->
+<section id="next">
+  <h2>Що робимо далі</h2>
+  <ol class="steps">
+    <li class="you"><div><b>Відповісти на 4 критичні питання і переглянути 5 ключових припущень</b><div class="small muted">Можна прямо в <code>docs/01-questions.md</code> або повідомленням.</div></div><span class="who">Ви, ~30 хв</span></li>
+    <li><div><b>Виправити документи етапу 1 за відповідями</b><div class="small muted">Ролі, правила, модель даних, реєстр припущень.</div></div><span class="who">Claude</span></li>
+    <li><div><b>Етап 2: карта екранів, 8 сценаріїв, каркаси</b><div class="small muted">Можна починати паралельно з кроком 1, на поточних припущеннях.</div></div><span class="who">Claude</span></li>
+    <li class="you"><div><b>Погодити каркаси</b></div><span class="who">Ви</span></li>
+    <li class="you"><div><b>Дізнатися в ІТ стек інтерфейсу і спосіб підключення до IT Enterprise</b><div class="small muted">Потрібно до етапу 5. Бажано також скріни старої системи.</div></div><span class="who">Ви + ІТ</span></li>
+    <li><div><b>Етапи 3–6: дизайн-система, контракт API і бекенд, прототип, тести</b></div><span class="who">Claude</span></li>
+    <li class="you"><div><b>Демо замовнику, правки, пакет для ІТ</b></div><span class="who">Разом</span></li>
+  </ol>
+</section>
+
+<!-- 9 -->
+<section id="questions">
+  <h2>Що потрібно від вас перед початком</h2>
+  <p class="lead">Без відповідей роботу не зупиняємо: працюємо на припущеннях і позначаємо їх. Але відповіді на ці чотири впливають на структуру екранів, тож краще отримати їх до погодження каркасів.</p>
+
+  <div class="q crit">
+    <h3>1. Яка аудиторія — 218, і які ще зали розділяються або бронюються лише разом?</h3>
+    <p>У даних з Events зали мають назви (Excellence, Unity, Big idea…), номерів немає. Поки в демо 218 — це Big idea. Чи повний це список, чи є ще переговорні й робочі кабінети?</p>
+    <p class="why"><b>Впливає на:</b> календар, каталог залів, демо-дані.</p>
+  </div>
+  <div class="q crit">
+    <h3>2. Заявка HR одразу займає зал чи йде на погодження? Чи бачить HR назви чужих заходів?</h3>
+    <p>Зараз: йде на погодження, але вже тримає зал; чужі заходи HR бачить як «Зайнято» без назви.</p>
+    <p class="why"><b>Впливає на:</b> весь шлях HR і чергу адміна.</p>
+  </div>
+  <div class="q crit">
+    <h3>3. Виконавцям служб достатньо листа, чи дати кабінет «Мої завдання»?</h3>
+    <p>Зараз: кабінет. Без нього статуси «прийнято» і «виконано» з ТЗ нікому ставити, а ескалація не працює.</p>
+    <p class="why"><b>Впливає на:</b> цілу роль і її екрани.</p>
+  </div>
+  <div class="q crit">
+    <h3>4. Чи є гроші в процесі?</h3>
+    <p>Оплата від зовнішніх клієнтів, розподіл витрат на бізнеси, штрафи за пізнє скасування. Зараз сум у прототипі немає.</p>
+    <p class="why"><b>Впливає на:</b> майстер заявки, картку, звіти.</p>
+  </div>
+
+  <h3>Припущення, які варто підтвердити або заперечити</h3>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>№</th><th>Припущення</th><th>Чому важливо</th></tr></thead>
+    <tbody>
+      <tr><td>П-5</td><td>HR скасовує бронювання свого бізнесу сам, з причиною, без погодження</td><td><b>Відступ від ТЗ</b>, де написано «при погодженні з адміном»</td></tr>
+      <tr><td>П-9</td><td>Заявка «на погодженні» вже займає час у залі</td><td>Інакше двоє HR подадуть заявку на той самий час</td></tr>
+      <tr><td>П-12</td><td>Між заходами в одному залі щонайменше 60 хв (30 після + 30 до)</td><td>Визначає, скільки заходів вміщується за день</td></tr>
+      <tr><td>П-17</td><td>Дзен-сад: до 3 заходів одночасно, разом не більше 80 осіб</td><td>У ТЗ «2–3», від цього залежить правило</td></tr>
+      <tr><td>П-28</td><td>Після строку «змінити до» послуги змінюються лише через адміна</td><td>Захищає служби від змін в останній момент</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="small muted" style="margin-top:10px">Решта питань (22) і припущень (32): <a href="01-questions.md">01-questions.md</a>, <a href="13-assumptions.md">13-assumptions.md</a>.</p>
+</section>
+
+</main>
+</div>
+
+<footer>AcademyBooking · Академія ДТЕК · звіт згенеровано 21.12.2026 з документів у <code>docs/</code></footer>
+</body>
+</html>

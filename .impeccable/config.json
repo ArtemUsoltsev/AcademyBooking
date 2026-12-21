@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "createdAt": "2026-12-21T18:12:50.717Z",
+        "reason": "brand/BRAND.md: брендбук ДТЕК не задає веб-шрифт; Inter — робочий вибір прототипу до погодження з брендом (рішення Claude, записане в проєкті)"
+      }
+    ]
+  }
+}
