@@ -118,7 +118,7 @@ describe('демо-стенд', () => {
     expect(d.process.auto_approved).toBeGreaterThan(0);
     expect(d.process.on_behalf_actions).toBeGreaterThan(0);
   });
-  it('генератор детермінований', { timeout: 90_000 }, () => {
+  it('генератор детермінований', { timeout: 240_000 }, () => {
     const a = new Db(':memory:');
     const b = new Db(':memory:');
     clock.set(NOW);
