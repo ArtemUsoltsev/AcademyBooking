@@ -1,0 +1,92 @@
+/*
+ * Tailwind CSS v4: тема AcademyBooking поверх design/tokens.css.
+ * Підключення у фронтенді (етап 5):
+ *   @import "tailwindcss";
+ *   @import "../design/tokens.css";
+ *   @import "../design/tailwind-theme.css";
+ * `inline` — утиліти посилаються на var(--ab-*), тож зміна токена змінює все.
+ * Стандартну палітру і радіуси Tailwind вимкнено: поза токенами кольорів немає.
+ */
+@theme inline {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  --color-yellow: var(--ab-yellow);
+  --color-yellow-hover: var(--ab-yellow-hover);
+  --color-yellow-press: var(--ab-yellow-press);
+  --color-yellow-tint: var(--ab-yellow-tint);
+  --color-yellow-wash: var(--ab-yellow-wash);
+  --color-black: var(--ab-black);
+  --color-white: var(--ab-white);
+  --color-gray: var(--ab-gray);
+
+  --color-n-25: var(--ab-n-25);
+  --color-n-50: var(--ab-n-50);
+  --color-n-100: var(--ab-n-100);
+  --color-n-200: var(--ab-n-200);
+  --color-n-300: var(--ab-n-300);
+  --color-n-500: var(--ab-n-500);
+  --color-n-600: var(--ab-n-600);
+  --color-n-700: var(--ab-n-700);
+
+  --color-bg: var(--ab-bg);
+  --color-surface: var(--ab-surface);
+  --color-sunken: var(--ab-surface-sunken);
+  --color-inverse: var(--ab-surface-inverse);
+  --color-text: var(--ab-text);
+  --color-muted: var(--ab-text-muted);
+  --color-line: var(--ab-line);
+  --color-line-strong: var(--ab-line-strong);
+
+  --color-danger: var(--ab-danger);
+  --color-danger-tint: var(--ab-danger-tint);
+  --color-danger-line: var(--ab-danger-line);
+  --color-warning: var(--ab-warning);
+  --color-warning-tint: var(--ab-warning-tint);
+  --color-warning-line: var(--ab-warning-line);
+  --color-success: var(--ab-success);
+  --color-success-tint: var(--ab-success-tint);
+  --color-success-line: var(--ab-success-line);
+
+  /* shadcn/ui: імена змінних, які чекають його компоненти */
+  --color-background: var(--ab-bg);
+  --color-foreground: var(--ab-text);
+  --color-card: var(--ab-surface);
+  --color-card-foreground: var(--ab-text);
+  --color-popover: var(--ab-surface);
+  --color-popover-foreground: var(--ab-text);
+  --color-primary: var(--ab-yellow);
+  --color-primary-foreground: var(--ab-black);
+  --color-secondary: var(--ab-white);
+  --color-secondary-foreground: var(--ab-black);
+  --color-accent: var(--ab-n-50);
+  --color-accent-foreground: var(--ab-black);
+  --color-destructive: var(--ab-danger);
+  --color-border: var(--ab-line);
+  --color-input: var(--ab-line-strong);
+  --color-ring: var(--ab-focus);
+
+  --font-sans: var(--ab-font);
+
+  --text-xs: var(--ab-fs-xs);
+  --text-sm: var(--ab-fs-sm);
+  --text-base: var(--ab-fs-md);
+  --text-lg: var(--ab-fs-lg);
+  --text-xl: var(--ab-fs-xl);
+  --text-2xl: var(--ab-fs-2xl);
+  --text-3xl: var(--ab-fs-3xl);
+  --text-display: var(--ab-fs-display);
+
+  --radius-*: initial;
+  --radius-sm: var(--ab-r-1);
+  --radius-md: var(--ab-r-2);
+  --radius-lg: var(--ab-r-3);
+
+  --shadow-*: initial;
+  --shadow-sm: var(--ab-shadow-1);
+  --shadow-pop: var(--ab-shadow-pop);
+
+  --ease-ab: var(--ab-ease);
+  --spacing: 4px;
+}

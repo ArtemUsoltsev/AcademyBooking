@@ -16,13 +16,13 @@ body{margin:0;background:var(--panel)}
 a{color:inherit}
 button{font:inherit;cursor:pointer}
 svg{flex:none}
-.top{position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:16px;background:var(--black);color:var(--white);padding:0 16px;height:52px;border-bottom:4px solid var(--yellow)}
+.top{position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:16px;background:var(--white);color:var(--black);padding:0 16px;height:52px;border-bottom:4px solid var(--yellow);box-shadow:0 1px 0 #DCDDDE}
 .brand{display:flex;align-items:center;gap:10px;font-weight:700;white-space:nowrap}
-.dbox{width:22px;height:22px;border:5px solid var(--yellow)}
-.wf-tag{font-size:12px;color:var(--gray);border:1px solid #555;padding:2px 8px;border-radius:var(--r);white-space:nowrap}
+.dbox{width:22px;height:22px;border:5px solid var(--yellow);outline:1px solid var(--black);outline-offset:-1px}
+.wf-tag{font-size:12px;color:#626466;border:1px solid #BCBEC0;padding:2px 8px;border-radius:var(--r);white-space:nowrap}
 .top .sp{flex:1}
-.top label{font-size:12px;color:var(--gray)}
-.top select{font:inherit;background:#1a1a1a;color:var(--white);border:1px solid #555;border-radius:var(--r);padding:5px 8px}
+.top label{font-size:12px;color:#626466}
+.top select{font:inherit;background:var(--white);color:var(--black);border:1px solid #BCBEC0;border-radius:var(--r);padding:5px 8px}
 .btn-sc{background:var(--yellow);color:var(--black);border:0;border-radius:var(--r);padding:7px 12px;font-weight:600}
 .shell{display:grid;grid-template-columns:216px 1fr;min-height:calc(100vh - 52px)}
 .nav{background:var(--white);border-right:1px solid var(--line);padding:16px 10px}
@@ -63,7 +63,7 @@ tr:last-child td{border-bottom:0}
 .kpi{background:var(--white);border:1px solid var(--line);border-radius:var(--r);padding:14px;text-decoration:none;display:block}
 .kpi b{display:block;font-size:26px}
 .kpi.alert{border-color:var(--black);box-shadow:inset 0 -4px 0 var(--yellow)}
-.banner{background:var(--black);color:var(--white);padding:10px 14px;border-radius:var(--r);margin-bottom:16px;display:flex;gap:10px;align-items:center}
+.banner{background:var(--white);color:var(--black);border:2px solid var(--black);padding:10px 14px;border-radius:var(--r);margin-bottom:16px;display:flex;gap:10px;align-items:center}
 .note{background:var(--white);border:1px dashed var(--ink-3);border-radius:var(--r);padding:10px 12px;font-size:12.5px;color:var(--ink-2);margin-bottom:16px}
 .note b{color:var(--black)}
 /* steps */
@@ -120,13 +120,13 @@ tr:last-child td{border-bottom:0}
 .hist small{display:block;color:var(--ink-3)}
 /* phone */
 .phone{width:375px;margin:0 auto;background:var(--white);border:10px solid #111;border-radius:28px;overflow:hidden;min-height:700px}
-.phone .ph-top{background:var(--black);color:var(--white);padding:14px 16px;border-bottom:4px solid var(--yellow)}
+.phone .ph-top{background:var(--white);color:var(--black);padding:14px 16px;border-bottom:4px solid var(--yellow)}
 .phone .ph-body{padding:14px}
 .task{border:1px solid var(--line);border-radius:var(--r);padding:12px;margin-bottom:10px}
 .task.chg{border-color:var(--black)}
 .grp{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-3);margin:16px 0 8px}
 /* display */
-.tablo{background:var(--black);color:var(--white);border-radius:6px;padding:40px;max-width:900px;margin:0 auto;border-bottom:10px solid var(--yellow)}
+.tablo{background:var(--white);color:var(--black);border:1px solid #DCDDDE;border-radius:6px;padding:40px;max-width:900px;margin:0 auto}
 .tablo .big{font-size:44px;font-weight:700;margin:6px 0 24px}
 /* dashboard */
 .bar{display:grid;grid-template-columns:130px 1fr 54px;gap:10px;align-items:center;font-size:13px;margin-bottom:8px}
@@ -169,7 +169,7 @@ const ROLES = {
   admin:   {name:'Адміністратор', who:'Ірина К.', org:'Академія ДТЕК', start:'today'},
   deputy:  {name:'Заступник адміністратора', who:'Марія П.', org:'Академія ДТЕК', start:'today'},
   staff:   {name:'Фахівець Академії', who:'Олег С.', org:'Академія ДТЕК', start:'wizard/1'},
-  hr:      {name:'HR бізнесу', who:'Олена К.', org:'ДТЕК Енерго', start:'wizard/1'},
+  hr:      {name:'HR бізнесу', who:'Наталія К.', org:'ДТЕК Енерго', start:'wizard/1'},
   provider:{name:'Виконавець (техпідтримка)', who:'Андрій В.', org:'Техпідтримка', start:'tasks'},
   viewer:  {name:'Керівник Академії', who:'Сергій Д.', org:'Академія ДТЕК', start:'dashboard'},
 };
@@ -224,7 +224,7 @@ ${role==='deputy'?`<div class="banner">${ic('lock')}Ви заміщуєте Ір
   <div style="padding:14px 16px 0"><h2>Черга погодження</h2></div>
   <table>
     <tr><th>Захід</th><th>Коли і де</th><th>Відповісти до</th><th>Ризики</th><th></th></tr>
-    <tr><td><b>Тренінг з переговорів</b><br><span class="muted small">ДТЕК Енерго · Олена К. · 40 осіб</span></td>
+    <tr><td><b>Тренінг з переговорів</b><br><span class="muted small">ДТЕК Енерго · Наталія К. · 40 осіб</span></td>
       <td>12–13.03, 09:00–17:00<br>Excellence</td><td>15:00, 11.03</td>
       <td><div class="warnline">${ic('warn',16)}Проєктор у ремонті</div></td>
       <td><a class="btn pri sm" href="${go('booking/pending')}">Переглянути</a></td></tr>
@@ -255,7 +255,7 @@ ${role==='deputy'?`<div class="banner">${ic('lock')}Ви заміщуєте Ір
   <tr><td>10:00–11:30</td><td>Openness</td><td>Нарада ДТЕК Енерго</td><td><span class="pill">прибирання о 12:00</span></td></tr>
   <tr><td>14:00–17:00</td><td>Openness</td><td>Воркшоп з безпеки</td><td><span class="pill warn">мікрофон: повідомлено</span></td></tr></table>
 </div>
-<div class="note"><b>До відома:</b> з учора 3 бронювання підтверджено автоматично за правилами «без погодження» (Openness, Professionalism, Олена К.). <a href="${go('requests')}">Показати</a></div>
+<div class="note"><b>До відома:</b> з учора 3 бронювання підтверджено автоматично за правилами «без погодження» (Openness, Professionalism, Наталія К.). <a href="${go('requests')}">Показати</a></div>
 `;
 
 const ROOMS=[
@@ -386,7 +386,7 @@ ${isAdm()?`
 <div class="whatnext"><h3>Що далі</h3><p style="margin:0 0 10px">Ви бронюєте як адміністратор: можна підтвердити одразу або поставити резерв.</p>
 <div class="row"><a class="btn pri" href="${go('booking/confirmed')}">Підтвердити</a><a class="btn" href="${go('booking/tentative')}">Поставити резерв до…</a></div></div>`:
 auto?`
-<div class="whatnext"><h3>Що далі</h3><p style="margin:0">Буде <b>підтверджено одразу</b>: діє правило «Олена К. — без погодження до 31.03». Служби отримають запити автоматично.</p></div>
+<div class="whatnext"><h3>Що далі</h3><p style="margin:0">Буде <b>підтверджено одразу</b>: діє правило «Наталія К. — без погодження до 31.03». Служби отримають запити автоматично.</p></div>
 <div class="row"><a class="btn ghost" href="${go('wizard/3')}">Назад</a><span style="flex:1"></span><a class="btn pri" href="${go('booking/confirmed')}">Забронювати</a></div>`:`
 <div class="whatnext"><h3>Що далі</h3><p style="margin:0">Заявка піде <b>на погодження</b> адміністратору. Відповідь — до <b>15:00, 11.03</b>. Зал тим часом тримаємо за вами.</p>
 <p class="small muted" style="margin:8px 0 0">Подивитися, як виглядає бронювання без погодження: <a href="${go('wizard/4/auto','hr')}">варіант з правилом</a></p></div>
@@ -400,10 +400,10 @@ S.requests=()=>`
 <div class="row" style="margin-bottom:14px"><span class="chip on">Чекають дії · 3</span><span class="chip">Майбутні · 8</span><span class="chip">Минулі</span><span class="chip">Скасовані</span>${isAcademy()?'<span class="chip">Бізнес: усі</span><span class="chip">Зал: усі</span>':''}</div>
 <div class="box flat"><table>
 <tr><th>Захід</th><th>Коли і де</th><th>Статус</th><th>Служби</th><th></th></tr>
-<tr><td><a href="${go('booking/pending')}"><b>Тренінг з переговорів</b></a><br><span class="muted small">ДТЕК Енерго · Олена К.</span></td><td>12–13.03 · Excellence</td>
+<tr><td><a href="${go('booking/pending')}"><b>Тренінг з переговорів</b></a><br><span class="muted small">ДТЕК Енерго · Наталія К.</span></td><td>12–13.03 · Excellence</td>
   <td><span class="pill dash">На погодженні</span><br><span class="small muted">відповідь до 15:00, 11.03</span></td><td class="small muted">надішлемо після погодження</td>
   <td><a class="btn sm" href="${go('booking/pending')}">Відкрити</a></td></tr>
-<tr><td><a href="${go('booking/confirmed')}"><b>Нарада з продажів</b></a><br><span class="muted small">ДТЕК Енерго · Олена К.</span></td><td>18.03 · Openness</td>
+<tr><td><a href="${go('booking/confirmed')}"><b>Нарада з продажів</b></a><br><span class="muted small">ДТЕК Енерго · Наталія К.</span></td><td>18.03 · Openness</td>
   <td><span class="pill b">Підтверджено</span><br><span class="small muted">автоматично: зал без погодження</span></td><td class="small">3 з 3 прийнято</td>
   <td class="row"><a class="btn sm" href="${go('booking/confirmed')}">Відкрити</a><a class="btn sm ghost" href="${go('booking/cancel')}">Скасувати</a></td></tr>
 <tr><td><a href="${go('booking/tentative')}"><b>Конференція партнерів</b></a><br><span class="muted small">ТОВ Альфа · через адміністратора</span></td><td>20.03 · Big Idea</td>
@@ -420,7 +420,7 @@ function bookingCard(kind){
   }[kind];
   const adm=isAdm();
   return `
-<div class="row" style="justify-content:space-between"><div><h1>Тренінг з переговорів</h1><p class="sub" style="margin-bottom:8px">ДТЕК Енерго · відповідальна Олена К. · 40 учасників</p></div>
+<div class="row" style="justify-content:space-between"><div><h1>Тренінг з переговорів</h1><p class="sub" style="margin-bottom:8px">ДТЕК Енерго · відповідальна Наталія К. · 40 учасників</p></div>
 <div class="row">
  ${kind==='pending'&&adm?`<a class="btn" href="${go('booking/reject')}">Відхилити</a><a class="btn" href="${go('booking/tentative')}">У резерв</a><a class="btn pri" href="${go('booking/confirmed')}">Погодити</a>`:''}
  ${kind==='tentative'&&adm?`<a class="btn" href="#">Зняти</a><a class="btn" href="#">Продовжити на 3 дні</a><a class="btn pri" href="${go('booking/confirmed')}">Підтвердити</a>`:''}
@@ -443,8 +443,8 @@ ${kind==='pending'&&adm?`<div class="box" style="border-color:var(--black)"><h3>
 </div>
 <div class="box"><h2>Історія</h2><div class="hist">
  ${kind!=='pending'?`<div>${kind==='confirmed'?'Погоджено':'Переведено в резерв до 14.03'}<small>Ірина К. · 11.03, 10:12</small></div>`:''}
- <div>Надіслано на погодження<small>Олена К. · 10.03, 15:02</small></div>
- <div>Створено чернетку<small>Олена К. · 10.03, 14:51</small></div>
+ <div>Надіслано на погодження<small>Наталія К. · 10.03, 15:02</small></div>
+ <div>Створено чернетку<small>Наталія К. · 10.03, 14:51</small></div>
 </div></div>`;
 }
 S['booking/pending']=()=>bookingCard('pending');
@@ -483,7 +483,7 @@ S.room=()=>`
 S.tasks=()=>`
 <h1 style="text-align:center">Мої завдання</h1>
 <p class="sub" style="text-align:center">Відкривається з листа одним дотиком, без логіна і пароля. Під телефон.</p>
-<div class="phone"><div class="ph-top"><b>Техпідтримка</b><div class="small" style="color:var(--gray)">Андрій В. · вхід за посиланням з листа</div></div>
+<div class="phone"><div class="ph-top"><b>Техпідтримка</b><div class="small" style="color:#626466">Андрій В. · вхід за посиланням з листа</div></div>
 <div class="ph-body">
  <div class="row"><span class="chip on">Активні · 4</span><span class="chip">Виконано</span></div>
  <div class="grp">Прострочено · 1</div>
@@ -491,10 +491,10 @@ S.tasks=()=>`
   <div class="row" style="margin-top:8px"><a class="btn pri sm" href="#">Прийняти</a><a class="btn sm" href="#">Проблема</a></div></div>
  <div class="grp">Сьогодні</div>
  <div class="task chg"><span class="pill b" style="margin-bottom:6px">змінено</span><br><b>Проєктор + 2 мікрофони</b><div class="small">Openness · готово до 13:30</div>
-  <div class="small muted">Було: 1 мікрофон → стало: 2. Змінила Олена К., 09:15</div>
+  <div class="small muted">Було: 1 мікрофон → стало: 2. Змінила Наталія К., 09:15</div>
   <div class="row" style="margin-top:8px"><a class="btn pri sm" href="#">Виконано</a><a class="btn sm" href="#">Проблема</a></div></div>
  <div class="grp">Завтра, 12.03</div>
- <div class="task"><b>Проєктор + 2 мікрофони</b><div class="small">Excellence · готово до 08:30 · клас, 40 осіб</div><div class="small muted">Тренінг з переговорів · Олена К., +380 XX XXX XX XX</div>
+ <div class="task"><b>Проєктор + 2 мікрофони</b><div class="small">Excellence · готово до 08:30 · клас, 40 осіб</div><div class="small muted">Тренінг з переговорів · Наталія К., +380 XX XXX XX XX</div>
   <div class="row" style="margin-top:8px"><span class="pill">прийнято</span><a class="btn sm" href="#">Проблема</a></div></div>
  <div class="grp">Цей тиждень</div>
  <div class="task"><b>ВКЗ і звук</b><div class="small">Big Idea · 14.03, 09:30</div><div class="row" style="margin-top:8px"><a class="btn pri sm" href="#">Прийняти</a></div></div>
@@ -504,10 +504,10 @@ S.tasks=()=>`
 
 S.display=()=>`
 <p class="sub" style="text-align:center">Табло біля залу. Без входу, оновлюється саме.</p>
-<div class="tablo"><div style="color:var(--gray)">OPENNESS · 11.03 · 10:42</div>
- <div class="small" style="margin-top:24px;color:var(--yellow)">ЗАРАЗ</div><div class="big">Нарада ДТЕК Енерго<br><span style="font-size:24px;font-weight:400">до 11:30 · ще 48 хв</span></div>
- <div class="small" style="color:var(--gray)">ДАЛІ</div><div style="font-size:22px;margin:6px 0 28px">Вільно 12:00–14:00 · 14:00 Воркшоп з безпеки</div>
- <a class="btn" style="background:transparent;color:var(--white);border-color:var(--gray)" href="#issue">Повідомити про несправність</a></div>
+<div class="tablo"><div style="color:#3A3B3C;font-weight:600">OPENNESS · 11.03 · 10:42</div>
+ <div class="small" style="margin-top:24px;display:inline-block;padding:2px 8px;background:var(--yellow);font-weight:700">ЗАРАЗ</div><div class="big">Нарада ДТЕК Енерго<br><span style="font-size:24px;font-weight:400">до 11:30 · ще 48 хв</span></div>
+ <div class="small" style="color:#626466;font-weight:700">ДАЛІ</div><div style="font-size:22px;margin:6px 0 28px">Вільно 12:00–14:00 · 14:00 Воркшоп з безпеки</div>
+ <a class="btn" href="#issue">Повідомити про несправність</a></div>
 <div class="box" id="issue" style="max-width:900px;margin:16px auto"><h3>Повідомити про несправність</h3><div class="chips"><span class="chip">Проєктор</span><span class="chip on">Мікрофон</span><span class="chip">Звук</span><span class="chip">Інше</span></div><p class="small muted">Після надсилання обладнання отримає стан «повідомлено»: при бронюванні залу буде попередження, адмін і техпідтримка отримають сповіщення.</p></div>`;
 
 S.dashboard=()=>`
@@ -535,7 +535,7 @@ S.dashboard=()=>`
 <table><tr><th>Людина</th><th>Бізнес</th><th>Заявок</th><th>Скасовано</th><th>Пізніх</th><th>Частка</th><th></th></tr>
 <tr><td>Павло Р.</td><td>Д.Трейдинг</td><td>11</td><td>5</td><td>4</td><td>45%</td><td><span class="pill warn">увага</span></td></tr>
 <tr><td>Ганна Л.</td><td>ДТЕК Сервіс</td><td>9</td><td>3</td><td>3</td><td>33%</td><td><span class="pill warn">увага</span></td></tr>
-<tr><td>Олена К.</td><td>ДТЕК Енерго</td><td>14</td><td>2</td><td>1</td><td>14%</td><td></td></tr></table></div>
+<tr><td>Наталія К.</td><td>ДТЕК Енерго</td><td>14</td><td>2</td><td>1</td><td>14%</td><td></td></tr></table></div>
 <div class="box" id="export"><h2>Вивантаження в Excel</h2><p class="small muted" style="margin-top:0">З фільтрами, що зараз діють. Перший аркуш — параметри: період, фільтри, хто і коли вивантажив.</p>
 <div class="grid3">${['Реєстр бронювань','Журнал подій','Завантаження зал × день','Скасування','Надійність','Запити службам'].map(x=>`<a class="btn ghost" href="#">${ic('file',16)}${x}</a>`).join('')}</div></div>
 `;
@@ -549,7 +549,7 @@ ${setTabs('settings/rules')}
 <tr><td>Зал</td><td>Openness</td><td>безстроково</td><td>Малі аудиторії</td><td class="small">Ірина К., 01.01</td><td><a class="btn sm ghost" href="#">Вимкнути</a></td></tr>
 <tr><td>Зал</td><td>Professionalism</td><td>безстроково</td><td>Малі аудиторії</td><td class="small">Ірина К., 01.01</td><td><a class="btn sm ghost" href="#">Вимкнути</a></td></tr>
 <tr><td>Зал на період</td><td>Coworking</td><td>01.07–31.08</td><td>Літо, мало заходів</td><td class="small">Ірина К., 15.06</td><td><a class="btn sm ghost" href="#">Змінити</a></td></tr>
-<tr><td>Людина на період</td><td>Олена К., ДТЕК Енерго</td><td>до 31.03 <span class="pill">ще 20 днів</span></td><td>Серія тренінгів</td><td class="small">Ірина К., 01.03</td><td><a class="btn sm ghost" href="#">Змінити</a></td></tr>
+<tr><td>Людина на період</td><td>Наталія К., ДТЕК Енерго</td><td>до 31.03 <span class="pill">ще 20 днів</span></td><td>Серія тренінгів</td><td class="small">Ірина К., 01.03</td><td><a class="btn sm ghost" href="#">Змінити</a></td></tr>
 </table></div>
 <div class="box" id="new" style="border:2px solid var(--black)"><h2>Нове правило</h2>
 <div class="field"><label>Вид *</label><div class="chips"><span class="chip">Зал</span><span class="chip">Зал на період</span><span class="chip on">Людина</span><span class="chip">Людина на період</span></div></div>

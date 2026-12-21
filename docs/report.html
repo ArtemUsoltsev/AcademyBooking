@@ -25,15 +25,15 @@ p{margin:0 0 12px}
 .small{font-size:13px}
 
 /* layout */
-.top{background:var(--black);color:var(--white)}
+.top{background:var(--white);color:var(--black);border-bottom:4px solid var(--yellow)}
 .top-in{max-width:1240px;margin:0 auto;padding:28px 32px 30px;display:flex;gap:28px;align-items:flex-end;justify-content:space-between;flex-wrap:wrap}
 .brand{display:flex;align-items:center;gap:14px}
-.dbox{width:38px;height:38px;border:3px solid var(--yellow);display:grid;place-items:center}
-.dbox i{width:12px;height:12px;background:var(--yellow);display:block}
+.dbox{width:38px;height:38px;border:3px solid var(--yellow);outline:1px solid var(--black);outline-offset:-1px;display:grid;place-items:center}
+.dbox i{width:12px;height:12px;background:var(--black);display:block}
 .top h1{font-size:30px;letter-spacing:-.01em}
-.top .sub{color:#c9cacb;margin-top:6px}
-.top .meta{text-align:right;color:#c9cacb;font-size:13px}
-.top .meta b{color:var(--white);font-weight:600}
+.top .sub{color:#626466;margin-top:6px}
+.top .meta{text-align:right;color:#626466;font-size:13px}
+.top .meta b{color:var(--black);font-weight:600}
 .stripe{height:6px;background:var(--yellow)}
 .wrap{max-width:1240px;margin:0 auto;padding:0 32px;display:grid;grid-template-columns:220px 1fr;gap:48px}
 nav.toc{position:sticky;top:0;align-self:start;padding:32px 0;font-size:14px}
@@ -49,8 +49,8 @@ section:first-child{padding-top:8px}
 .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
 .card{border:1px solid var(--line);border-radius:var(--r);padding:18px 18px 16px;background:var(--white)}
 .card.y{background:var(--yellow);border-color:var(--yellow)}
-.card.k{background:var(--black);color:var(--white);border-color:var(--black)}
-.card.k .muted{color:#c9cacb}
+.card.k{background:var(--white);color:var(--black);border:2px solid var(--black)}
+.card.k .muted{color:#626466}
 .card h3{margin:0 0 10px;font-size:13px;text-transform:uppercase;letter-spacing:.06em}
 .card ul{margin:0;padding-left:18px}
 .card li{margin:4px 0}
@@ -60,11 +60,11 @@ section:first-child{padding-top:8px}
 .box{border:1px solid var(--black);border-radius:var(--r);padding:12px 14px;background:var(--white)}
 .box.soft{border-color:var(--line);background:var(--panel)}
 .box.y{background:var(--yellow);border-color:var(--black)}
-.box.k{background:var(--black);color:var(--white)}
+.box.k{background:var(--white);color:var(--black);border:2px solid var(--black)}
 .box.dash{border-style:dashed}
 .box b{display:block;margin-bottom:3px}
 .box .s{font-size:13px;color:var(--ink-2)}
-.box.k .s{color:#c9cacb}
+.box.k .s{color:#626466}
 .tag{display:inline-block;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;padding:2px 7px;border-radius:var(--r);background:var(--black);color:var(--white);margin-top:8px}
 .box.k .tag{background:var(--yellow);color:var(--black)}
 .tag.g{background:var(--panel-2);color:var(--ink)}
@@ -87,7 +87,7 @@ td:first-child{font-weight:600}
 
 /* swimlane */
 .lanes{display:grid;grid-template-columns:124px repeat(4,minmax(150px,1fr));min-width:720px;border:1px solid var(--line);border-radius:var(--r)}
-.lane-h{background:var(--black);color:var(--white);font-weight:600;font-size:13px;padding:10px 12px;border-left:1px solid #333}
+.lane-h{background:var(--white);color:var(--black);font-weight:600;font-size:13px;padding:10px 12px;border-left:1px solid #DCDDDE;border-bottom:2px solid var(--black)}
 .lane-h.corner{background:var(--white);border-left:0}
 .stage{font-size:12px;color:var(--ink-3);text-transform:uppercase;letter-spacing:.05em;padding:12px;border-top:1px solid var(--line);background:var(--panel);font-weight:600}
 .cell{border-top:1px solid var(--line);border-left:1px dashed var(--line);padding:8px 10px;min-height:52px}
@@ -228,8 +228,8 @@ footer{max-width:1240px;margin:0 auto;padding:24px 32px 48px;color:var(--ink-3);
     </div>
     <div class="card y">
       <h3>Наступне</h3>
-      <div class="big">Етап 3</div>
-      <div>Дизайн-система в кольорах ДТЕК, потім контракт API і бекенд разом з механізмом демо-стенду.</div>
+      <div class="big">Етап 4</div>
+      <div>Контракт API і бекенд разом з механізмом демо-стенду і демо-даними за попередній місяць.</div>
     </div>
     <div class="card">
       <h3>Від вас</h3>
@@ -463,8 +463,8 @@ footer{max-width:1240px;margin:0 auto;padding:24px 32px 48px;color:var(--ink-3);
     <li class="done"><div class="h"><b>0. Підготовка</b><span class="st k">зроблено</span><span class="d">21.12</span></div><p>Проєкт, ТЗ, брендбук, дані 10 аудиторій і плани поверхів, 9 нових скілів (перевірені на безпеку).</p></li>
     <li class="done"><div class="h"><b>1. Модель процесу</b><span class="st k">версія 1 готова</span><span class="d">1–2 дні</span></div><p>Ролі й дозволи, шлях користувача, статуси й правила, модель даних, 40 припущень, дослідження схожих сервісів. Враховано ваші відповіді: погодження з винятками, заступник, фахівці Академії, видимість, виконавці з листа, статистика замість оплат.</p></li>
     <li class="done"><div class="h"><b>2. Карта екранів і сценарії</b><span class="st k">зроблено, чекає погодження</span><span class="d">21.12</span></div><p>Карта і меню для 6 ролей, 12 сценаріїв, клікабельні каркаси 10 екранів з перемикачем ролі й режиму видимості.</p></li>
-    <li class="now"><div class="h"><b>3. Дизайн-система</b><span class="st y">наступний</span><span class="d">1 день</span></div><p>Кольори ДТЕК і статусів, шрифт, іконки, базові компоненти, вітрина компонентів.</p></li>
-    <li class="next"><div class="h"><b>4. Контракт API і прототипний бекенд</b><span class="d">2 дні</span></div><p>OpenAPI, бекенд з усіма правилами й тестами, журнал подій для статистики, демо-сесії й черга листів, демо-дані на 3 тижні і 6 місяців історії для дешборду.</p></li>
+    <li class="done"><div class="h"><b>3. Дизайн-система</b><span class="st k">зроблено</span><span class="d">21.12</span></div><p>Кольори ДТЕК і статусів, шрифт Inter з кирилицею, 52 власні іконки, 25 базових компонентів зі станами, тема для Tailwind. <a href="../design/showcase.html">Вітрина</a>, правила — DESIGN.md.</p></li>
+    <li class="now"><div class="h"><b>4. Контракт API і прототипний бекенд</b><span class="st y">наступний</span><span class="d">2 дні</span></div><p>OpenAPI, бекенд з усіма правилами й тестами, журнал подій для статистики, демо-стенд з адмінкою й очищенням даних, черга листів, демо-дані: повний попередній місяць для дешборду, поточний місяць і 2–3 тижні наперед.</p></li>
     <li class="next"><div class="h"><b>5. Прототип інтерфейсу</b><span class="d">4–6 днів</span></div><p>Усі екрани шести ролей, табло, дешборд з вивантаженням в Excel, вхід за посиланням і «Скринька демо»; адаптив для телефона. Стек ІТ бажано знати до цього етапу.</p></li>
     <li class="next"><div class="h"><b>6. Перевірка якості</b><span class="d">1–2 дні</span></div><p>Автотести 12 сценаріїв, аудит зручності й доступності, перевірка на телефоні.</p></li>
     <li class="next"><div class="h"><b>7. Демо-стенд і правки</b><span class="d">1–2 цикли правок</span></div><p>Стенд на games.acagame.pp.ua: колеги заходять за особистими посиланнями в своїх ролях, листи йдуть через Brevo. Сценарій показу на 15–20 хвилин.</p></li>
@@ -583,8 +583,8 @@ footer{max-width:1240px;margin:0 auto;padding:24px 32px 48px;color:var(--ink-3);
   <h2>Що робимо далі</h2>
   <ol class="steps">
     <li class="you"><div><b>Погодити каркаси і сценарії</b><div class="small muted">Відкрийте <a href="wireframes/index.html">каркаси</a>, кнопка «Сценарії» проводить по кожному кроку.</div></div><span class="who">Ви</span></li>
-    <li class="you"><div><b>Відповісти на 4 питання про стенд і переглянути 8 нових припущень</b><div class="small muted">Нижче; у Brevo — перевірити доступ до акаунта.</div></div><span class="who">Ви, ~20 хв</span></li>
-    <li><div><b>Етап 3: дизайн-система в кольорах ДТЕК</b></div><span class="who">Claude</span></li>
+    <li class="you"><div><b>Переглянути 8 нових припущень і надіслати робочі адреси шести учасників стенду</b><div class="small muted">Нижче. Адреси підуть лише на сервер, не в репозиторій.</div></div><span class="who">Ви, ~15 хв</span></li>
+    <li class="you"><div><b>Подивитися дизайн-систему</b><div class="small muted"><a href="../design/showcase.html">Вітрина</a>: кольори, статуси, календар, таблиця, телефон і табло.</div></div><span class="who">Ви, ~10 хв</span></li>
     <li class="you"><div><b>Дізнатися в ІТ стек інтерфейсу і спосіб підключення до IT Enterprise</b><div class="small muted">Потрібно до етапу 5.</div></div><span class="who">Ви + ІТ</span></li>
     <li><div><b>Етапи 4–6: контракт API і бекенд разом з демо-сесіями й листами, прототип, тести</b></div><span class="who">Claude</span></li>
     <li><div><b>Стенд на Games, налаштування Brevo, тестовий лист на скриньку DTEK</b></div><span class="who">Claude + ви</span></li>
@@ -595,7 +595,7 @@ footer{max-width:1240px;margin:0 auto;padding:24px 32px 48px;color:var(--ink-3);
 <!-- 9 -->
 <section id="questions">
   <h2>Що ще потрібно від вас</h2>
-  <p class="lead">Ваші відповіді на чотири критичні питання внесено в документи. Нові питання стосуються демо-стенду і не блокують етап 3.</p>
+  <p class="lead">Ваші відповіді на критичні питання і на питання про стенд внесено в документи. Залишилось підтвердити припущення нижче і надіслати адреси учасників.</p>
 
   <div class="q">
     <h3>Враховано з ваших відповідей</h3>
@@ -608,21 +608,19 @@ footer{max-width:1240px;margin:0 auto;padding:24px 32px 48px;color:var(--ink-3);
     </ul>
   </div>
 
-  <div class="q crit">
-    <h3>1. Адреса стенду: games.acagame.pp.ua/booking/ підходить?</h3>
-    <p>Окремий піддомен, можливо, доведеться відкривати в корпоративній мережі; шлях на games — ні.</p>
+  <div class="q">
+    <h3>Демо-стенд: ваші рішення</h3>
+    <ul class="small" style="padding-left:18px;margin:0">
+      <li><b>Адреса</b> games.acagame.pp.ua/booking/.</li>
+      <li><b>Без гри-пускача:</b> стенд запускаємо один раз, він працює постійно; керування з власної адмінки, там же кнопка очищення даних з підтвердженням.</li>
+      <li><b>Brevo:</b> окремий відправник booking@acagame.pp.ua, відстеження кліків вимкнене.</li>
+      <li><b>Учасники:</b> шість колег, імена відомі; ролі налаштовуються в адмінці.</li>
+      <li><b>Стенд стартує заповненим:</b> повний попередній місяць для дешборду і Excel, поточний місяць у всіх статусах.</li>
+    </ul>
   </div>
   <div class="q crit">
-    <h3>2. Сесію запускати з пульта гри чи досить адмінки самого стенду?</h3>
-    <p>Гра-пускач — невелика тека в TrainingGames, ядро не змінюється.</p>
-  </div>
-  <div class="q crit">
-    <h3>3. Brevo: окремий відправник booking@acagame.pp.ua з вимкненим відстеженням кліків</h3>
-    <p>У коді Secret Santa видно, що відстеження було ввімкнене ще 11.12. Потрібен хтось з доступом до акаунта, щоб вимкнути й перевірити.</p>
-  </div>
-  <div class="q crit">
-    <h3>4. Хто з колег буде на першому стенді і в яких ролях?</h3>
-    <p>Приблизна кількість і ролі, щоб підготувати демо-дані й ліміт листів.</p>
+    <h3>Робочі адреси пошти шести учасників</h3>
+    <p>Без них особисті посилання не надіслати. До того колеги можуть зайти на стенд без доступів, обравши роль.</p>
   </div>
 
   <h3>Нові припущення, які варто підтвердити або заперечити</h3>

@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AcademyBooking — дизайн-система</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<style>
+/* Лише розкладка вітрини; компоненти — з components.css */
+body{margin:0}
+.sc-shell{display:grid;grid-template-columns:var(--ab-sidebar-w) minmax(0,1fr)}
+.sc-side{position:sticky;top:calc(var(--ab-header-h) + var(--ab-header-stripe));height:calc(100vh - var(--ab-header-h) - var(--ab-header-stripe));overflow:auto;background:var(--ab-white);border-right:var(--ab-border)}
+.sc-main{padding:var(--ab-s-8) var(--ab-s-8) 120px;max-width:1180px}
+.sc-intro{max-width:68ch;margin-bottom:var(--ab-s-10)}
+.sc-intro h1{font-size:var(--ab-fs-2xl);margin:0 0 var(--ab-s-2);letter-spacing:-.01em}
+.sc-intro p{margin:0 0 var(--ab-s-2);color:var(--ab-n-700)}
+section{scroll-margin-top:80px;margin-bottom:var(--ab-s-12)}
+section > h2{font-size:var(--ab-fs-xl);margin:0 0 var(--ab-s-1);letter-spacing:-.005em}
+section > p.lead{margin:0 0 var(--ab-s-5);color:var(--ab-n-700);max-width:72ch}
+.sc-row{display:flex;flex-wrap:wrap;gap:var(--ab-s-3);align-items:center}
+.sc-stack{display:flex;flex-direction:column;gap:var(--ab-s-3)}
+.sc-grid2{display:grid;grid-template-columns:1fr 1fr;gap:var(--ab-s-5)}
+.sc-grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--ab-s-4)}
+.sc-cap{font-size:var(--ab-fs-xs);color:var(--ab-text-muted);font-weight:var(--ab-fw-semibold);margin:var(--ab-s-5) 0 var(--ab-s-2)}
+.sc-cap:first-child{margin-top:0}
+.sc-swatches{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:var(--ab-s-3)}
+.sc-sw{border:var(--ab-border);border-radius:var(--ab-r-3);overflow:hidden;background:var(--ab-white);font-size:var(--ab-fs-xs)}
+.sc-sw i{display:block;height:56px;border-bottom:var(--ab-border)}
+.sc-sw div{padding:8px 10px}
+.sc-sw b{display:block;font-size:var(--ab-fs-sm)}
+.sc-sw code{color:var(--ab-n-700);font-size:11.5px}
+.sc-type div{display:grid;grid-template-columns:160px 1fr;gap:var(--ab-s-4);align-items:baseline;padding:10px 0;border-bottom:var(--ab-border)}
+.sc-type code{font-size:var(--ab-fs-xs);color:var(--ab-text-muted)}
+.sc-icons{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:2px;background:var(--ab-line);border:var(--ab-border);border-radius:var(--ab-r-3);overflow:hidden}
+.sc-icons figure{margin:0;background:var(--ab-white);padding:14px 6px 10px;display:flex;flex-direction:column;align-items:center;gap:8px}
+.sc-icons figcaption{font-size:11.5px;color:var(--ab-n-700)}
+.sc-phone{width:360px;border:10px solid var(--ab-black);border-radius:28px;background:var(--ab-n-50);overflow:hidden}
+.sc-phone__top{background:var(--ab-white);color:var(--ab-black);padding:12px 16px 14px;box-shadow:inset 0 -4px 0 var(--ab-yellow)}
+.sc-phone__top small{display:block;color:var(--ab-text-muted);font-size:var(--ab-fs-xs)}
+.sc-phone__body{padding:12px;display:flex;flex-direction:column;gap:10px}
+.sc-phone__group{font-size:var(--ab-fs-xs);font-weight:var(--ab-fw-bold);color:var(--ab-n-700);margin-top:6px}
+.sc-note{font-size:var(--ab-fs-xs);color:var(--ab-text-muted);margin-top:var(--ab-s-2)}
+.sc-static-dialog{position:static;display:block}
+@media (max-width:980px){.sc-shell{grid-template-columns:minmax(0,1fr)}.sc-side{display:none}.sc-main{padding:var(--ab-s-5)}.sc-grid2,.sc-grid3{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<!--ICONS-->
+
+<header class="ab-header">
+  <a class="ab-logo" href="#top"><span class="ab-dbox" aria-hidden="true"></span><span>Академія ДТЕК · Бронювання<small>Дизайн-система, версія 0</small></span></a>
+  <span class="ab-header__spacer"></span>
+  <span class="ab-header__user"><svg class="ab-icon" aria-hidden="true"><use href="#i-user"/></svg><span><b>Ірина К.</b> · адміністратор</span></span>
+  <button class="ab-iconbtn" aria-label="Сповіщення"><svg class="ab-icon" aria-hidden="true"><use href="#i-bell"/></svg></button>
+</header>
+
+<div class="sc-shell">
+<nav class="sc-side" aria-label="Розділи дизайн-системи">
+  <div class="ab-nav">
+    <div class="ab-nav__group">Основа</div>
+    <a class="ab-nav__item" href="#color" aria-current="page"><svg class="ab-icon" aria-hidden="true"><use href="#i-eye"/></svg>Кольори</a>
+    <a class="ab-nav__item" href="#type"><svg class="ab-icon" aria-hidden="true"><use href="#i-pen"/></svg>Типографія</a>
+    <a class="ab-nav__item" href="#icons"><svg class="ab-icon" aria-hidden="true"><use href="#i-layout"/></svg>Іконки</a>
+    <div class="ab-nav__group">Керування</div>
+    <a class="ab-nav__item" href="#buttons"><svg class="ab-icon" aria-hidden="true"><use href="#i-check"/></svg>Кнопки</a>
+    <a class="ab-nav__item" href="#fields"><svg class="ab-icon" aria-hidden="true"><use href="#i-list"/></svg>Поля і вибір</a>
+    <a class="ab-nav__item" href="#status"><svg class="ab-icon" aria-hidden="true"><use href="#i-info"/></svg>Статуси<span class="ab-nav__count">21</span></a>
+    <a class="ab-nav__item" href="#notices"><svg class="ab-icon" aria-hidden="true"><use href="#i-warning"/></svg>Повідомлення</a>
+    <div class="ab-nav__group">Екрани</div>
+    <a class="ab-nav__item" href="#wizard"><svg class="ab-icon" aria-hidden="true"><use href="#i-plus"/></svg>Майстер заявки</a>
+    <a class="ab-nav__item" href="#calendar"><svg class="ab-icon" aria-hidden="true"><use href="#i-calendar"/></svg>Календар</a>
+    <a class="ab-nav__item" href="#table"><svg class="ab-icon" aria-hidden="true"><use href="#i-today"/></svg>Таблиця і черга</a>
+    <a class="ab-nav__item" href="#booking"><svg class="ab-icon" aria-hidden="true"><use href="#i-history"/></svg>Картка заявки</a>
+    <a class="ab-nav__item" href="#dash"><svg class="ab-icon" aria-hidden="true"><use href="#i-chart"/></svg>Дешборд</a>
+    <a class="ab-nav__item" href="#mobile"><svg class="ab-icon" aria-hidden="true"><use href="#i-phone"/></svg>Телефон і табло</a>
+    <a class="ab-nav__item" href="#overlays"><svg class="ab-icon" aria-hidden="true"><use href="#i-more"/></svg>Діалоги й меню</a>
+  </div>
+</nav>
+
+<main class="sc-main" id="top">
+  <div class="sc-intro">
+    <h1>Дизайн-система AcademyBooking</h1>
+    <p>Кольори ДТЕК, щільний робочий інтерфейс для адміністратора і просторіший для телефона. Жовтий позначає головну дію, вибране і поточне. Тло карток і екранів біле, текст чорний; чорна заливка лише в дрібних позначках стану, як «Підтверджено». Стан завжди має текст або форму, колір його лише підсилює.</p>
+    <p class="ab-hint">Файли: <code>design/tokens.css</code>, <code>design/components.css</code>, <code>design/icons.svg</code>, правила — <code>DESIGN.md</code>.</p>
+  </div>
+
+  <section id="color">
+    <h2>Кольори</h2>
+    <p class="lead">Чотири кольори брендбуку, нейтральна шкала з холодного сірого і три функціональні кольори станів. Усі пари тексту й тла — щонайменше 4,5:1.</p>
+    <p class="sc-cap">Бренд ДТЕК</p>
+    <div class="sc-swatches">
+      <div class="sc-sw"><i style="background:var(--ab-yellow)"></i><div><b>Жовтий</b><code>--ab-yellow #FFE500</code></div></div>
+      <div class="sc-sw"><i style="background:var(--ab-black)"></i><div><b>Чорний</b><code>текст, позначки стану</code></div></div>
+      <div class="sc-sw"><i style="background:var(--ab-gray)"></i><div><b>Холодний сірий</b><code>--ab-gray #BCBEC0</code></div></div>
+      <div class="sc-sw"><i style="background:var(--ab-white)"></i><div><b>Білий</b><code>--ab-white #FFFFFF</code></div></div>
+      <div class="sc-sw"><i style="background:var(--ab-yellow-tint)"></i><div><b>Жовтий, вибране</b><code>--ab-yellow-tint</code></div></div>
+      <div class="sc-sw"><i style="background:var(--ab-yellow-wash)"></i><div><b>Жовтий, рядок</b><code>--ab-yellow-wash</code></div></div>
+    </div>
+    <p class="sc-cap">Нейтральні</p>
+    <div class="sc-swatches">
+      <div class="sc-sw"><i style="background:var(--ab-n-50)"></i><div><b>Тло застосунку</b><code>--ab-n-50 #F4F4F5</code></div></div>
+      <div class="sc-sw"><i style="background:var(--ab-n-100)"></i><div><b>Буфер, неактивне</b><code>--ab-n-100 #ECEDEE</code></div></div>
+      <div class="sc-sw"><i style="background:var(--ab-n-200)"></i><div><b>Роздільники</b><code>--ab-n-200 #DCDDDE</code></div></div>
+      <div class="sc-sw"><i style="background:var(--ab-n-300)"></i><div><b>Рамки полів</b><code>--ab-n-300 #BCBEC0</code></div></div>
+      <div class="sc-sw"><i style="background:var(--ab-n-600)"></i><div><b>Другорядний текст</b><code>--ab-n-600 · 5,9:1</code></div></div>
+      <div class="sc-sw"><i style="background:var(--ab-n-700)"></i><div><b>Текст у блоках</b><code>--ab-n-700 #3A3B3C</code></div></div>
+    </div>
+    <p class="sc-cap">Функціональні (не з брендбуку, лише для станів)</p>
+    <div class="sc-swatches">
+      <div class="sc-sw"><i style="background:var(--ab-danger)"></i><div><b>Конфлікт, помилка</b><code>--ab-danger · 6,5:1</code></div></div>
+      <div class="sc-sw"><i style="background:var(--ab-warning)"></i><div><b>Попередження</b><code>--ab-warning · 6,8:1</code></div></div>
+      <div class="sc-sw"><i style="background:var(--ab-success)"></i><div><b>Виконано, працює</b><code>--ab-success · 6,5:1</code></div></div>
+      <div class="sc-sw"><i style="background:var(--ab-danger-tint)"></i><div><b>Тло конфлікту</b><code>--ab-danger-tint</code></div></div>
+      <div class="sc-sw"><i style="background:var(--ab-warning-tint)"></i><div><b>Тло попередження</b><code>--ab-warning-tint</code></div></div>
+      <div class="sc-sw"><i style="background:var(--ab-success-tint)"></i><div><b>Тло успіху</b><code>--ab-success-tint</code></div></div>
+    </div>
+    <p class="sc-note">Попередження не жовте: жовтий у нас означає «головне і вибране», тож попередження — бурштинове.</p>
+  </section>
+
+  <section id="type">
+    <h2>Типографія</h2>
+    <p class="lead">Один шрифт — Inter з кирилицею, змінна вага 400–700, табличні цифри для часу й чисел. Крок шкали близько 1,2, розміри фіксовані.</p>
+    <div class="sc-type">
+      <div><code>2xl · 24 / 700</code><span style="font-size:var(--ab-fs-2xl);font-weight:700;letter-spacing:-.01em">Сьогодні, вівторок 11.03</span></div>
+      <div><code>xl · 20 / 600</code><span style="font-size:var(--ab-fs-xl);font-weight:600">Черга погодження</span></div>
+      <div><code>lg · 16 / 600</code><span style="font-size:var(--ab-fs-lg);font-weight:600">Тренінг з переговорів</span></div>
+      <div><code>md · 14 / 400</code><span>Заявка піде на погодження адміністратору, відповідь до 15:00, 11.03.</span></div>
+      <div><code>sm · 13 / 400</code><span style="font-size:var(--ab-fs-sm)">Excellence · клас до 40 · 112 м² · буфер 08:30–17:30</span></div>
+      <div><code>xs · 12 / 600</code><span style="font-size:var(--ab-fs-xs);font-weight:600;color:var(--ab-text-muted)">Відповісти до</span></div>
+      <div><code>3xl · 32 / 700 · цифри</code><span class="ab-num" style="font-size:var(--ab-fs-3xl);font-weight:700">54% · 1 840 год</span></div>
+    </div>
+  </section>
+
+  <section id="icons">
+    <h2>Іконки</h2>
+    <p class="lead">Власний набір SVG: сітка 24, лінія 1,75, круглі кінці, колір від тексту. Емоджі й символи-замінники не використовуємо.</p>
+    <div class="sc-icons"><!--ICON-GRID--></div>
+  </section>
+
+  <section id="buttons">
+    <h2>Кнопки</h2>
+    <p class="lead">Головна дія на екрані одна — жовта. Решта білі з чорною рамкою. Небезпечні дії — червоним контуром, і перед ними завжди підтвердження.</p>
+    <p class="sc-cap">Види</p>
+    <div class="sc-row">
+      <button class="ab-btn ab-btn--primary">Погодити</button>
+      <button class="ab-btn">У резерв</button>
+      <button class="ab-btn ab-btn--ghost">Скасувати зміни</button>
+      <button class="ab-btn ab-btn--dark">Підтвердити одразу</button>
+      <button class="ab-btn ab-btn--danger"><svg class="ab-icon ab-icon--sm" aria-hidden="true"><use href="#i-x-circle"/></svg>Відхилити</button>
+      <button class="ab-btn"><svg class="ab-icon ab-icon--sm" aria-hidden="true"><use href="#i-sheet"/></svg>Вивантажити в Excel</button>
+    </div>
+    <p class="sc-cap">Стани</p>
+    <div class="sc-row">
+      <button class="ab-btn ab-btn--primary">Звичайна</button>
+      <button class="ab-btn ab-btn--primary" style="background:var(--ab-yellow-hover);border-color:var(--ab-yellow-hover)">Наведення</button>
+      <button class="ab-btn ab-btn--primary" style="outline:2px solid var(--ab-focus);outline-offset:2px">Фокус</button>
+      <button class="ab-btn ab-btn--primary" aria-busy="true">Надсилаємо</button>
+      <button class="ab-btn ab-btn--primary" disabled>Недоступна</button>
+    </div>
+    <p class="sc-cap">Розміри: 28 · 32 (адмін) · 40 · 44 на телефоні</p>
+    <div class="sc-row">
+      <button class="ab-btn ab-btn--sm">Продовжити на 3 дні</button>
+      <button class="ab-btn">Відкрити</button>
+      <button class="ab-btn ab-btn--lg ab-btn--primary"><svg class="ab-icon" aria-hidden="true"><use href="#i-plus"/></svg>Нова заявка</button>
+      <button class="ab-iconbtn" aria-label="Ще дії"><svg class="ab-icon" aria-hidden="true"><use href="#i-more"/></svg></button>
+    </div>
+  </section>
+
+  <section id="fields">
+    <h2>Поля і вибір</h2>
+    <p class="lead">Обов'язкові поля з зірочкою, необов'язкові підписані. Помилку видно одразу під полем: що не так і як виправити.</p>
+    <div class="sc-grid2">
+      <div class="sc-stack">
+        <div class="ab-field"><label class="ab-label" for="f1">Назва заходу<span class="ab-req" aria-hidden="true">*</span></label>
+          <div class="ab-input"><input id="f1" value="Тренінг з переговорів"></div></div>
+        <div class="ab-field"><label class="ab-label" for="f2">Дати<span class="ab-req" aria-hidden="true">*</span></label>
+          <div class="ab-input"><svg class="ab-icon ab-icon--sm" aria-hidden="true"><use href="#i-calendar"/></svg><input id="f2" value="12.03 – 13.03"><span class="ab-input__suffix">2 дні</span></div></div>
+        <div class="ab-field"><label class="ab-label" for="f3">Час<span class="ab-req" aria-hidden="true">*</span></label>
+          <div class="ab-input ab-input--invalid"><svg class="ab-icon ab-icon--sm" aria-hidden="true"><use href="#i-clock"/></svg><input id="f3" value="19:00 – 21:00" aria-invalid="true" aria-describedby="f3e"></div>
+          <div class="ab-error" id="f3e"><svg class="ab-icon ab-icon--sm" aria-hidden="true"><use href="#i-warning"/></svg>Робочий час 08:00–20:00. Для пізнішого заходу попросіть адміністратора про позаробочий персонал.</div></div>
+        <div class="ab-field"><label class="ab-label" for="f4">Коментар <span class="ab-opt">(необов'язково)</span></label>
+          <div class="ab-input ab-input--area"><textarea id="f4" placeholder="Що ще важливо знати адміністратору і службам"></textarea></div></div>
+      </div>
+      <div class="sc-stack">
+        <div class="ab-field"><span class="ab-label" id="pl">Кількість учасників<span class="ab-req" aria-hidden="true">*</span></span>
+          <div class="ab-stepper" role="group" aria-labelledby="pl"><button aria-label="Менше"><svg class="ab-icon ab-icon--sm" aria-hidden="true"><use href="#i-minus"/></svg></button><output>40</output><button aria-label="Більше"><svg class="ab-icon ab-icon--sm" aria-hidden="true"><use href="#i-plus"/></svg></button></div>
+          <span class="ab-hint">Кількість порцій кейтерингу підставимо звідси.</span></div>
+        <div class="ab-field"><span class="ab-label">Розстановка<span class="ab-req" aria-hidden="true">*</span></span>
+          <div class="ab-choices">
+            <label class="ab-choice"><input type="radio" name="lay">Театр <span class="ab-choice__meta">до 60</span></label>
+            <label class="ab-choice"><input type="radio" name="lay" checked>Клас <span class="ab-choice__meta">до 40</span></label>
+            <label class="ab-choice"><input type="radio" name="lay">П-подібна <span class="ab-choice__meta">до 24</span></label>
+            <label class="ab-choice"><input type="radio" name="lay">Острівці <span class="ab-choice__meta">до 36</span></label>
+          </div></div>
+        <div class="ab-field"><label class="ab-label" for="f5">Бізнес</label>
+          <div class="ab-input ab-input--disabled"><input id="f5" value="ДТЕК Енерго" disabled><span class="ab-input__suffix">з профілю</span></div></div>
+        <div class="ab-field"><label class="ab-label" for="f6">Відповідальна особа<span class="ab-req" aria-hidden="true">*</span></label>
+          <div class="ab-input"><svg class="ab-icon ab-icon--sm" aria-hidden="true"><use href="#i-search"/></svg><input id="f6" placeholder="Пошук за іменем або поштою"><svg class="ab-icon ab-icon--sm" aria-hidden="true"><use href="#i-chevron-down"/></svg></div></div>
+        <div class="sc-row">
+          <label class="ab-check"><input type="checkbox" checked>Проєктор</label>
+          <label class="ab-check"><input type="checkbox" checked>Мікрофони</label>
+          <label class="ab-check"><input type="checkbox">ВКЗ</label>
+        </div>
+        <label class="ab-switch"><input type="checkbox" checked>Надсилати справжні листи</label>
+      </div>
+    </div>
+    <p class="sc-cap">Фільтри, сегменти, вкладки</p>
+    <div class="sc-row">
+      <span class="ab-filter">40+ осіб<button aria-label="Прибрати фільтр 40+ осіб"><svg class="ab-icon ab-icon--sm" aria-hidden="true"><use href="#i-x"/></svg></button></span>
+      <span class="ab-filter">клас<button aria-label="Прибрати фільтр клас"><svg class="ab-icon ab-icon--sm" aria-hidden="true"><use href="#i-x"/></svg></button></span>
+      <span class="ab-filter">проєктор<button aria-label="Прибрати фільтр проєктор"><svg class="ab-icon ab-icon--sm" aria-hidden="true"><use href="#i-x"/></svg></button></span>
+      <span class="ab-hint">5 залів, 2 підходять</span>
+      <span style="flex:1"></span>
+      <div class="ab-seg" role="group" aria-label="Вигляд"><button aria-pressed="true">День</button><button aria-pressed="false">Тиждень</button><button aria-pressed="false">Місяць</button></div>
+    </div>
+    <div class="ab-tabs" role="tablist" style="margin-top:var(--ab-s-4)">
+      <button class="ab-tab" role="tab" aria-selected="true">Чекають дії <span class="ab-num">3</span></button>
+      <button class="ab-tab" role="tab" aria-selected="false">Майбутні <span class="ab-num">8</span></button>
+      <button class="ab-tab" role="tab" aria-selected="false">Минулі</button>
+      <button class="ab-tab" role="tab" aria-selected="false">Скасовані</button>
+    </div>
+  </section>
+
+  <section id="status">
+    <h2>Статуси</h2>
+    <p class="lead">Статус бронювання відрізняється формою: рамка пунктиром, штрихування, заливка. Його видно навіть у чорно-білому друку. Статуси служб і обладнання мають колір і текст.</p>
+    <p class="sc-cap">Бронювання</p>
+    <div class="sc-row">
+      <span class="ab-badge ab-badge--draft">Чернетка</span>
+      <span class="ab-badge ab-badge--pending">На погодженні</span>
+      <span class="ab-badge ab-badge--tentative">Резерв до 14.03</span>
+      <span class="ab-badge ab-badge--confirmed">Підтверджено</span>
+      <span class="ab-badge ab-badge--completed">Проведено</span>
+      <span class="ab-badge ab-badge--rejected">Відхилено</span>
+      <span class="ab-badge ab-badge--cancelled">Скасовано</span>
+      <span class="ab-badge ab-badge--warning"><svg class="ab-icon" aria-hidden="true"><use href="#i-hourglass"/></svg>Потребує перевірки</span>
+    </div>
+    <p class="sc-cap">Запити службам</p>
+    <div class="sc-row">
+      <span class="ab-badge ab-badge--plain">Заплановано</span>
+      <span class="ab-badge">Надіслано</span>
+      <span class="ab-badge ab-badge--confirmed">Прийнято</span>
+      <span class="ab-badge ab-badge--success"><svg class="ab-icon" aria-hidden="true"><use href="#i-check"/></svg>Виконано</span>
+      <span class="ab-badge ab-badge--danger"><svg class="ab-icon" aria-hidden="true"><use href="#i-warning"/></svg>Проблема</span>
+      <span class="ab-badge ab-badge--danger">Не прийнято вчасно</span>
+      <span class="ab-badge ab-badge--confirmed">Змінено</span>
+    </div>
+    <p class="sc-cap">Обладнання, правила, позначки</p>
+    <div class="sc-row">
+      <span class="ab-badge ab-badge--success">Працює</span>
+      <span class="ab-badge ab-badge--warning">Повідомлено з табло</span>
+      <span class="ab-badge ab-badge--danger">У ремонті до 12.03</span>
+      <span class="ab-badge ab-badge--brand"><svg class="ab-icon" aria-hidden="true"><use href="#i-unlock"/></svg>Без погодження</span>
+      <span class="ab-badge ab-badge--danger">Пізнє скасування</span>
+      <span class="ab-badge ab-badge--plain"><svg class="ab-icon" aria-hidden="true"><use href="#i-delegate"/></svg>За дорученням</span>
+    </div>
+  </section>
+
+  <section id="notices">
+    <h2>Повідомлення</h2>
+    <p class="lead">Попередження й помилки з'являються там, де стосуються справи, а не у спливних вікнах. Блок «Що далі» стоїть на кроці перевірки і пояснює, що станеться після натискання кнопки.</p>
+    <div class="sc-grid2">
+      <div class="sc-stack">
+        <div class="ab-notice ab-notice--warning"><svg class="ab-icon" aria-hidden="true"><use href="#i-warning"/></svg><div class="ab-notice__body"><b>Проєктор в Excellence у ремонті до 12.03</b>Не блокує заявку. Адміністратор перевірить або запропонує інший зал.</div></div>
+        <div class="ab-notice ab-notice--danger"><svg class="ab-icon" aria-hidden="true"><use href="#i-x-circle"/></svg><div class="ab-notice__body"><b>Дзен-сад: понад 80 осіб разом</b>У цей час там уже обід на 70 осіб. Оберіть інший час або зменшіть кількість.</div></div>
+        <div class="ab-notice ab-notice--success"><svg class="ab-icon" aria-hidden="true"><use href="#i-check-circle"/></svg><div class="ab-notice__body"><b>Заявку погоджено</b>Запити службам підуть автоматично за 2–5 робочих днів до заходу.</div></div>
+        <div class="ab-notice ab-notice--info"><svg class="ab-icon" aria-hidden="true"><use href="#i-info"/></svg><div class="ab-notice__body">З учора 3 бронювання підтверджено автоматично за правилами «без погодження». <a href="#table">Показати</a></div></div>
+      </div>
+      <div class="sc-stack">
+        <div class="ab-next"><span class="ab-next__mark"><svg class="ab-icon" aria-hidden="true"><use href="#i-hourglass"/></svg></span><div><h3>Що далі</h3><p>Заявка піде на погодження адміністратору. Відповідь — до <b class="ab-num">15:00, 11.03</b>. Зал тим часом тримаємо за вами.</p></div></div>
+        <div class="ab-next"><span class="ab-next__mark"><svg class="ab-icon" aria-hidden="true"><use href="#i-unlock"/></svg></span><div><h3>Що далі</h3><p>Буде <b>підтверджено одразу</b>: діє правило «Openness — без погодження». Служби отримають запити автоматично.</p></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="wizard">
+    <h2>Майстер заявки</h2>
+    <p class="lead">Чесні кроки; пройдені згортаються в один рядок з кнопкою «Змінити». Зали показуємо всі: які підходять і чому решта ні.</p>
+    <ol class="ab-steps" style="padding:0;margin:0 0 var(--ab-s-3)">
+      <li data-state="done">Захід і люди</li><li aria-current="step">Коли і де</li><li>Послуги</li><li>Перевірка</li>
+    </ol>
+    <div class="ab-summary" style="margin-bottom:var(--ab-s-4)"><b>Захід</b><span>Тренінг з переговорів · ДТЕК Енерго · 40 учасників · клас · проєктор, 2 мікрофони</span><a href="#wizard">Змінити</a></div>
+    <div class="sc-stack">
+      <div class="ab-room" aria-selected="true">
+        <img class="ab-room__img" src="{{img:Excellence}}" alt="Аудиторія Excellence" loading="lazy">
+        <div><h3>Excellence</h3>
+          <div class="ab-room__facts"><span><svg class="ab-icon ab-icon--sm" aria-hidden="true"><use href="#i-users"/></svg>клас до 40</span><span>112 м²</span><span><svg class="ab-icon ab-icon--sm" aria-hidden="true"><use href="#i-projector"/></svg>проєктор</span></div>
+          <div class="ab-room__reason"><svg class="ab-icon ab-icon--sm" aria-hidden="true" style="color:var(--ab-success)"><use href="#i-check"/></svg>Вільно обидва дні, з буфером 08:30–17:30</div>
+          <div class="ab-room__reason" style="color:var(--ab-warning)"><svg class="ab-icon ab-icon--sm" aria-hidden="true"><use href="#i-warning"/></svg>Проєктор у ремонті до 12.03</div></div>
+        <span class="ab-badge ab-badge--confirmed">Обрано</span>
+      </div>
+      <div class="ab-room">
+        <img class="ab-room__img" src="{{img:Unity}}" alt="Аудиторія Unity" loading="lazy">
+        <div><h3>Unity</h3>
+          <div class="ab-room__facts"><span><svg class="ab-icon ab-icon--sm" aria-hidden="true"><use href="#i-users"/></svg>клас до 60</span><span>143 м²</span><span><svg class="ab-icon ab-icon--sm" aria-hidden="true"><use href="#i-projector"/></svg>проєктор</span></div>
+          <div class="ab-room__reason"><svg class="ab-icon ab-icon--sm" aria-hidden="true" style="color:var(--ab-success)"><use href="#i-check"/></svg>Вільно обидва дні, усе обладнання працює</div></div>
+        <button class="ab-btn">Обрати</button>
+      </div>
+      <div class="ab-room ab-room--unfit">
+        <img class="ab-room__img" src="{{img:Openness}}" alt="Аудиторія Openness" loading="lazy">
+        <div><h3>Openness <span class="ab-badge ab-badge--brand" style="vertical-align:2px">Без погодження</span></h3>
+          <div class="ab-room__facts"><span>до 52 осіб</span><span>68 м²</span></div>
+          <div class="ab-room__reason"><svg class="ab-icon ab-icon--sm" aria-hidden="true"><use href="#i-x-circle"/></svg>Не підходить: розстановка «клас» лише до 30 осіб</div></div>
+        <span></span>
+      </div>
+    </div>
+    <p class="sc-cap">Послуги рядками зі строками</p>
+    <div class="ab-panel"><div class="ab-panel__body" style="padding-top:4px;padding-bottom:4px">
+      <div class="ab-service"><svg class="ab-icon" aria-hidden="true"><use href="#i-coffee"/></svg><div class="ab-service__name"><b>Кава-брейк</b><span>12.03 і 13.03, 11:00 і 15:00</span></div><span class="ab-num">40 порцій</span><span class="ab-deadline"><svg class="ab-icon ab-icon--sm" aria-hidden="true"><use href="#i-clock"/></svg>змінити до 17:00, 09.03</span><button class="ab-btn ab-btn--sm ab-btn--ghost">Змінити</button></div>
+      <div class="ab-service"><svg class="ab-icon" aria-hidden="true"><use href="#i-projector"/></svg><div class="ab-service__name"><b>Проєктор, 2 мікрофони</b><span>техпідтримка · готово до 08:30</span></div><span>з кроку 1</span><span class="ab-deadline ab-deadline--soon"><svg class="ab-icon ab-icon--sm" aria-hidden="true"><use href="#i-hourglass"/></svg>змінити до 12:00 сьогодні</span><button class="ab-btn ab-btn--sm ab-btn--ghost">Змінити</button></div>
+      <div class="ab-service ab-service--locked"><svg class="ab-icon" aria-hidden="true"><use href="#i-lock"/></svg><div class="ab-service__name"><b>Фуршет</b><span>замовлення за 5 робочих днів</span></div><span>—</span><span class="ab-deadline ab-deadline--past">уже пізно для 12.03</span><span></span></div>
+    </div></div>
+  </section>
+
+  <section id="calendar">
+    <h2>Календар</h2>
+    <p class="lead">Зали × час. Колір несе статус, а не компанію. Буфер — світла смуга. Зайняте через зв'язок залів заштриховано з підписом. Вибраний вільний час — жовтий з чорною рамкою.</p>
+    <div class="ab-legend" style="margin-bottom:var(--ab-s-3)">
+      <span><i style="background:var(--ab-black)"></i>Підтверджено</span>
+      <span><i style="border:1.5px dashed var(--ab-black);background:var(--ab-white)"></i>На погодженні</span>
+      <span><i style="background:var(--ab-hatch);border:1px solid var(--ab-n-600)"></i>Резерв</span>
+      <span><i style="background:var(--ab-n-100)"></i>Буфер 30 хв</span>
+      <span><i style="background:var(--ab-hatch-soft);border:1px dashed var(--ab-n-300)"></i>Через зв'язок залів</span>
+      <span><i style="background:var(--ab-n-300)"></i>Зайнято (для HR)</span>
+      <span><i style="background:var(--ab-yellow-tint);border:1.5px solid var(--ab-black)"></i>Ваш вибір</span>
+      <span><i style="background:var(--ab-danger-tint);border:1.5px solid var(--ab-danger)"></i>Конфлікт</span>
+    </div>
+    <div class="ab-cal" style="--start:8;--hours:12">
+      <div class="ab-cal__grid">
+        <div class="ab-cal__corner">Вт, 11.03</div>
+        <div class="ab-cal__hours"><span>08</span><span>09</span><span>10</span><span>11</span><span>12</span><span>13</span><span>14</span><span>15</span><span>16</span><span>17</span><span>18</span><span>19</span></div>
+
+        <div class="ab-cal__room"><b>Big Idea (218)</b><span>до 230 осіб</span></div>
+        <div class="ab-cal__lane"><span class="ab-ev ab-ev--buffer" style="--from:9.5;--to:10"></span><a class="ab-ev ab-ev--confirmed" href="#booking" style="--from:10;--to:14"><b>Форум лідерів</b><span>Академія ДТЕК · 180 осіб</span></a><span class="ab-ev ab-ev--buffer" style="--from:14;--to:14.5"></span><span class="ab-cal__now" style="left:calc((10.7 - 8) / 12 * 100%)" aria-hidden="true"></span></div>
+        <div class="ab-cal__room ab-cal__room--part"><b>218.1</b><span>до 70</span></div>
+        <div class="ab-cal__lane"><span class="ab-ev ab-ev--via" style="--from:9.5;--to:14.5"><b>зайнято через 218</b></span><span class="ab-cal__now" style="left:calc((10.7 - 8) / 12 * 100%)" aria-hidden="true"></span></div>
+        <div class="ab-cal__room ab-cal__room--part"><b>218.2</b><span>до 70</span></div>
+        <div class="ab-cal__lane"><span class="ab-ev ab-ev--via" style="--from:9.5;--to:14.5"><b>зайнято через 218</b></span><span class="ab-ev ab-ev--conflict" style="--from:15;--to:17"><b>Конфлікт: перетин буфера</b><span>2 заявки</span></span><span class="ab-cal__now" style="left:calc((10.7 - 8) / 12 * 100%)" aria-hidden="true"></span></div>
+        <div class="ab-cal__room"><b>Unity</b><span>до 110 осіб</span></div>
+        <div class="ab-cal__lane"><a class="ab-ev ab-ev--confirmed" href="#booking" style="--from:9;--to:12"><b>Школа керівника, модуль 2</b><span>Академія ДТЕК</span></a><a class="ab-ev ab-ev--tentative" href="#booking" style="--from:14;--to:18"><b>Резерв до 14.03</b><span>ТОВ Альфа</span></a><span class="ab-cal__now" style="left:calc((10.7 - 8) / 12 * 100%)" aria-hidden="true"></span></div>
+        <div class="ab-cal__room"><b>Excellence</b><span>до 60 осіб</span></div>
+        <div class="ab-cal__lane"><a class="ab-ev ab-ev--pending ab-ev--mine" href="#booking" style="--from:9;--to:17"><b>Тренінг з переговорів</b><span>На погодженні · відповідь до 15:00</span></a><span class="ab-cal__now" style="left:calc((10.7 - 8) / 12 * 100%)" aria-hidden="true"></span></div>
+        <div class="ab-cal__room"><b>Openness <span class="ab-badge ab-badge--brand" style="height:18px;padding:0 5px">Без погодження</span></b><span>до 52 осіб</span></div>
+        <div class="ab-cal__lane"><span class="ab-ev ab-ev--busy" style="--from:10;--to:11.5"><b>Зайнято</b></span><span class="ab-ev ab-ev--free" style="--from:12;--to:14"><b>12:00–14:00</b><span>ваш вибір</span></span><span class="ab-ev ab-ev--busy" style="--from:14.5;--to:17"><b>Зайнято</b></span><span class="ab-cal__now" style="left:calc((10.7 - 8) / 12 * 100%)" aria-hidden="true"></span></div>
+        <div class="ab-cal__room"><b>Тераса</b><span>лише з Дзен-садом</span></div>
+        <div class="ab-cal__lane"><span class="ab-ev ab-ev--via" style="--from:12;--to:13.5"><b>Дзен-сад: обід, 70 осіб</b></span><span class="ab-cal__now" style="left:calc((10.7 - 8) / 12 * 100%)" aria-hidden="true"></span></div>
+      </div>
+    </div>
+    <p class="sc-note">Червона вертикаль — поточний час. Рядок Openness показано так, як його бачить HR у режимі «лише зайнято».</p>
+  </section>
+
+  <section id="table">
+    <h2>Таблиця і черга погодження</h2>
+    <p class="lead">Рядок 40 px, заголовки дрібні й приглушені, числа вирівняні праворуч табличними цифрами. Дія — в рядку; вибраний рядок підсвічено жовтим.</p>
+    <div class="ab-panel">
+      <div class="ab-panel__head"><h3>Черга погодження</h3><span class="ab-badge ab-badge--danger">1 прострочена</span><button class="ab-btn ab-btn--sm"><svg class="ab-icon ab-icon--sm" aria-hidden="true"><use href="#i-filter"/></svg>Фільтри</button></div>
+      <table class="ab-table">
+        <thead><tr><th>Захід</th><th>Коли і де</th><th class="num">Люди</th><th>Відповісти до</th><th>Ризики</th><th></th></tr></thead>
+        <tbody>
+          <tr aria-selected="true"><td><b>Тренінг з переговорів</b><span class="sub">ДТЕК Енерго · Наталія К.</span></td><td><time>12–13.03, 09:00–17:00</time><span class="sub">Excellence</span></td><td class="num">40</td><td><time>15:00, 11.03</time></td><td><span class="ab-badge ab-badge--warning"><svg class="ab-icon" aria-hidden="true"><use href="#i-warning"/></svg>Проєктор у ремонті</span></td><td class="actions"><button class="ab-btn ab-btn--sm ab-btn--primary">Переглянути</button></td></tr>
+          <tr><td><b>Стратсесія</b><span class="sub">Д.Трейдинг · Павло Р.</span></td><td><time>14.03, 10:00–13:00</time><span class="sub">Дзен-сад</span></td><td class="num">24</td><td><span class="ab-badge ab-badge--danger">Прострочено</span></td><td><span class="sub" style="color:var(--ab-n-700)">2-й захід, разом 54 з 80</span></td><td class="actions"><button class="ab-btn ab-btn--sm">Переглянути</button></td></tr>
+          <tr><td><b>Онбординг новачків</b><span class="sub">ДТЕК Сервіс · Ганна Л.</span></td><td><time>17.03, 09:30–12:00</time><span class="sub">Cinema</span></td><td class="num">18</td><td><time>12:00, 12.03</time></td><td><span class="sub">немає</span></td><td class="actions"><button class="ab-btn ab-btn--sm">Переглянути</button></td></tr>
+          <tr><td><span class="ab-skel" style="width:70%"></span></td><td><span class="ab-skel" style="width:60%"></span></td><td><span class="ab-skel" style="width:30%;margin-left:auto"></span></td><td><span class="ab-skel" style="width:50%"></span></td><td><span class="ab-skel" style="width:40%"></span></td><td></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="sc-note">Останній рядок — стан завантаження: сірі смуги на місці даних, без спінера посеред таблиці.</p>
+  </section>
+
+  <section id="booking">
+    <h2>Картка заявки</h2>
+    <p class="lead">Статус і очікування — в одному рядку. Трекер має п'ять великих кроків. Історія написана людською мовою.</p>
+    <div class="sc-grid2">
+      <div class="ab-panel"><div class="ab-panel__body sc-stack">
+        <div class="sc-row"><span class="ab-badge ab-badge--pending">На погодженні</span><b>Адміністратор відповість до <span class="ab-num">15:00, 11.03</span></b></div>
+        <ol class="ab-tracker" style="--n:5">
+          <li data-state="done"><b>Надіслано</b>10.03</li><li data-state="current"><b>Погодження</b>до 11.03</li><li><b>Служби</b>за 2–5 днів</li><li><b>Захід</b>12–13.03</li><li><b>Проведено</b></li>
+        </ol>
+      </div></div>
+      <div class="ab-panel"><div class="ab-panel__head"><h3>Історія</h3></div><div class="ab-panel__body">
+        <ol class="ab-history">
+          <li><div>Погоджено, зал змінено на Unity<small>Марія П. (за дорученням Ірини К.) · 11.03, 10:12</small></div></li>
+          <li><div>Надіслано на погодження<small>Наталія К. · 10.03, 15:02</small></div></li>
+          <li><div>Створено чернетку<small>Наталія К. · 10.03, 14:51</small></div></li>
+        </ol>
+      </div></div>
+    </div>
+  </section>
+
+  <section id="dash">
+    <h2>Дешборд</h2>
+    <p class="lead">Числа великі, підписи дрібні. Колір виділяє лише те, що виходить за межі норми: жовтий — понад норму, сірий — низьке, червона рамка — потребує уваги.</p>
+    <div class="sc-grid3" style="margin-bottom:var(--ab-s-4)">
+      <div class="ab-stat"><span class="ab-stat__label">Завантаження залів</span><span class="ab-stat__value">54%</span><span class="ab-stat__delta">робочих годин, I квартал</span></div>
+      <div class="ab-stat ab-stat--attention"><span class="ab-stat__label">Скасовано</span><span class="ab-stat__value">14%</span><span class="ab-stat__delta">з них пізніх 38%</span></div>
+      <div class="ab-stat"><span class="ab-stat__label">Без погодження</span><span class="ab-stat__value">31%</span><span class="ab-stat__delta">відповідь адміна 3,2 роб. год</span></div>
+    </div>
+    <div class="ab-panel"><div class="ab-panel__head"><h3>Завантаження по залах</h3><button class="ab-btn ab-btn--sm"><svg class="ab-icon ab-icon--sm" aria-hidden="true"><use href="#i-sheet"/></svg>Excel</button></div>
+      <div class="ab-panel__body sc-stack" style="gap:10px">
+        <div class="ab-meter"><span>Big Idea</span><span class="ab-meter__track"><i class="ab-meter__fill ab-meter__fill--high" style="width:78%"></i></span><span class="num">78%</span></div>
+        <div class="ab-meter"><span>Unity</span><span class="ab-meter__track"><i class="ab-meter__fill" style="width:71%"></i></span><span class="num">71%</span></div>
+        <div class="ab-meter"><span>Excellence</span><span class="ab-meter__track"><i class="ab-meter__fill" style="width:64%"></i></span><span class="num">64%</span></div>
+        <div class="ab-meter"><span>Coworking</span><span class="ab-meter__track"><i class="ab-meter__fill ab-meter__fill--low" style="width:33%"></i></span><span class="num">33%</span></div>
+        <div class="ab-meter"><span>Cinema</span><span class="ab-meter__track"><i class="ab-meter__fill ab-meter__fill--low" style="width:12%"></i></span><span class="num">12%</span></div>
+      </div></div>
+    <p class="sc-note">Цифри демонстраційні.</p>
+  </section>
+
+  <section id="mobile">
+    <h2>Телефон і табло</h2>
+    <p class="lead">На телефоні цілі дотику 44 px і більший текст. Табло читається з трьох метрів: великий чорний шрифт на білому і жовта позначка «Зараз».</p>
+    <div class="sc-row" style="align-items:flex-start;gap:var(--ab-s-8)">
+      <div class="sc-phone">
+        <div class="sc-phone__top"><b>Мої завдання · Техпідтримка</b><small>Андрій В. · вхід за посиланням з листа</small></div>
+        <div class="sc-phone__body">
+          <div class="sc-phone__group">Прострочено</div>
+          <div class="ab-task ab-task--overdue"><span class="ab-task__title">Прийняти запит</span><div class="ab-task__meta"><span>Тренінг з продажів</span><span>13.03 · Unity</span><span>прийняти до 10:00, 11.03</span></div>
+            <div class="ab-task__actions"><button class="ab-btn ab-btn--primary">Прийняти</button><button class="ab-btn">Проблема</button></div></div>
+          <div class="sc-phone__group">Сьогодні</div>
+          <div class="ab-task ab-task--changed"><span class="ab-badge ab-badge--confirmed" style="align-self:flex-start">Змінено</span><span class="ab-task__title">Проєктор + 2 мікрофони</span>
+            <div class="ab-task__meta"><span><svg class="ab-icon ab-icon--sm" aria-hidden="true"><use href="#i-pin"/></svg>Openness</span><span><svg class="ab-icon ab-icon--sm" aria-hidden="true"><use href="#i-clock"/></svg>готово до 13:30</span></div>
+            <div class="ab-task__diff">Мікрофони: <del>1</del> → <b>2</b> · змінила Наталія К., 09:15</div>
+            <div class="ab-task__actions"><button class="ab-btn ab-btn--primary">Виконано</button><button class="ab-btn">Проблема</button></div></div>
+        </div>
+      </div>
+      <div style="flex:1;min-width:320px">
+        <div class="ab-sign">
+          <div class="ab-sign__room"><span>OPENNESS</span><span class="ab-num">10:42</span></div>
+          <div class="ab-sign__now"><div class="ab-sign__label">ЗАРАЗ</div><div class="ab-sign__title">Нарада ДТЕК Енерго</div><div class="ab-sign__time">до 11:30 · ще 48 хв</div></div>
+          <div class="ab-sign__next"><span><span class="ab-sign__label ab-sign__label--quiet">ДАЛІ</span><br>Вільно 12:00–14:00</span><span><span class="ab-sign__label ab-sign__label--quiet">14:00</span><br>Воркшоп з безпеки</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="overlays">
+    <h2>Діалог, меню, порожній стан</h2>
+    <p class="lead">Діалог — лише для рішень, які треба захистити: скасування, відхилення, очищення даних стенду. Решта відбувається на місці.</p>
+    <div class="sc-grid2" style="align-items:start">
+      <dialog class="ab-dialog sc-static-dialog" open aria-labelledby="dlg-t">
+        <div class="ab-dialog__head"><h3 id="dlg-t">Скасувати бронювання?</h3></div>
+        <div class="ab-dialog__body">
+          <div class="ab-notice ab-notice--danger"><svg class="ab-icon" aria-hidden="true"><use href="#i-warning"/></svg><div class="ab-notice__body"><b>Це пізнє скасування</b>До початку менше 2 робочих днів, кейтеринг уже прийняв запит. Скасування буде видно у звітах.</div></div>
+          <div class="ab-field"><span class="ab-label">Причина<span class="ab-req" aria-hidden="true">*</span></span><div class="ab-choices"><label class="ab-choice"><input type="radio" name="r" checked>Перенесли захід</label><label class="ab-choice"><input type="radio" name="r">Не набралась група</label><label class="ab-choice"><input type="radio" name="r">Інше</label></div></div>
+        </div>
+        <div class="ab-dialog__foot"><button class="ab-btn">Не скасовувати</button><button class="ab-btn ab-btn--danger">Скасувати бронювання</button></div>
+      </dialog>
+      <div class="sc-stack">
+        <div class="ab-menu" role="menu">
+          <button role="menuitem"><svg class="ab-icon ab-icon--sm" aria-hidden="true"><use href="#i-pen"/></svg>Запросити зміну</button>
+          <button role="menuitem"><svg class="ab-icon ab-icon--sm" aria-hidden="true"><use href="#i-repeat"/></svg>Повторити заявку</button>
+          <button role="menuitem"><svg class="ab-icon ab-icon--sm" aria-hidden="true"><use href="#i-link"/></svg>Скопіювати посилання</button>
+          <hr>
+          <button role="menuitem" class="danger"><svg class="ab-icon ab-icon--sm" aria-hidden="true"><use href="#i-x-circle"/></svg>Скасувати бронювання</button>
+        </div>
+        <div class="ab-empty">
+          <svg class="ab-icon ab-icon--lg" aria-hidden="true"><use href="#i-today"/></svg>
+          <h3>Черга порожня</h3>
+          <p>Нових заявок на погодження немає. Резерви, що спливають, і запити, які служби не прийняли, з'являться тут же.</p>
+          <button class="ab-btn"><svg class="ab-icon ab-icon--sm" aria-hidden="true"><use href="#i-calendar"/></svg>Відкрити календар</button>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+</div>
+<script>
+/* Лише для вітрини: підсвічує розділ у меню під час прокрутки */
+const links=[...document.querySelectorAll('.sc-side .ab-nav__item')];
+const io=new IntersectionObserver(es=>{es.forEach(e=>{if(e.isIntersecting){links.forEach(l=>l.removeAttribute('aria-current'));const a=links.find(l=>l.getAttribute('href')==='#'+e.target.id);if(a)a.setAttribute('aria-current','page')}})},{rootMargin:'-20% 0px -70% 0px'});
+document.querySelectorAll('main section').forEach(s=>io.observe(s));
+</script>
+</body>
+</html>
