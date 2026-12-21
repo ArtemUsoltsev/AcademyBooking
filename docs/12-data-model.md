@@ -36,6 +36,7 @@ Settings, WorkCalendarDay — глобальні
 | short_name | текст | Для календаря |
 | color_hint | — | Не потрібен: колір у календарі несе статус, не компанія |
 | is_active | так/ні | |
+| busy_visibility_override | `titles` / `busy_only` / порожньо | Виняток із глобального режиму видимості для HR цієї компанії [П-33] |
 
 ### User — користувач
 | Поле | Тип | Примітка |
@@ -47,8 +48,39 @@ Settings, WorkCalendarDay — глобальні
 | service_type_ids | ⟶ ServiceType[] | Для provider: які служби |
 | is_active | так/ні | Не видаляємо, деактивуємо |
 
+### Delegation — заступник адміністратора [П-37]
+| Поле | Тип | Примітка |
+|---|---|---|
+| id | ID | |
+| from_user_id | ⟶ User | Адмін |
+| to_user_id | ⟶ User | Заступник |
+| valid_from, valid_to | дата-час, обов. | |
+| comment | текст | «Відпустка» |
+| revoked_at | дата-час | Якщо адмін зняв раніше |
+
+### ApprovalRule — правило «без погодження»
+| Поле | Тип | Примітка |
+|---|---|---|
+| id | ID | |
+| room_id | ⟶ Room | Порожньо — правило для людини |
+| user_id | ⟶ User | Порожньо — правило для залу |
+| valid_from, valid_to | дата | Порожньо — безстроково |
+| comment | текст | Чому |
+| created_by, created_at, is_active | | |
+
+Рівно одне з `room_id` і `user_id` заповнене. Заявка проходить без погодження, якщо для кожного її слоту діє хоч одне правило [П-36].
+
+### ProviderAccessLink — посилання виконавця з листа [П-38]
+| Поле | Тип | Примітка |
+|---|---|---|
+| id | ID | |
+| user_id | ⟶ User | Виконавець |
+| token_hash | текст | Зберігаємо хеш, не сам токен |
+| expires_at | дата-час | +30 днів, оновлюється з кожним листом |
+| revoked_at, last_used_at | дата-час | |
+
 ### Role, Permission
-Роль — назва + набір дозволів. Дозволи — фіксований список кодів, наприклад: `booking.view.all`, `booking.view.own_company`, `booking.view.busy_only`, `booking.create.any`, `booking.create.own_company`, `booking.approve`, `booking.tentative`, `booking.cancel.any`, `booking.cancel.own_company`, `booking.change_request`, `service.view.all`, `service.update.own_type`, `room.manage`, `equipment.update_status`, `settings.manage`, `users.manage`, `reports.view`, `audit.view`.
+Роль — назва + набір дозволів. Дозволи — фіксований список кодів, наприклад: `booking.view.all`, `booking.view.titles`, `booking.view.own_company`, `booking.view.busy_only`, `booking.create.any`, `booking.create.own_company`, `booking.approve`, `booking.tentative`, `booking.cancel.any`, `booking.cancel.own_company`, `booking.change_request`, `service.view.all`, `service.update.own_type`, `room.manage`, `equipment.update_status`, `settings.manage`, `users.manage`, `reports.view`, `reports.export`, `audit.view`, `approval_rules.manage`, `delegation.manage`. Ролі прототипу: `admin`, `admin_deputy`, `academy_staff`, `customer`, `provider`, `viewer`.
 
 ### Contact — контакт зовнішнього клієнта [П-24]
 | Поле | Тип |
@@ -257,13 +289,16 @@ id, name, is_active.
 ## 5. Налаштування, календар, журнали
 
 ### Settings (ключ — значення, кожна зміна в аудит)
-`buffer_before_default_min` = 30, `buffer_after_default_min` = 30, `hold_default_working_days` = 5 [П-10], `hold_reminder_days_before` = 1, `late_cancellation_working_days` = 2 [П-22], `working_hours` = 08:00–20:00 [П-14], `customer_can_see_busy_titles` = ні [П-3], `pending_holds_slot` = так [П-9], `admin_response_working_hours` = 8, тобто 1 робочий день [П-30], `hold_extension_working_days` = 3 [П-31], шаблони сповіщень.
+`buffer_before_default_min` = 30, `buffer_after_default_min` = 30, `hold_default_working_days` = 5 [П-10], `hold_reminder_days_before` = 1, `late_cancellation_working_days` = 2 [П-22], `working_hours` = 08:00–20:00 [П-14], `busy_visibility` = `busy_only` (або `titles`) [П-33], `pending_holds_slot` = так [П-9], `admin_response_working_hours` = 8, тобто 1 робочий день [П-30], `hold_extension_working_days` = 3 [П-31], шаблони сповіщень.
 
 ### WorkCalendarDay
 Дата, `is_working`, назва свята. Для обчислення робочих днів.
 
 ### AuditEntry
-id, at, actor_id (або `system`), ip, category, action, entity_type, entity_id, old_values, new_values. Лише додавання, без змін і видалення.
+id, at, actor_id (або `system`), on_behalf_of (для заступника), via (`ui` / `email_link` / `display` / `system`), ip, category, action, entity_type, entity_id, old_values, new_values. Лише додавання, без змін і видалення.
+
+### BookingEvent — подія для статистики
+id, booking_id, slot_id, at, actor_id, actor_company_id, kind (`created`, `submitted`, `approved`, `auto_approved`, `held`, `hold_extended`, `rejected`, `changed`, `moved`, `cancelled`, `completed`), approval_rule_id, hours_before_start, is_late, payload. Окремо від аудиту, бо звітам потрібні стабільні поля, а не різниця старих і нових значень. Звіти й вивантаження будуються з цієї таблиці (розділ 10 `11-lifecycle.md`).
 
 ### Notification
 id, to_user / to_email, channel, template, payload, status (`queued` / `sent` / `failed`), sent_at, read_at (для стрічки в інтерфейсі).
@@ -272,7 +307,10 @@ id, to_user / to_email, channel, template, payload, status (`queued` / `sent` / 
 
 - Доступність залу на інтервал (з урахуванням зв'язків RoomRelation, ліміту паралельних, обслуговування, буферів, стану обладнання).
 - Завантаженість залу за період = сума заброньованих годин / робочі години (для звіту ТЗ 2.5.1).
-- Статистика скасувань за компанією (ТЗ 2.5.2).
+- Статистика скасувань за компанією і людиною, пізні скасування (ТЗ 2.5.2).
+- Надійність замовника: частка скасувань, пізніх скасувань, перенесень за період [П-40].
+- Перехоплення: слот, звільнений скасуванням і зайнятий іншим замовником протягом 2 робочих днів [П-39].
+- Чинні правила «без погодження» і делегування на дату.
 - Потік для табло: поточний і наступні заходи по залу (ТЗ 5.3).
 
 ## 7. Демо-дані для прототипу
@@ -282,6 +320,8 @@ id, to_user / to_email, channel, template, payload, status (`queued` / `sent` / 
 - 1–2 повідомлення про несправність з табло.
 - 2 робочі кабінети (для перевірки, що їх не видно в календарі).
 - Компанії: 10 внутрішніх бізнесів [П-27] і 3 зовнішні клієнти.
-- Користувачі: 2 адміни, по 1–2 HR на кілька бізнесів, по 1 виконавцю на службу, 1 керівник.
+- Користувачі: 1 адмін і 1 заступник (з делегуванням на поточний тиждень), 3 фахівці Академії, по 1–2 HR на кілька бізнесів, по 1 виконавцю на службу, 1 керівник.
+- Правила «без погодження»: Professionalism і Openness безстроково; Coworking на літо; одна HR на місяць.
+- Історія за 6 місяців для дешборду: кількасот подій, зокрема кілька людей з частими й пізніми скасуваннями.
 - Обладнання: по 3–6 одиниць на зал, 2 у статусі «в ремонті».
 - Бронювання на 3 тижні (минулий, поточний, наступний) у всіх статусах, зокрема конфліктний випадок для демо.

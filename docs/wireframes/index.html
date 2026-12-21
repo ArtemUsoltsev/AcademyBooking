@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AcademyBooking — каркаси екранів</title>
+<style>
+:root{
+  --yellow:#FFE500;--black:#000;--gray:#BCBEC0;--white:#fff;
+  --panel:#F4F4F5;--line:#DCDDDE;--ink-2:#3A3B3C;--ink-3:#626466;
+  --warn:#B3261E;--r:3px;
+  font-family:Inter,"Segoe UI",system-ui,sans-serif;font-size:14px;color:var(--black);
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--panel)}
+a{color:inherit}
+button{font:inherit;cursor:pointer}
+svg{flex:none}
+.top{position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:16px;background:var(--black);color:var(--white);padding:0 16px;height:52px;border-bottom:4px solid var(--yellow)}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;white-space:nowrap}
+.dbox{width:22px;height:22px;border:5px solid var(--yellow)}
+.wf-tag{font-size:12px;color:var(--gray);border:1px solid #555;padding:2px 8px;border-radius:var(--r);white-space:nowrap}
+.top .sp{flex:1}
+.top label{font-size:12px;color:var(--gray)}
+.top select{font:inherit;background:#1a1a1a;color:var(--white);border:1px solid #555;border-radius:var(--r);padding:5px 8px}
+.btn-sc{background:var(--yellow);color:var(--black);border:0;border-radius:var(--r);padding:7px 12px;font-weight:600}
+.shell{display:grid;grid-template-columns:216px 1fr;min-height:calc(100vh - 52px)}
+.nav{background:var(--white);border-right:1px solid var(--line);padding:16px 10px}
+.nav a{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:var(--r);text-decoration:none;color:var(--ink-2);margin-bottom:2px}
+.nav a:hover{background:var(--panel)}
+.nav a.on{background:var(--yellow);color:var(--black);font-weight:600}
+.nav .who{font-size:12px;color:var(--ink-3);padding:0 10px 12px;border-bottom:1px solid var(--line);margin-bottom:10px}
+.nav .who b{display:block;color:var(--black);font-size:13px}
+.main{padding:24px 28px 60px;min-width:0}
+h1{font-size:24px;margin:0 0 4px}
+h2{font-size:16px;margin:0 0 12px}
+h3{font-size:14px;margin:0 0 8px}
+.sub{color:var(--ink-3);margin:0 0 20px}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.box{background:var(--white);border:1px solid var(--line);border-radius:var(--r);padding:16px;margin-bottom:16px}
+.box.flat{padding:0}
+.btn{border:1px solid var(--black);background:var(--white);border-radius:var(--r);padding:7px 12px;text-decoration:none;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.btn.pri{background:var(--yellow);border-color:var(--yellow);font-weight:600}
+.btn.ghost{border-color:var(--line)}
+.btn.sm{padding:4px 9px;font-size:13px}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;border:1px solid var(--line);border-radius:999px;padding:2px 9px;white-space:nowrap}
+.pill.y{background:var(--yellow);border-color:var(--yellow)}
+.pill.b{background:var(--black);color:var(--white);border-color:var(--black)}
+.pill.dash{border-style:dashed;border-color:var(--black)}
+.pill.hatch{background:repeating-linear-gradient(135deg,#fff 0 4px,#e2e3e4 4px 8px);border-color:var(--ink-3)}
+.pill.warn{border-color:var(--warn);color:var(--warn)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ink-3)}
+.warnline{display:flex;gap:8px;align-items:flex-start;color:var(--warn);font-size:13px}
+.muted{color:var(--ink-3)}
+.small{font-size:12.5px}
+table{width:100%;border-collapse:collapse}
+th{font-size:12px;color:var(--ink-3);text-align:left;font-weight:600;padding:9px 12px;border-bottom:1px solid var(--line);background:var(--panel)}
+td{padding:11px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+tr:last-child td{border-bottom:0}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
+.kpi{background:var(--white);border:1px solid var(--line);border-radius:var(--r);padding:14px;text-decoration:none;display:block}
+.kpi b{display:block;font-size:26px}
+.kpi.alert{border-color:var(--black);box-shadow:inset 0 -4px 0 var(--yellow)}
+.banner{background:var(--black);color:var(--white);padding:10px 14px;border-radius:var(--r);margin-bottom:16px;display:flex;gap:10px;align-items:center}
+.note{background:var(--white);border:1px dashed var(--ink-3);border-radius:var(--r);padding:10px 12px;font-size:12.5px;color:var(--ink-2);margin-bottom:16px}
+.note b{color:var(--black)}
+/* steps */
+.steps{display:flex;gap:0;margin-bottom:20px;border:1px solid var(--line);border-radius:var(--r);background:var(--white);overflow:hidden}
+.steps a{flex:1;padding:10px 14px;text-decoration:none;color:var(--ink-3);border-right:1px solid var(--line);font-size:13px}
+.steps a:last-child{border-right:0}
+.steps a.on{background:var(--yellow);color:var(--black);font-weight:600}
+.steps a.done{color:var(--black)}
+.field{margin-bottom:14px}
+.field label{display:block;font-size:12.5px;font-weight:600;margin-bottom:5px}
+.field .in{border:1px solid var(--gray);border-radius:var(--r);padding:8px 10px;background:var(--white);min-height:36px;display:flex;align-items:center;gap:8px}
+.field .opt{font-weight:400;color:var(--ink-3)}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{border:1px solid var(--gray);border-radius:var(--r);padding:6px 10px;font-size:13px;background:var(--white)}
+.chip.on{background:var(--yellow);border-color:var(--yellow);font-weight:600}
+.summary{display:flex;justify-content:space-between;gap:12px;padding:10px 14px;background:var(--white);border:1px solid var(--line);border-radius:var(--r);margin-bottom:8px;font-size:13px}
+.room-opt{display:grid;grid-template-columns:96px 1fr auto;gap:14px;align-items:center;padding:12px;border:1px solid var(--line);border-radius:var(--r);margin-bottom:8px;background:var(--white)}
+.room-opt.sel{border:2px solid var(--black)}
+.room-opt.no{opacity:.75;background:var(--panel)}
+.ph{background:repeating-linear-gradient(45deg,#ececed 0 6px,#f6f6f7 6px 12px);border:1px solid var(--line);border-radius:var(--r);display:flex;align-items:center;justify-content:center;color:var(--ink-3);font-size:11px}
+.timebar{position:relative;height:26px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);margin:6px 0 2px}
+.timebar .buf{position:absolute;top:0;bottom:0;background:#e3e4e5}
+.timebar .ev{position:absolute;top:0;bottom:0;background:var(--yellow);border:1px solid var(--black);font-size:11px;display:flex;align-items:center;padding-left:6px}
+.ticks{display:flex;justify-content:space-between;font-size:10.5px;color:var(--ink-3)}
+.svc{display:grid;grid-template-columns:1.6fr .6fr .8fr 1.2fr;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);font-size:13px}
+.svc:last-child{border-bottom:0}
+.svc.off{color:var(--ink-3)}
+.whatnext{border:2px solid var(--black);border-radius:var(--r);padding:14px 16px;background:var(--white);margin:14px 0}
+/* calendar */
+.cal{background:var(--white);border:1px solid var(--line);border-radius:var(--r);overflow-x:auto}
+.cal-grid{display:grid;grid-template-columns:170px repeat(12,minmax(64px,1fr));min-width:960px}
+.cal-h{font-size:11px;color:var(--ink-3);padding:8px 6px;border-bottom:1px solid var(--line);border-left:1px solid var(--line);background:var(--panel)}
+.cal-room{padding:10px;border-bottom:1px solid var(--line);font-size:13px;font-weight:600;display:flex;flex-direction:column;gap:3px}
+.cal-room.subr{padding-left:24px;font-weight:400;color:var(--ink-2)}
+.cal-lane{grid-column:2 / -1;position:relative;border-bottom:1px solid var(--line);min-height:52px;background-image:linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:calc(100% / 12) 100%}
+.blk{position:absolute;top:6px;bottom:6px;border-radius:var(--r);font-size:11.5px;padding:4px 7px;overflow:hidden;line-height:1.25;text-decoration:none;display:block}
+.blk.conf{background:var(--black);color:var(--white)}
+.blk.pend{background:var(--white);border:1.5px dashed var(--black)}
+.blk.tent{background:repeating-linear-gradient(135deg,#fff 0 5px,#dedfe0 5px 10px);border:1px solid var(--ink-3)}
+.blk.busy{background:var(--gray);color:var(--black)}
+.blk.via{background:repeating-linear-gradient(135deg,#f4f4f5 0 5px,#e6e7e8 5px 10px);color:var(--ink-3);border:1px dashed var(--gray)}
+.blk.buf{background:#ebeced;top:6px;bottom:6px;padding:0}
+.blk.free{border:1.5px solid var(--yellow);background:#fffbd1;color:var(--black)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--ink-2);margin:10px 0 16px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.sw{width:22px;height:12px;border-radius:2px;display:inline-block}
+/* tracker */
+.tracker{display:flex;margin:16px 0}
+.tracker div{flex:1;border-top:4px solid var(--gray);padding-top:8px;font-size:12.5px;color:var(--ink-3);margin-right:4px}
+.tracker div.done{border-color:var(--black);color:var(--black)}
+.tracker div.now{border-color:var(--yellow);color:var(--black);font-weight:600}
+.hist{border-left:2px solid var(--line);padding-left:14px;margin-left:4px}
+.hist div{margin-bottom:10px;font-size:13px}
+.hist small{display:block;color:var(--ink-3)}
+/* phone */
+.phone{width:375px;margin:0 auto;background:var(--white);border:10px solid #111;border-radius:28px;overflow:hidden;min-height:700px}
+.phone .ph-top{background:var(--black);color:var(--white);padding:14px 16px;border-bottom:4px solid var(--yellow)}
+.phone .ph-body{padding:14px}
+.task{border:1px solid var(--line);border-radius:var(--r);padding:12px;margin-bottom:10px}
+.task.chg{border-color:var(--black)}
+.grp{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-3);margin:16px 0 8px}
+/* display */
+.tablo{background:var(--black);color:var(--white);border-radius:6px;padding:40px;max-width:900px;margin:0 auto;border-bottom:10px solid var(--yellow)}
+.tablo .big{font-size:44px;font-weight:700;margin:6px 0 24px}
+/* dashboard */
+.bar{display:grid;grid-template-columns:130px 1fr 54px;gap:10px;align-items:center;font-size:13px;margin-bottom:8px}
+.bar .t{height:16px;background:var(--panel);border-radius:2px;position:relative}
+.bar .t i{position:absolute;left:0;top:0;bottom:0;background:var(--black);border-radius:2px}
+.bar .t i.hi{background:var(--yellow);outline:1px solid var(--black)}
+.bar .t i.lo{background:var(--gray)}
+.heat{display:grid;grid-template-columns:40px repeat(12,1fr);gap:3px;font-size:11px}
+.heat i{height:22px;border-radius:2px;display:block}
+/* scenarios drawer */
+.drawer{position:fixed;top:52px;right:0;bottom:0;width:380px;background:var(--white);border-left:1px solid var(--line);box-shadow:-8px 0 24px rgba(0,0,0,.08);overflow:auto;padding:18px;transform:translateX(100%);transition:transform .2s ease-out;z-index:20}
+.drawer.open{transform:none}
+.sc{border-bottom:1px solid var(--line);padding:10px 0}
+.sc h3{margin-bottom:6px}
+.sc ol{margin:0;padding-left:18px;font-size:13px}
+.sc li{margin:3px 0}
+@media (max-width:900px){.top{flex-wrap:wrap;height:auto;padding:8px 12px;gap:8px}.top label,.top .sp{display:none}.top select{max-width:46%}.drawer{top:0}.shell{grid-template-columns:1fr}.nav{display:flex;overflow:auto;gap:4px;padding:8px}.nav .who{display:none}.nav a{white-space:nowrap}.grid2,.grid3,.kpis{grid-template-columns:1fr}.wf-tag{display:none}}
+@media (prefers-reduced-motion:reduce){.drawer{transition:none}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="dbox" aria-hidden="true"></span>Академія ДТЕК · Бронювання</div>
+  <span class="wf-tag">Каркас, етап 2 — структура, не дизайн</span>
+  <span class="sp"></span>
+  <label for="role">Дивитися як</label>
+  <select id="role"></select>
+  <label for="vis">Видимість для HR</label>
+  <select id="vis"><option value="busy">Лише «Зайнято»</option><option value="titles">Назва заходу</option></select>
+  <button class="btn-sc" id="scBtn" aria-expanded="false" aria-controls="drawer">Сценарії</button>
+</header>
+<div class="shell">
+  <nav class="nav" id="nav" aria-label="Розділи"></nav>
+  <main class="main" id="main"></main>
+</div>
+<aside class="drawer" id="drawer" aria-label="Сценарії"></aside>
+
+<script>
+const ROLES = {
+  admin:   {name:'Адміністратор', who:'Ірина К.', org:'Академія ДТЕК', start:'today'},
+  deputy:  {name:'Заступник адміністратора', who:'Марія П.', org:'Академія ДТЕК', start:'today'},
+  staff:   {name:'Фахівець Академії', who:'Олег С.', org:'Академія ДТЕК', start:'wizard/1'},
+  hr:      {name:'HR бізнесу', who:'Олена К.', org:'ДТЕК Енерго', start:'wizard/1'},
+  provider:{name:'Виконавець (техпідтримка)', who:'Андрій В.', org:'Техпідтримка', start:'tasks'},
+  viewer:  {name:'Керівник Академії', who:'Сергій Д.', org:'Академія ДТЕК', start:'dashboard'},
+};
+const I = {
+  today:'<path d="M4 5h16v15H4zM4 9h16M8 3v4M16 3v4"/>',
+  cal:'<path d="M3 5h18v14H3zM3 10h18M9 5v14M15 5v14"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>',
+  list:'<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
+  room:'<path d="M4 20V4h11v16M15 8h5v12M8 9h3M8 13h3"/>',
+  task:'<path d="M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/>',
+  chart:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  gear:'<path d="M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>',
+  tv:'<path d="M3 5h18v12H3zM8 21h8M12 17v4"/>',
+  warn:'<path d="M12 3l10 18H2zM12 10v5M12 18h.01"/>',
+  check:'<path d="M5 12l5 5 9-10"/>',
+  lock:'<path d="M6 11h12v9H6zM9 11V8a3 3 0 0 1 6 0v3"/>',
+  file:'<path d="M6 3h8l4 4v14H6zM14 3v4h4M9 13h6M9 17h6"/>',
+};
+const ic=(n,s=18)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n]}</svg>`;
+
+const MENU = [
+  {r:'today',     t:'Сьогодні',        i:'today', roles:['admin','deputy']},
+  {r:'calendar',  t:'Календар',        i:'cal',   roles:['admin','deputy','staff','hr','viewer']},
+  {r:'wizard/1',  t:'Нова заявка',     i:'plus',  roles:['admin','deputy','staff','hr']},
+  {r:'requests',  t:'Заявки',          i:'list',  roles:['admin','deputy','staff','hr','viewer']},
+  {r:'rooms',     t:'Аудиторії',       i:'room',  roles:['admin','deputy','staff','hr','viewer']},
+  {r:'tasks',     t:'Мої завдання',    i:'task',  roles:['admin','deputy','provider']},
+  {r:'dashboard', t:'Дешборд і звіти', i:'chart', roles:['admin','deputy','viewer']},
+  {r:'settings/rules', t:'Налаштування', i:'gear', roles:['admin']},
+  {r:'display',   t:'Табло залу',      i:'tv',    roles:['admin']},
+];
+
+let role='admin', vis='busy';
+const go=(r,ro)=>`#/${r}${ro?'?as='+ro:''}`;
+const can=(r)=>{const m=MENU.find(x=>r.startsWith(x.r.split('/')[0]));return !m||m.roles.includes(role)};
+const isAcademy=()=>['admin','deputy','staff','viewer'].includes(role);
+
+/* ---------- screens ---------- */
+const S={};
+
+S.today=()=>`
+${role==='deputy'?`<div class="banner">${ic('lock')}Ви заміщуєте Ірину К. до 05.01. Налаштування й делегування вам недоступні.</div>`:''}
+<h1>Сьогодні, вівторок 11.03</h1>
+<p class="sub">Усе, що чекає вашої дії. Заявки на погодження бачать адміністратор і заступник: хто перший вирішив, той і вирішив.</p>
+<div class="kpis">
+  <a class="kpi alert" href="#q"><span class="muted small">На погодженні</span><b>4</b><span class="small">1 прострочена</span></a>
+  <a class="kpi" href="#holds"><span class="muted small">Резерви спливають</span><b>2</b><span class="small">сьогодні і завтра</span></a>
+  <a class="kpi" href="#esc"><span class="muted small">Служби не прийняли</span><b>1</b><span class="small">понад 8 роб. год</span></a>
+  <a class="kpi" href="#esc"><span class="muted small">Несправності</span><b>1</b><span class="small">з табло</span></a>
+</div>
+<div class="box flat" id="q">
+  <div style="padding:14px 16px 0"><h2>Черга погодження</h2></div>
+  <table>
+    <tr><th>Захід</th><th>Коли і де</th><th>Відповісти до</th><th>Ризики</th><th></th></tr>
+    <tr><td><b>Тренінг з переговорів</b><br><span class="muted small">ДТЕК Енерго · Олена К. · 40 осіб</span></td>
+      <td>12–13.03, 09:00–17:00<br>Excellence</td><td>15:00, 11.03</td>
+      <td><div class="warnline">${ic('warn',16)}Проєктор у ремонті</div></td>
+      <td><a class="btn pri sm" href="${go('booking/pending')}">Переглянути</a></td></tr>
+    <tr><td><b>Стратсесія</b><br><span class="muted small">Д.Трейдинг · Павло Р. · 24 особи</span></td>
+      <td>14.03, 10:00–13:00<br>Дзен-сад</td><td><span class="pill warn">прострочено</span></td>
+      <td><span class="small">Дзен-сад: 2-й захід, разом 54 з 80</span></td>
+      <td><a class="btn sm" href="${go('booking/pending')}">Переглянути</a></td></tr>
+    <tr><td><b>Онбординг новачків</b><br><span class="muted small">ДТЕК Сервіс · Ганна Л. · 18 осіб</span></td>
+      <td>17.03, 09:30–12:00<br>Cinema</td><td>12:00, 12.03</td><td class="muted small">немає</td>
+      <td><a class="btn sm" href="${go('booking/pending')}">Переглянути</a></td></tr>
+  </table>
+</div>
+<div class="grid2">
+  <div class="box" id="holds"><h2>Резерви з відліком</h2>
+    <div class="summary"><span><b>ТОВ Альфа</b> · Big Idea · 20.03<br><span class="muted">спливає сьогодні о 18:00</span></span>
+      <span class="row"><a class="btn sm" href="${go('booking/tentative')}">Продовжити на 3 дні</a><a class="btn pri sm" href="${go('booking/tentative')}">Підтвердити</a></span></div>
+    <div class="summary"><span><b>Конференція партнерів</b> · Unity · 27.03<br><span class="muted">спливає завтра</span></span>
+      <span class="row"><a class="btn sm" href="${go('booking/tentative')}">Відкрити</a></span></div>
+  </div>
+  <div class="box" id="esc"><h2>Ескалації і несправності</h2>
+    <div class="summary"><span><b>Кейтеринг не прийняв</b> запит на 13.03<br><span class="muted">надіслано 10.03, 09:00 · Тренінг з продажів</span></span><a class="btn sm" href="${go('booking/confirmed')}">Відкрити</a></div>
+    <div class="summary"><span><b>Openness: не працює мікрофон</b><br><span class="muted">з табло, 08:40 · найближчий захід сьогодні о 14:00</span></span><a class="btn sm" href="${go('room')}">Перевірити</a></div>
+  </div>
+</div>
+<div class="box"><h2>Заходи сьогодні</h2>
+  <table><tr><th>Час</th><th>Зал</th><th>Захід</th><th>Стан</th></tr>
+  <tr><td>09:00–12:00</td><td>Unity</td><td>Школа керівника, модуль 2</td><td><span class="pill b">іде</span></td></tr>
+  <tr><td>10:00–11:30</td><td>Openness</td><td>Нарада ДТЕК Енерго</td><td><span class="pill">прибирання о 12:00</span></td></tr>
+  <tr><td>14:00–17:00</td><td>Openness</td><td>Воркшоп з безпеки</td><td><span class="pill warn">мікрофон: повідомлено</span></td></tr></table>
+</div>
+<div class="note"><b>До відома:</b> з учора 3 бронювання підтверджено автоматично за правилами «без погодження» (Openness, Professionalism, Олена К.). <a href="${go('requests')}">Показати</a></div>
+`;
+
+const ROOMS=[
+  {n:'Big Idea (218)',c:230},{n:'218.1',c:70,sub:1},{n:'218.2',c:70,sub:1},{n:'218.3',c:70,sub:1},
+  {n:'Unity',c:110},{n:'Excellence',c:60},{n:'Openness',c:52,auto:1},{n:'Professionalism',c:25,auto:1},
+  {n:'Cinema',c:70},{n:'Coworking',c:32},{n:'Дзен-сад',c:80},{n:'Тераса',c:100},{n:'Зона відпочинку',c:150}
+];
+const pos=(a,b)=>`left:${(a-8)/12*100}%;width:${(b-a)/12*100}%`;
+function calBlocks(name){
+  const own=role==='hr';
+  const other=(t,co)=> (isAcademy()||vis==='titles') ? `${t}<br><span style="opacity:.8">${co}</span>` : 'Зайнято';
+  const cls=(base)=> (!isAcademy()&&vis==='busy'&&base==='conf') ? 'busy':base;
+  const B={
+    'Big Idea (218)':`<span class="blk buf" style="${pos(9.5,10)}"></span><a class="blk ${cls('conf')}" style="${pos(10,14)}" href="${go('booking/confirmed')}">${other('Форум лідерів','Академія ДТЕК')}</a><span class="blk buf" style="${pos(14,14.5)}"></span>`,
+    '218.1':`<span class="blk via" style="${pos(9.5,14.5)}">зайнято через 218</span>`,
+    '218.2':`<span class="blk via" style="${pos(9.5,14.5)}">зайнято через 218</span>`,
+    '218.3':`<span class="blk via" style="${pos(9.5,14.5)}">зайнято через 218</span>`,
+    'Unity':`<a class="blk ${cls('conf')}" style="${pos(9,12)}" href="${go('booking/confirmed')}">${other('Школа керівника','Академія ДТЕК')}</a><a class="blk tent" style="${pos(14,18)}" href="${go('booking/tentative')}">Резерв до 14.03<br>${isAcademy()?'ТОВ Альфа':'Зайнято'}</a>`,
+    'Excellence':`<a class="blk pend" style="${pos(9,17)}" href="${go('booking/pending')}">${own?'Тренінг з переговорів · на погодженні':(isAcademy()?'Тренінг з переговорів · на погодженні':'На погодженні')}</a>`,
+    'Openness':`<a class="blk ${own?'conf':cls('conf')}" style="${pos(10,11.5)}" href="${go('booking/confirmed')}">${own?'Нарада · ДТЕК Енерго':other('Нарада','ДТЕК Енерго')}</a><a class="blk free" style="${pos(12,14)}" href="${go('wizard/1')}">Вільно · забронювати</a><a class="blk ${cls('conf')}" style="${pos(14,17)}" href="${go('booking/confirmed')}">${other('Воркшоп з безпеки','ДТЕК Сервіс')}</a>`,
+    'Дзен-сад':`<a class="blk ${cls('conf')}" style="${pos(12,13.5)}" href="${go('booking/confirmed')}">${other('Обід, 30 осіб','Д.Трейдинг')}</a>`,
+    'Тераса':`<span class="blk via" style="${pos(8,20)}">лише разом з Дзен-садом</span>`,
+    'Cinema':`<a class="blk ${cls('conf')}" style="${pos(15,17)}" href="${go('booking/confirmed')}">${other('Кіноклуб','ДТЕК Енерго')}</a>`,
+  };
+  return B[name]||'';
+}
+S.calendar=()=>`
+<div class="row" style="justify-content:space-between;margin-bottom:6px"><h1>Календар · вівторок 11.03</h1>
+  <div class="row"><span class="chip on">День</span><span class="chip">Тиждень</span><a class="btn pri" href="${go('wizard/1')}">${ic('plus',16)}Нова заявка</a></div></div>
+<p class="sub">${isAcademy()?'Ви бачите всі заходи з деталями.':(vis==='busy'?'Режим «Лише зайнято»: чужі заходи — сірим блоком без деталей.':'Режим «Назва заходу»: чужі заходи з назвою і бізнесом, без контактів і послуг.')} Клік у вільне місце відкриває заявку з уже заповненими залом і часом.</p>
+<div class="row" style="margin-bottom:6px"><span class="chip">Місткість від: 40</span><span class="chip">Техніка: проєктор</span><span class="chip">Статус: усі</span>${isAcademy()?'<span class="chip">Колір: за статусом</span>':''}</div>
+<div class="legend">
+  <span><i class="sw" style="background:#000"></i>Підтверджено</span>
+  <span><i class="sw" style="border:1.5px dashed #000"></i>На погодженні</span>
+  <span><i class="sw" style="background:repeating-linear-gradient(135deg,#fff 0 4px,#dedfe0 4px 8px);border:1px solid #626466"></i>Резерв</span>
+  <span><i class="sw" style="background:#ebeced"></i>Буфер 30 хв</span>
+  <span><i class="sw" style="background:repeating-linear-gradient(135deg,#f4f4f5 0 4px,#e6e7e8 4px 8px);border:1px dashed #BCBEC0"></i>Через зв'язок залів</span>
+  ${!isAcademy()&&vis==='busy'?'<span><i class="sw" style="background:#BCBEC0"></i>Зайнято</span>':''}
+  <span><span class="pill y" style="padding:0 6px">без погодження</span>Заявка пройде одразу</span>
+</div>
+<div class="cal"><div class="cal-grid">
+  <div class="cal-h">Зал</div>${Array.from({length:12},(_,i)=>`<div class="cal-h">${String(8+i).padStart(2,'0')}:00</div>`).join('')}
+  ${ROOMS.map(r=>`<div class="cal-room ${r.sub?'subr':''}">${r.n}<span class="muted small" style="font-weight:400">до ${r.c} осіб ${r.auto?'<span class="pill y" style="padding:0 6px">без погодження</span>':''}</span></div><div class="cal-lane">${calBlocks(r.n)}</div>`).join('')}
+</div></div>
+`;
+
+const STEPS=['Захід і люди','Коли і де','Послуги','Перевірка'];
+const stepsBar=n=>`<div class="steps">${STEPS.map((s,i)=>`<a href="${go('wizard/'+(i+1))}" class="${i+1===n?'on':i+1<n?'done':''}">${i+1}. ${s}${i+1<n?' '+ic('check',14):''}</a>`).join('')}</div>`;
+const done1=`<div class="summary"><span><b>Захід:</b> Тренінг з переговорів · ДТЕК Енерго · 40 учасників · клас · проєктор, 2 мікрофони</span><a href="${go('wizard/1')}">Змінити</a></div>`;
+const done2=`<div class="summary"><span><b>Коли і де:</b> 12–13.03, 09:00–17:00 · Excellence · буфер 08:30–17:30</span><a href="${go('wizard/2')}">Змінити</a></div>`;
+const done3=`<div class="summary"><span><b>Послуги:</b> кава-брейк ×2, обід, фліпчарт і маркери · змінити до 17:00, 09.03</span><a href="${go('wizard/3')}">Змінити</a></div>`;
+const isAdm=()=>['admin','deputy'].includes(role);
+
+S['wizard/1']=()=>`
+<h1>Нова заявка</h1><p class="sub">Почніть із заходу: зали підберемо під кількість людей і розстановку.</p>
+${stepsBar(1)}
+<div class="box"><div class="grid2">
+  <div>
+    <div class="field"><label>Назва заходу *</label><div class="in">Тренінг з переговорів</div></div>
+    <div class="field"><label>Тип заходу *</label><div class="chips"><span class="chip on">Тренінг</span><span class="chip">Нарада</span><span class="chip">Конференція</span><span class="chip">Корпоратив</span><span class="chip">Інше</span></div></div>
+    ${isAdm()?`<div class="field"><label>Замовник *</label><div class="in">ДТЕК Енерго <span class="muted small">або зовнішня компанія — з контактом клієнта</span></div></div>`:
+      `<div class="field"><label>Бізнес</label><div class="in">${role==='staff'?'Академія ДТЕК':'ДТЕК Енерго'} <span class="muted small">з вашого профілю</span></div></div>`}
+    <div class="field"><label>Відповідальна особа *</label><div class="in">${ROLES[role].who} <span class="muted small">змінити</span></div></div>
+  </div>
+  <div>
+    <div class="field"><label>Кількість учасників *</label><div class="in">40</div></div>
+    <div class="field"><label>Розстановка *</label><div class="chips"><span class="chip">Театр</span><span class="chip on">Клас</span><span class="chip">П-подібна</span><span class="chip">Острівці</span><span class="chip">Банкет</span></div></div>
+    <div class="field"><label>Техніка <span class="opt">(необов'язково)</span></label><div class="chips"><span class="chip on">Проєктор</span><span class="chip on">Мікрофони: 2</span><span class="chip">Звук</span><span class="chip">ВКЗ</span><span class="chip">Ноутбук</span></div></div>
+    <div class="field"><label>Коментар <span class="opt">(необов'язково)</span></label><div class="in muted">Додати…</div></div>
+  </div>
+</div></div>
+<div class="row"><a class="btn ghost" href="${go('requests')}">Повторити минулу заявку</a><span style="flex:1"></span><a class="btn pri" href="${go('wizard/2')}">Далі: коли і де</a></div>
+`;
+
+S['wizard/2']=()=>`
+<h1>Нова заявка</h1><p class="sub">Показуємо всі зали: які підходять і чому решта ні.</p>
+${stepsBar(2)}${done1}
+<div class="box">
+  <div class="grid3" style="margin-bottom:6px">
+    <div class="field"><label>Дати *</label><div class="in">12.03 – 13.03 (2 дні)</div></div>
+    <div class="field"><label>Час *</label><div class="in">09:00 – 17:00</div></div>
+    <div class="field"><label>Фільтри</label><div class="chips"><span class="pill">40+ осіб ×</span><span class="pill">клас ×</span><span class="pill">проєктор ×</span></div></div>
+  </div>
+  <h3>Підходять · 2</h3>
+  <div class="room-opt sel"><div class="ph" style="height:64px">фото</div>
+    <div><b>Excellence</b> · клас до 40 · 112 м²<br><span class="small muted">Вільно обидва дні</span>
+      <div class="timebar"><span class="buf" style="${pos(8.5,9)}"></span><span class="ev" style="${pos(9,17)}">ваш захід 09:00–17:00</span><span class="buf" style="${pos(17,17.5)}"></span></div>
+      <div class="ticks"><span>08</span><span>10</span><span>12</span><span>14</span><span>16</span><span>18</span><span>20</span></div>
+      <div class="warnline" style="margin-top:6px">${ic('warn',16)}Проєктор: у ремонті до 12.03. Адміністратор перевірить або запропонує інший зал.</div></div>
+    <span class="pill b">обрано</span></div>
+  <div class="room-opt"><div class="ph" style="height:64px">фото</div>
+    <div><b>Unity</b> · клас до 60 · 143 м²<br><span class="small muted">Вільно обидва дні · усе обладнання працює</span></div>
+    <a class="btn sm" href="#">Обрати</a></div>
+  <h3 style="margin-top:16px">Не підходять · 3</h3>
+  <div class="room-opt no"><div class="ph" style="height:48px">фото</div><div><b>Openness</b> <span class="pill y" style="padding:0 6px">без погодження</span><br><span class="small">Не підходить: розстановка «клас» лише до 30 осіб</span></div><span></span></div>
+  <div class="room-opt no"><div class="ph" style="height:48px">фото</div><div><b>Big Idea (218)</b><br><span class="small">Не підходить: 12.03 ${isAcademy()||vis==='titles'?'зайнято «Форум лідерів», Академія ДТЕК':'зайнято в цей час'}</span>
+    <div class="small" style="margin-top:4px">Альтернатива: <a href="#">13.03 і 14.03 вільно</a></div></div><span></span></div>
+  <div class="room-opt no"><div class="ph" style="height:48px">фото</div><div><b>Тераса</b><br><span class="small">Бронюється лише разом з Дзен-садом; Дзен-сад 12.03 о 12:00–13:30 зайнятий обідом, разом понад 80 осіб</span></div><span></span></div>
+</div>
+<div class="row"><a class="btn ghost" href="${go('wizard/1')}">Назад</a><span style="flex:1"></span><a class="btn pri" href="${go('wizard/3')}">Далі: послуги</a></div>
+`;
+
+S['wizard/3']=()=>`
+<h1>Нова заявка</h1><p class="sub">Кількість підставлено з учасників, час — з заходу. Біля кожної позиції — до коли її можна змінити.</p>
+${stepsBar(3)}${done1}${done2}
+<div class="box">
+  <h3>Кейтеринг</h3>
+  <div class="svc"><span><b>Кава-брейк</b> · 12.03 і 13.03, 11:00 і 15:00</span><span>40 порцій</span><span class="pill">змінити до 17:00, 09.03</span><span class="muted small">Без лактози: 2</span></div>
+  <div class="svc"><span><b>Обід</b> · 12.03 і 13.03, 13:00, Дзен-сад</span><span>40 порцій</span><span class="pill">змінити до 17:00, 09.03</span><span class="muted small">Додати примітку</span></div>
+  <div class="svc off"><span><b>Фуршет</b></span><span>—</span><span class="pill">замовити не пізніше 5 роб. днів</span><span class="small">Уже пізно для 12.03</span></div>
+  <h3 style="margin-top:18px">Техніка, меблі, канцелярія</h3>
+  <div class="svc"><span><b>Проєктор, 2 мікрофони</b> · техпідтримка</span><span>з кроку 1</span><span class="pill">змінити до 12:00, 11.03</span><span class="muted small">Готово о 08:30</span></div>
+  <div class="svc"><span><b>Розстановка «клас», 40 місць</b> · експлуатація</span><span>1</span><span class="pill">змінити до 17:00, 10.03</span><span class="muted small"></span></div>
+  <div class="svc"><span><b>Фліпчарт і маркери</b> · канцелярія</span><span>2 комплекти</span><span class="pill">змінити до 17:00, 10.03</span><span class="muted small"></span></div>
+  <h3 style="margin-top:18px">Позаробочий персонал</h3>
+  <p class="small muted" style="margin:0">Захід у робочий час, персонал не потрібен. ${isAdm()?'Замовити вручну:':'Якщо потрібен — попросіть адміністратора:'} <a href="#">${isAdm()?'Клінінг, ІТ, охорона':'Додати прохання'}</a></p>
+</div>
+<div class="row"><a class="btn ghost" href="${go('wizard/2')}">Назад</a><span style="flex:1"></span><a class="btn pri" href="${go('wizard/4')}">Далі: перевірка</a></div>
+`;
+
+S['wizard/4']=()=>{
+  const auto = role==='hr' && location.hash.includes('auto');
+  return `
+<h1>Нова заявка</h1><p class="sub">Перевірте все перед надсиланням.</p>
+${stepsBar(4)}${done1}${done2}${done3}
+<div class="box"><h3>Попередження</h3><div class="warnline">${ic('warn',16)}Excellence: проєктор у ремонті до 12.03. Не блокує, адміністратор перевірить.</div></div>
+${isAdm()?`
+<div class="whatnext"><h3>Що далі</h3><p style="margin:0 0 10px">Ви бронюєте як адміністратор: можна підтвердити одразу або поставити резерв.</p>
+<div class="row"><a class="btn pri" href="${go('booking/confirmed')}">Підтвердити</a><a class="btn" href="${go('booking/tentative')}">Поставити резерв до…</a></div></div>`:
+auto?`
+<div class="whatnext"><h3>Що далі</h3><p style="margin:0">Буде <b>підтверджено одразу</b>: діє правило «Олена К. — без погодження до 31.03». Служби отримають запити автоматично.</p></div>
+<div class="row"><a class="btn ghost" href="${go('wizard/3')}">Назад</a><span style="flex:1"></span><a class="btn pri" href="${go('booking/confirmed')}">Забронювати</a></div>`:`
+<div class="whatnext"><h3>Що далі</h3><p style="margin:0">Заявка піде <b>на погодження</b> адміністратору. Відповідь — до <b>15:00, 11.03</b>. Зал тим часом тримаємо за вами.</p>
+<p class="small muted" style="margin:8px 0 0">Подивитися, як виглядає бронювання без погодження: <a href="${go('wizard/4/auto','hr')}">варіант з правилом</a></p></div>
+<div class="row"><a class="btn ghost" href="${go('wizard/3')}">Назад</a><span style="flex:1"></span><a class="btn pri" href="${go('booking/pending')}">Надіслати на погодження</a></div>`}
+`};
+S['wizard/4/auto']=S['wizard/4'];
+
+S.requests=()=>`
+<h1>${isAcademy()?'Заявки':'Мої заявки'}</h1>
+<p class="sub">${role==='hr'?'Ваші заявки і заявки ДТЕК Енерго.':'Усі заявки з фільтрами.'}</p>
+<div class="row" style="margin-bottom:14px"><span class="chip on">Чекають дії · 3</span><span class="chip">Майбутні · 8</span><span class="chip">Минулі</span><span class="chip">Скасовані</span>${isAcademy()?'<span class="chip">Бізнес: усі</span><span class="chip">Зал: усі</span>':''}</div>
+<div class="box flat"><table>
+<tr><th>Захід</th><th>Коли і де</th><th>Статус</th><th>Служби</th><th></th></tr>
+<tr><td><a href="${go('booking/pending')}"><b>Тренінг з переговорів</b></a><br><span class="muted small">ДТЕК Енерго · Олена К.</span></td><td>12–13.03 · Excellence</td>
+  <td><span class="pill dash">На погодженні</span><br><span class="small muted">відповідь до 15:00, 11.03</span></td><td class="small muted">надішлемо після погодження</td>
+  <td><a class="btn sm" href="${go('booking/pending')}">Відкрити</a></td></tr>
+<tr><td><a href="${go('booking/confirmed')}"><b>Нарада з продажів</b></a><br><span class="muted small">ДТЕК Енерго · Олена К.</span></td><td>18.03 · Openness</td>
+  <td><span class="pill b">Підтверджено</span><br><span class="small muted">автоматично: зал без погодження</span></td><td class="small">3 з 3 прийнято</td>
+  <td class="row"><a class="btn sm" href="${go('booking/confirmed')}">Відкрити</a><a class="btn sm ghost" href="${go('booking/cancel')}">Скасувати</a></td></tr>
+<tr><td><a href="${go('booking/tentative')}"><b>Конференція партнерів</b></a><br><span class="muted small">ТОВ Альфа · через адміністратора</span></td><td>20.03 · Big Idea</td>
+  <td><span class="pill hatch">Резерв</span><br><span class="small muted">спливає через 2 дні</span></td><td class="small muted">—</td>
+  <td><a class="btn sm" href="${go('booking/tentative')}">Відкрити</a></td></tr>
+</table></div>
+`;
+
+function bookingCard(kind){
+  const st={
+    pending:['<span class="pill dash">На погодженні</span>','Адміністратор відповість до 15:00, 11.03',1],
+    confirmed:['<span class="pill b">Підтверджено</span>','Погоджено Ірина К., 11.03 10:12',2],
+    tentative:['<span class="pill hatch">Резерв</span>','Тримаємо до 14.03 · спливає через 2 дні',1],
+  }[kind];
+  const adm=isAdm();
+  return `
+<div class="row" style="justify-content:space-between"><div><h1>Тренінг з переговорів</h1><p class="sub" style="margin-bottom:8px">ДТЕК Енерго · відповідальна Олена К. · 40 учасників</p></div>
+<div class="row">
+ ${kind==='pending'&&adm?`<a class="btn" href="${go('booking/reject')}">Відхилити</a><a class="btn" href="${go('booking/tentative')}">У резерв</a><a class="btn pri" href="${go('booking/confirmed')}">Погодити</a>`:''}
+ ${kind==='tentative'&&adm?`<a class="btn" href="#">Зняти</a><a class="btn" href="#">Продовжити на 3 дні</a><a class="btn pri" href="${go('booking/confirmed')}">Підтвердити</a>`:''}
+ ${kind==='confirmed'&&!adm&&role!=='viewer'?`<a class="btn" href="#">Запросити зміну</a><a class="btn" href="${go('booking/cancel')}">Скасувати</a>`:''}
+ ${kind==='confirmed'&&adm?`<a class="btn" href="#">Змінити</a><a class="btn" href="${go('booking/cancel')}">Скасувати</a>`:''}
+</div></div>
+<div class="box" style="display:flex;gap:14px;align-items:center">${st[0]}<b>${st[1]}</b></div>
+<div class="tracker">${['Надіслано','Погоджено','Служби прийняли','Захід','Проведено'].map((t,i)=>`<div class="${i<st[2]?'done':i===st[2]?'now':''}">${t}</div>`).join('')}</div>
+${kind==='pending'&&adm?`<div class="box" style="border-color:var(--black)"><h3>Ризики для перевірки</h3><div class="warnline">${ic('warn',16)}Excellence: проєктор у ремонті до 12.03.</div>
+<div class="summary" style="margin:10px 0 0"><span>Пропозиція: <b>Unity</b> 12–13.03 вільний, клас до 60, проєктор працює</span><a class="btn sm" href="#">Змінити зал на Unity</a></div></div>`:''}
+<div class="grid2">
+ <div class="box"><h2>Коли і де</h2>
+  <table><tr><th>Дата</th><th>Час</th><th>Зал</th><th>Розстановка</th></tr>
+  <tr><td>12.03</td><td>09:00–17:00<br><span class="small muted">буфер 08:30–17:30</span></td><td>Excellence</td><td>клас, 40</td></tr>
+  <tr><td>13.03</td><td>09:00–17:00<br><span class="small muted">буфер 08:30–17:30</span></td><td>Excellence</td><td>клас, 40</td></tr></table></div>
+ <div class="box"><h2>Послуги</h2>
+  ${[['Кейтеринг','кава-брейк ×2, обід',kind==='confirmed'?'прийнято':'чекає погодження'],['Техпідтримка','проєктор, 2 мікрофони',kind==='confirmed'?'виконано':'чекає погодження'],['Експлуатація','розстановка «клас»',kind==='confirmed'?'надіслано':'чекає погодження'],['Канцелярія','фліпчарт, маркери',kind==='confirmed'?'прийнято':'чекає погодження']]
+   .map(s=>`<div class="svc" style="grid-template-columns:1fr 1.2fr auto"><b>${s[0]}</b><span class="small">${s[1]}<br><span class="muted">змінити до 17:00, 09.03</span></span><span class="pill ${s[2]==='виконано'?'b':''}">${s[2]}</span></div>`).join('')}
+ </div>
+</div>
+<div class="box"><h2>Історія</h2><div class="hist">
+ ${kind!=='pending'?`<div>${kind==='confirmed'?'Погоджено':'Переведено в резерв до 14.03'}<small>Ірина К. · 11.03, 10:12</small></div>`:''}
+ <div>Надіслано на погодження<small>Олена К. · 10.03, 15:02</small></div>
+ <div>Створено чернетку<small>Олена К. · 10.03, 14:51</small></div>
+</div></div>`;
+}
+S['booking/pending']=()=>bookingCard('pending');
+S['booking/confirmed']=()=>bookingCard('confirmed');
+S['booking/tentative']=()=>bookingCard('tentative');
+S['booking/reject']=()=>`${bookingCard('pending')}
+<div class="box" style="border:2px solid var(--black)"><h2>Відхилити заявку</h2>
+<div class="field"><label>Причина *</label><div class="chips"><span class="chip on">Зал зайнятий</span><span class="chip">Неповні дані</span><span class="chip">Не відповідає правилам</span><span class="chip">Інше</span></div></div>
+<div class="field"><label>Коментар для замовника *</label><div class="in">Excellence на ці дні зайнятий, пропоную Unity — подайте, будь ласка, заново.</div></div>
+<div class="row"><a class="btn" href="${go('booking/pending')}">Назад</a><a class="btn pri" href="${go('today')}">Відхилити і повідомити</a></div></div>`;
+S['booking/cancel']=()=>`${bookingCard('confirmed')}
+<div class="box" style="border:2px solid var(--black)"><h2>Скасувати бронювання</h2>
+<div class="warnline" style="margin-bottom:12px">${ic('warn',16)}Це пізнє скасування: до початку менше 2 робочих днів. Кейтеринг уже прийняв запит. Скасування буде видно у звітах.</div>
+<div class="field"><label>Причина *</label><div class="chips"><span class="chip on">Перенесли захід</span><span class="chip">Змінився формат</span><span class="chip">Не набралась група</span><span class="chip">Обрали інший майданчик</span><span class="chip">Інше</span></div></div>
+<div class="field"><label>Коментар *</label><div class="in">Тренер захворів, переносимо на квітень.</div></div>
+<div class="row"><a class="btn" href="${go('booking/confirmed')}">Не скасовувати</a><a class="btn pri" href="${go('requests')}">Скасувати бронювання</a></div></div>`;
+
+S.rooms=()=>`
+<h1>Аудиторії</h1><p class="sub">10 просторів Академії. Значок «без погодження» — заявка на цей зал підтверджується одразу.</p>
+<div class="grid3">${[['Big Idea (218)',230,270,'ділиться на 218.1–218.3'],['Unity',110,143,''],['Excellence',60,112,'проєктор у ремонті'],['Openness',52,68,'без погодження'],['Professionalism',25,50,'без погодження'],['Cinema',70,70,''],['Coworking',32,100,''],['Дзен-сад',80,170,'до 3 заходів одночасно'],['Тераса',100,100,'лише з Дзен-садом'],['Зона відпочинку',150,100,'']]
+ .map(r=>`<a class="box" style="text-decoration:none;display:block" href="${go('room')}"><div class="ph" style="height:110px;margin-bottom:10px">фото</div><b>${r[0]}</b><div class="small muted">до ${r[1]} осіб · ${r[2]} м²</div>${r[3]?`<div style="margin-top:8px"><span class="pill ${r[3]==='без погодження'?'y':r[3].includes('ремонті')?'warn':''}">${r[3]}</span></div>`:''}</a>`).join('')}</div>
+`;
+S.room=()=>`
+<div class="row" style="justify-content:space-between"><div><h1>Openness</h1><p class="sub">до 52 осіб · 68 м² · <span class="pill y">без погодження</span></p></div><a class="btn pri" href="${go('wizard/1')}">Забронювати</a></div>
+<div class="grid2">
+ <div><div class="ph" style="height:240px;margin-bottom:16px">фото, згруповані за розстановками</div>
+  <div class="box"><h2>Місткість за розстановкою</h2><table><tr><th>Театр</th><th>Клас</th><th>П-подібна</th><th>Острівці</th><th>Банкет</th></tr><tr><td>52</td><td>30</td><td>22</td><td>28</td><td>—</td></tr></table></div></div>
+ <div><div class="box"><h2>Обладнання</h2>
+  <div class="svc" style="grid-template-columns:1fr auto"><span>Проєктор і екран</span><span class="pill">працює</span></div>
+  <div class="svc" style="grid-template-columns:1fr auto"><span>Мікрофон бездротовий, 2 шт.</span><span class="pill warn">повідомлено з табло, 08:40</span></div>
+  <div class="svc" style="grid-template-columns:1fr auto"><span>Звук</span><span class="pill">працює</span></div></div>
+  <div class="box"><h2>План поверху</h2><div class="ph" style="height:150px">план поверху з піном залу (з проєкту Events)</div></div>
+  <div class="box"><h2>Правила</h2><p class="small" style="margin:0">Буфер 30 хв до і після. Заявки на цей зал підтверджуються без погодження (правило з 01.01, безстроково).</p></div></div>
+</div>`;
+
+S.tasks=()=>`
+<h1 style="text-align:center">Мої завдання</h1>
+<p class="sub" style="text-align:center">Відкривається з листа одним дотиком, без логіна і пароля. Під телефон.</p>
+<div class="phone"><div class="ph-top"><b>Техпідтримка</b><div class="small" style="color:var(--gray)">Андрій В. · вхід за посиланням з листа</div></div>
+<div class="ph-body">
+ <div class="row"><span class="chip on">Активні · 4</span><span class="chip">Виконано</span></div>
+ <div class="grp">Прострочено · 1</div>
+ <div class="task" style="border-color:var(--warn)"><b>Прийняти запит</b> · Тренінг з продажів<div class="small muted">13.03 · Unity · прийняти до 10:00, 11.03</div>
+  <div class="row" style="margin-top:8px"><a class="btn pri sm" href="#">Прийняти</a><a class="btn sm" href="#">Проблема</a></div></div>
+ <div class="grp">Сьогодні</div>
+ <div class="task chg"><span class="pill b" style="margin-bottom:6px">змінено</span><br><b>Проєктор + 2 мікрофони</b><div class="small">Openness · готово до 13:30</div>
+  <div class="small muted">Було: 1 мікрофон → стало: 2. Змінила Олена К., 09:15</div>
+  <div class="row" style="margin-top:8px"><a class="btn pri sm" href="#">Виконано</a><a class="btn sm" href="#">Проблема</a></div></div>
+ <div class="grp">Завтра, 12.03</div>
+ <div class="task"><b>Проєктор + 2 мікрофони</b><div class="small">Excellence · готово до 08:30 · клас, 40 осіб</div><div class="small muted">Тренінг з переговорів · Олена К., +380 XX XXX XX XX</div>
+  <div class="row" style="margin-top:8px"><span class="pill">прийнято</span><a class="btn sm" href="#">Проблема</a></div></div>
+ <div class="grp">Цей тиждень</div>
+ <div class="task"><b>ВКЗ і звук</b><div class="small">Big Idea · 14.03, 09:30</div><div class="row" style="margin-top:8px"><a class="btn pri sm" href="#">Прийняти</a></div></div>
+</div></div>
+<div class="box" style="max-width:520px;margin:20px auto 0"><h3>Як сюди потрапляють</h3><p class="small" style="margin:0">У листі про кожен новий або змінений запит — кнопки «Прийняти» і «Відкрити мої завдання». Посилання особисте, діє 30 днів, оновлюється з кожним листом; адміністратор може відкликати його.</p></div>
+`;
+
+S.display=()=>`
+<p class="sub" style="text-align:center">Табло біля залу. Без входу, оновлюється саме.</p>
+<div class="tablo"><div style="color:var(--gray)">OPENNESS · 11.03 · 10:42</div>
+ <div class="small" style="margin-top:24px;color:var(--yellow)">ЗАРАЗ</div><div class="big">Нарада ДТЕК Енерго<br><span style="font-size:24px;font-weight:400">до 11:30 · ще 48 хв</span></div>
+ <div class="small" style="color:var(--gray)">ДАЛІ</div><div style="font-size:22px;margin:6px 0 28px">Вільно 12:00–14:00 · 14:00 Воркшоп з безпеки</div>
+ <a class="btn" style="background:transparent;color:var(--white);border-color:var(--gray)" href="#issue">Повідомити про несправність</a></div>
+<div class="box" id="issue" style="max-width:900px;margin:16px auto"><h3>Повідомити про несправність</h3><div class="chips"><span class="chip">Проєктор</span><span class="chip on">Мікрофон</span><span class="chip">Звук</span><span class="chip">Інше</span></div><p class="small muted">Після надсилання обладнання отримає стан «повідомлено»: при бронюванні залу буде попередження, адмін і техпідтримка отримають сповіщення.</p></div>`;
+
+S.dashboard=()=>`
+<div class="row" style="justify-content:space-between"><h1>Дешборд</h1>
+<div class="row"><a class="btn" href="#export">${ic('file',16)}Вивантажити в Excel</a></div></div>
+<p class="sub">Статистика всього процесу. Оплат у системі немає; дані — для рішень і, за потреби, санкцій.</p>
+<div class="row" style="margin-bottom:14px"><span class="chip on">I квартал 2027</span><span class="chip">Зал: усі</span><span class="chip">Бізнес: усі</span><span class="chip">Людина: усі</span><span class="chip">Тип заходу: усі</span></div>
+<div class="kpis">
+ <div class="kpi"><span class="muted small">Завантаження залів</span><b>54%</b><span class="small">робочих годин</span></div>
+ <div class="kpi"><span class="muted small">Заходів / годин</span><b>312 / 1 840</b><span class="small">+12% до IV кв.</span></div>
+ <div class="kpi alert"><span class="muted small">Скасовано</span><b>14%</b><span class="small">з них пізніх 38%</span></div>
+ <div class="kpi"><span class="muted small">Без погодження</span><b>31%</b><span class="small">відповідь адміна 3,2 роб. год</span></div>
+</div>
+<div class="grid2">
+ <div class="box"><h2>Завантаження по залах</h2>
+  ${[['Big Idea',78,'hi'],['Unity',71,''],['Excellence',64,''],['Openness',58,''],['Дзен-сад',49,''],['Professionalism',41,''],['Coworking',33,'lo'],['Cinema',12,'lo']].map(b=>`<div class="bar"><span>${b[0]}</span><span class="t"><i class="${b[2]}" style="width:${b[1]}%"></i></span><span>${b[1]}%</span></div>`).join('')}
+  <p class="small muted" style="margin:10px 0 0">Жовтим — понад норму (75%+), сірим — низьке (до 35%).</p></div>
+ <div class="box"><h2>Бізнеси за годинами</h2>
+  ${[['ДТЕК Енерго',420],['Академія ДТЕК',390],['ДТЕК Сервіс',260],['Д.Трейдинг',210],['ДТЕК Мережі',180],['Зовнішні',140],['Інші 5 бізнесів',240]].map(b=>`<div class="bar"><span>${b[0]}</span><span class="t"><i style="width:${b[1]/4.2}%"></i></span><span>${b[1]}</span></div>`).join('')}</div>
+</div>
+<div class="box"><h2>Завантаження за днями й годинами</h2>
+ <div class="heat"><span></span>${Array.from({length:12},(_,i)=>`<span class="muted">${8+i}</span>`).join('')}
+ ${['Пн','Вт','Ср','Чт','Пт'].map((d,di)=>`<span class="muted">${d}</span>`+Array.from({length:12},(_,h)=>{const v=Math.max(0,Math.min(1,(Math.sin((h+di)/2.2)+1)/2*(h>0&&h<10?1:.35)));return `<i style="background:rgba(0,0,0,${(v*.85+.05).toFixed(2)})" title="${Math.round(v*100)}%"></i>`}).join('')).join('')}</div></div>
+<div class="box flat"><div style="padding:14px 16px 0" class="row"><h2 style="flex:1">Надійність замовників</h2><span class="small muted">«Увага» — 3+ пізні скасування за квартал або понад 30% скасувань</span><a class="btn sm" href="#export">Excel</a></div>
+<table><tr><th>Людина</th><th>Бізнес</th><th>Заявок</th><th>Скасовано</th><th>Пізніх</th><th>Частка</th><th></th></tr>
+<tr><td>Павло Р.</td><td>Д.Трейдинг</td><td>11</td><td>5</td><td>4</td><td>45%</td><td><span class="pill warn">увага</span></td></tr>
+<tr><td>Ганна Л.</td><td>ДТЕК Сервіс</td><td>9</td><td>3</td><td>3</td><td>33%</td><td><span class="pill warn">увага</span></td></tr>
+<tr><td>Олена К.</td><td>ДТЕК Енерго</td><td>14</td><td>2</td><td>1</td><td>14%</td><td></td></tr></table></div>
+<div class="box" id="export"><h2>Вивантаження в Excel</h2><p class="small muted" style="margin-top:0">З фільтрами, що зараз діють. Перший аркуш — параметри: період, фільтри, хто і коли вивантажив.</p>
+<div class="grid3">${['Реєстр бронювань','Журнал подій','Завантаження зал × день','Скасування','Надійність','Запити службам'].map(x=>`<a class="btn ghost" href="#">${ic('file',16)}${x}</a>`).join('')}</div></div>
+`;
+
+const setTabs=n=>`<div class="row" style="margin-bottom:16px">${[['settings/rules','Правила «без погодження»'],['settings/deputy','Заступник'],['settings/visibility','Видимість для HR'],['settings/other','Інше']].map(t=>`<a class="chip ${t[0]===n?'on':''}" style="text-decoration:none" href="${go(t[0])}">${t[1]}</a>`).join('')}</div>`;
+S['settings/rules']=()=>`
+<h1>Налаштування</h1><p class="sub">За замовчуванням кожна заявка йде на погодження. Правило знімає лише цей крок: конфлікти, буфер і зв'язки залів перевіряються завжди.</p>
+${setTabs('settings/rules')}
+<div class="box flat"><div style="padding:14px 16px 0" class="row"><h2 style="flex:1">Правила «без погодження»</h2><a class="btn pri sm" href="#new">${ic('plus',14)}Додати правило</a></div>
+<table><tr><th>Вид</th><th>Для чого</th><th>Період</th><th>Коментар</th><th>Створено</th><th></th></tr>
+<tr><td>Зал</td><td>Openness</td><td>безстроково</td><td>Малі аудиторії</td><td class="small">Ірина К., 01.01</td><td><a class="btn sm ghost" href="#">Вимкнути</a></td></tr>
+<tr><td>Зал</td><td>Professionalism</td><td>безстроково</td><td>Малі аудиторії</td><td class="small">Ірина К., 01.01</td><td><a class="btn sm ghost" href="#">Вимкнути</a></td></tr>
+<tr><td>Зал на період</td><td>Coworking</td><td>01.07–31.08</td><td>Літо, мало заходів</td><td class="small">Ірина К., 15.06</td><td><a class="btn sm ghost" href="#">Змінити</a></td></tr>
+<tr><td>Людина на період</td><td>Олена К., ДТЕК Енерго</td><td>до 31.03 <span class="pill">ще 20 днів</span></td><td>Серія тренінгів</td><td class="small">Ірина К., 01.03</td><td><a class="btn sm ghost" href="#">Змінити</a></td></tr>
+</table></div>
+<div class="box" id="new" style="border:2px solid var(--black)"><h2>Нове правило</h2>
+<div class="field"><label>Вид *</label><div class="chips"><span class="chip">Зал</span><span class="chip">Зал на період</span><span class="chip on">Людина</span><span class="chip">Людина на період</span></div></div>
+<div class="grid2"><div class="field"><label>Людина *</label><div class="in">Пошук за іменем або поштою</div></div><div class="field"><label>Коментар <span class="opt">(необов'язково)</span></label><div class="in muted">Чому</div></div></div>
+<p class="small muted">Досить одного чинного правила, щоб заявка пройшла без погодження; правило має діяти для всіх залів і дат заявки. Адміністратор отримає сповіщення «до відома».</p>
+<a class="btn pri" href="#">Зберегти</a></div>`;
+S['settings/deputy']=()=>`
+<h1>Налаштування</h1><p class="sub">Заступник на період отримує права на бронювання, погодження, резерви, служби і звіти. Налаштування, користувачі, правила і делегування йому недоступні.</p>
+${setTabs('settings/deputy')}
+<div class="box"><h2>Поточне делегування</h2>
+<div class="summary"><span><b>Марія П.</b> · 23.12 – 05.01 · «Відпустка»<br><span class="muted">діє зараз · дії в журналі з позначкою «за дорученням»</span></span><a class="btn sm" href="#">Завершити зараз</a></div></div>
+<div class="box"><h2>Призначити заступника</h2><div class="grid3">
+<div class="field"><label>Хто *</label><div class="in">Пошук співробітника</div></div>
+<div class="field"><label>З *</label><div class="in">дата</div></div><div class="field"><label>По *</label><div class="in">дата</div></div></div>
+<a class="btn pri" href="#">Призначити</a> <a class="btn ghost" href="${go('today','deputy')}">Подивитися очима заступника</a></div>`;
+S['settings/visibility']=()=>`
+<h1>Налаштування</h1><p class="sub">Що HR бізнесів бачать про чужі заходи. Фахівці Академії й адміністратор бачать усе завжди.</p>
+${setTabs('settings/visibility')}
+<div class="box"><h2>Режим за замовчуванням</h2>
+<div class="chips" style="margin-bottom:12px"><a class="chip ${vis==='busy'?'on':''}" style="text-decoration:none" href="#" data-vis="busy">Лише «Зайнято»</a><a class="chip ${vis==='titles'?'on':''}" style="text-decoration:none" href="#" data-vis="titles">Назва заходу і бізнес</a></div>
+<p class="small muted" style="margin:0">Контакти, послуги й учасники чужих заходів не показуються в жодному режимі. Подивитися: <a href="${go('calendar','hr')}">календар очима HR</a>.</p></div>
+<div class="box flat"><div style="padding:14px 16px 0" class="row"><h2 style="flex:1">Винятки для компаній</h2><a class="btn sm" href="#">Додати виняток</a></div>
+<table><tr><th>Компанія</th><th>Режим</th><th></th></tr><tr><td>ДТЕК Сервіс</td><td>Назва заходу і бізнес</td><td><a class="btn sm ghost" href="#">Прибрати</a></td></tr></table></div>`;
+S['settings/other']=()=>`<h1>Налаштування</h1><p class="sub">У прототипі — списки; повні форми на етапі 5.</p>${setTabs('settings/other')}
+<div class="grid3">${['Зали і зв\'язки','Послуги і строки','Ескалації','Користувачі й ролі','Посилання виконавців','Робочий календар','Шаблони листів','Журнал аудиту','Буфер і резерви'].map(x=>`<div class="box"><b>${x}</b></div>`).join('')}</div>`;
+
+/* ---------- scenarios ---------- */
+const SC=[
+ ['1. HR подає заявку з кейтерингом і «класом»',[['Нова заявка: захід','wizard/1','hr'],['Підбір залу і причини','wizard/2','hr'],['Послуги зі строками','wizard/3','hr'],['Перевірка, «що далі»','wizard/4','hr'],['Картка: на погодженні','booking/pending','hr']]],
+ ['2. Адмін погоджує, проєктор у ремонті',[['Сьогодні: ризик у черзі','today','admin'],['Картка з пропозицією Unity','booking/pending','admin'],['Погоджено','booking/confirmed','admin']]],
+ ['3. Резерв для зовнішнього клієнта спливає',[['Сьогодні: резерви з відліком','today','admin'],['Картка резерву','booking/tentative','admin'],['Календар: штрихування','calendar','admin']]],
+ ['4. 218 блокує секції',[['Календар: «зайнято через 218»','calendar','admin'],['Підбір: Big Idea не підходить','wizard/2','hr']]],
+ ['5. Тераса і Дзен-сад',[['Календар: Тераса лише з Дзен-садом','calendar','admin'],['Підбір: причина для Тераси','wizard/2','hr'],['Сьогодні: 2-й захід у Дзен-саду','today','admin']]],
+ ['6. Пізнє скасування',[['Мої заявки','requests','hr'],['Скасування з попередженням','booking/cancel','hr'],['Дешборд: надійність','dashboard','viewer']]],
+ ['7. Виконавець з листа',[['Мої завдання на телефоні','tasks','provider']]],
+ ['8. Захід у суботу',[['Послуги: позаробочий персонал','wizard/3','admin']]],
+ ['9. Бронювання без погодження',[['Правила','settings/rules','admin'],['Календар: значок на залі','calendar','hr'],['«Буде підтверджено одразу»','wizard/4/auto','hr']]],
+ ['10. Заступник погоджує',[['Призначити заступника','settings/deputy','admin'],['Сьогодні очима заступника','today','deputy'],['Погодити заявку','booking/pending','deputy']]],
+ ['11. Видимість для HR',[['Налаштування видимості','settings/visibility','admin'],['Календар очима HR','calendar','hr'],['Календар фахівця Академії','calendar','staff']]],
+ ['12. Дешборд і Excel',[['Дешборд','dashboard','viewer'],['Вивантаження','dashboard','viewer']]],
+];
+function drawer(){
+  return `<div class="row" style="justify-content:space-between;margin-bottom:6px"><h2 style="margin:0">Сценарії</h2><button class="btn sm" id="scClose">Закрити</button></div>
+  <p class="small muted">Кожен крок перемикає роль і відкриває потрібний екран. Опис — docs/21-scenarios.md.</p>
+  ${SC.map(s=>`<div class="sc"><h3>${s[0]}</h3><ol>${s[1].map(st=>`<li><a href="${go(st[1],st[2])}">${st[0]}</a> <span class="muted small">· ${ROLES[st[2]].name}</span></li>`).join('')}</ol></div>`).join('')}`;
+}
+
+/* ---------- router ---------- */
+const roleSel=document.getElementById('role'), visSel=document.getElementById('vis');
+roleSel.innerHTML=Object.entries(ROLES).map(([k,v])=>`<option value="${k}">${v.name}</option>`).join('');
+function render(){
+  let h=location.hash.replace(/^#\/?/,'');
+  const [path,q]=h.split('?');
+  const as=new URLSearchParams(q||'').get('as');
+  if(as&&ROLES[as]) role=as;
+  roleSel.value=role; visSel.value=vis;
+  let r=path||ROLES[role].start;
+  if(!S[r]||!can(r)) r=ROLES[role].start;
+  document.getElementById('nav').innerHTML=`<div class="who"><b>${ROLES[role].who}</b>${ROLES[role].name} · ${ROLES[role].org}</div>`+
+    MENU.filter(m=>m.roles.includes(role)).map(m=>`<a href="${go(m.r)}" class="${r.split('/')[0]===m.r.split('/')[0]?'on':''}">${ic(m.i)}${m.t}</a>`).join('');
+  document.getElementById('main').innerHTML=S[r]();
+  document.querySelectorAll('[data-vis]').forEach(a=>a.onclick=e=>{e.preventDefault();vis=a.dataset.vis;render()});
+  window.scrollTo(0,0);
+}
+roleSel.onchange=()=>{role=roleSel.value;location.hash=go(ROLES[role].start)};
+visSel.onchange=()=>{vis=visSel.value;render()};
+const dr=document.getElementById('drawer'), scBtn=document.getElementById('scBtn');
+dr.innerHTML=drawer();
+const toggle=(o)=>{dr.classList.toggle('open',o);scBtn.setAttribute('aria-expanded',o)};
+scBtn.onclick=()=>toggle(!dr.classList.contains('open'));
+dr.addEventListener('click',e=>{if(e.target.id==='scClose')toggle(false);if(e.target.tagName==='A')toggle(false)});
+window.addEventListener('hashchange',render);
+render();
+</script>
+</body>
+</html>
