@@ -27,7 +27,7 @@ const EVENT: Record<string, string> = {
 };
 const dt = (iso: string | null) => (iso ? kyiv(iso).toFormat('dd.MM.yyyy HH:mm') : '');
 
-export async function exportXlsx(db: Db, a: Actor, cut: ExportCut, f: StatsFilter): Promise<{ buffer: Buffer; filename: string }> {
+export async function exportXlsx(db: Db, a: Actor, cut: ExportCut, f: StatsFilter, mask?: <T>(v: T) => T): Promise<{ buffer: Buffer; filename: string }> {
   if (!(cut in EXPORT_CUTS)) throw new ApiError(400, 'unknown_cut', 'Невідомий розріз');
   const wb = new ExcelJS.Workbook();
   wb.creator = 'AcademyBooking';
@@ -114,6 +114,7 @@ export async function exportXlsx(db: Db, a: Actor, cut: ExportCut, f: StatsFilte
   ws.getRow(1).font = { bold: true };
   ws.views = [{ state: 'frozen', ySplit: 1 }];
   if (ws.columnCount) ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: ws.columnCount } };
+  if (mask) wb.eachSheet((sheet) => sheet.eachRow((row) => row.eachCell((cell) => { if (typeof cell.value === 'string') cell.value = mask(cell.value); })));
   const buffer = Buffer.from(await wb.xlsx.writeBuffer());
   return { buffer, filename: `academybooking-${cut}-${f.from}_${f.to}.xlsx` };
 }

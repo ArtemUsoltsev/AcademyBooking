@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { json, newId, type Db } from '../db/db.ts';
-import { ROLE_LABELS, ROLES, type Actor, type Role } from '../domain/access.ts';
+import { ROLE_LABELS, ROLES, SYSTEM_ACTOR, type Actor, type Role } from '../domain/access.ts';
 import { roleInText } from '../domain/text.ts';
 import { createAccessLink } from '../domain/auth.ts';
 import { ApiError, notFound } from '../domain/errors.ts';
@@ -144,7 +144,7 @@ export function inviteParticipant(db: Db, userId: string, publicUrl: string, sen
   if (!u || u.kind !== 'participant') throw notFound('Учасника');
   if (sendMail) {
     // посилання створиться в момент відправки листа (link_kind = invite)
-    notifyUsers(db, [userId], {
+    notifyUsers(db, SYSTEM_ACTOR, [userId], {
       template: 'stand_invite', subject: 'Запрошення на демо-стенд сервісу бронювання Академії ДТЕК',
       lines: [`Вітаємо, ${u.full_name.split(' ')[0]}!`, 'Вас додано на демо-стенд нового сервісу бронювання залів Академії ДТЕК.',
         'За кнопкою нижче ви входите без пароля. Роль можна змінити в списку біля вашого імені у верхньому правому куті.', 'Усі дані на стенді — демонстраційні.'],
@@ -165,7 +165,7 @@ export function setRealMail(db: Db, on: boolean, actor?: Actor) {
 
 /** Лист «додайте адресу в безпечні відправники» — перший лист учаснику (розділ 5.4). */
 export function queueWhitelistLetter(db: Db, userId: string) {
-  notifyUsers(db, [userId], {
+  notifyUsers(db, SYSTEM_ACTOR, [userId], {
     template: 'stand_whitelist', subject: 'Демо-стенд Академії ДТЕК: перевірка пошти',
     lines: ['Це перевірочний лист демо-стенду сервісу бронювання Академії ДТЕК.',
       'Щоб листи стенду не потрапляли в спам, додайте адресу відправника до безпечних відправників.',

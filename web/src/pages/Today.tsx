@@ -245,7 +245,10 @@ function EventsToday({ events, loading }: { events: S['BookingSummary'][]; loadi
       {loading ? <Skeleton rows={4} /> : list.length === 0 ? <p className="muted">Сьогодні заходів немає.</p> : (
         <ul className="day-list">
           {list.map((e) => {
-            const s = e.slots[0];
+            // багатоденний захід: показуємо сьогоднішній час і зал, а не першого дня
+            const mine = e.slots.filter((x) => x.start_at && kyiv(x.start_at).hasSame(now, 'day'));
+            const slots = mine.length ? mine : e.slots;
+            const s = slots.find((x) => x.end_at && kyiv(x.end_at) > now) ?? slots[slots.length - 1];
             const live = s?.start_at && s.end_at && kyiv(s.start_at) <= now && now < kyiv(s.end_at);
             const done = s?.end_at && kyiv(s.end_at) <= now;
             return (
@@ -253,7 +256,7 @@ function EventsToday({ events, loading }: { events: S['BookingSummary'][]; loadi
                 <time className="ab-num">{hm(s?.start_at)}–{hm(s?.end_at)}</time>
                 <div>
                   <Link to={`/bookings/${e.id}`}>{e.title}</Link>
-                  <small>{[...new Set(e.slots.map((x) => x.room_name))].join(', ')} · {e.company?.short_name} · {people(e.participants)}</small>
+                  <small>{[...new Set(slots.map((x) => x.room_name ?? 'зал не призначено'))].join(', ')} · {e.company?.short_name} · {people(e.participants)}</small>
                 </div>
                 {live && <span className="ab-badge ab-badge--brand">Іде зараз</span>}
                 {done && <span className="sr-only">завершився</span>}

@@ -65,11 +65,17 @@ export function switchRole(db: Db, token: string, role: Role) {
 export const logout = (db: Db, token: string) => db.run('DELETE FROM sessions WHERE token_hash = $h', { h: hashToken(token) });
 
 /** Особисте посилання: учасник стенду (invite) або виконавець з листа (provider). */
-export function createAccessLink(db: Db, userId: string, purpose: 'invite' | 'provider') {
+export const revokeInvites = (db: Db, userId: string, exceptToken?: string) =>
+  db.run(`UPDATE access_links SET revoked_at = $n WHERE user_id = $u AND purpose = 'invite' AND revoked_at IS NULL AND token_hash <> $h`,
+    { n: nowIso(), u: userId, h: exceptToken ? hashToken(exceptToken) : '' });
+export const dropAccessLink = (db: Db, token: string) => db.run('DELETE FROM access_links WHERE token_hash = $h', { h: hashToken(token) });
+
+/** Нове запрошення скасовує попереднє; `keepOld` — для листа: старе діє, доки новий лист справді не пішов. */
+export function createAccessLink(db: Db, userId: string, purpose: 'invite' | 'provider', opts: { keepOld?: boolean } = {}) {
   const token = newToken();
   const now = nowIso();
   const days = purpose === 'provider' ? getSettings(db).provider_link_days : null;
-  if (purpose === 'invite') db.run(`UPDATE access_links SET revoked_at = $n WHERE user_id = $u AND purpose = 'invite' AND revoked_at IS NULL`, { n: now, u: userId });
+  if (purpose === 'invite' && !opts.keepOld) revokeInvites(db, userId);
   db.insert('access_links', {
     id: newId(), user_id: userId, purpose, token_hash: hashToken(token), created_at: now,
     expires_at: days ? addMinutes(now, days * 24 * 60) : null,

@@ -1,7 +1,7 @@
 // Сповіщення: стрічка в інтерфейсі + «Скринька демо» + (за потреби) справжній лист у черзі.
 // Таблиця подій і одержувачів — docs/11-lifecycle.md, розділ 8.
 import { newId, type Db } from '../db/db.ts';
-import { activeDelegation } from './access.ts';
+import { activeDelegation, type Actor } from './access.ts';
 import { nowIso } from './time.ts';
 
 export interface Message {
@@ -15,8 +15,30 @@ export interface Message {
 /** Чи надсилати справжні листи (перемикач демо-стенду). */
 export const realMailEnabled = (db: Db) => db.get<{ value: string }>("SELECT value FROM meta WHERE key = 'real_mail'")?.value === '1';
 
-export function notifyUsers(db: Db, userIds: Iterable<string>, m: Message) {
-  const real = realMailEnabled(db);
+const PEOPLE_SESSIONS = ['invite', 'email_link', 'dev'];
+
+/**
+ * Чи може ця дія викликати справжній лист. Стенд відкритий, тож текст від гостя (заявка, коментар з табло) не має йти
+ * на робочі пошти: листи — лише за дією учасника, що увійшов за особистим посиланням. Фонові правила надсилають,
+ * якщо останнім заявку змінював учасник, а не гість; повідомлення без заявки (запрошення на стенд) — завжди.
+ */
+export function mayMail(db: Db, by: Actor, entity?: Message['entity']) {
+  if (by.via !== 'system') return PEOPLE_SESSIONS.includes(by.sessionVia ?? '');
+  if (!entity) return true;
+  const booking = entity.type === 'booking' ? entity.id
+    : entity.type === 'service_request' ? db.get<{ b: string }>('SELECT booking_id AS b FROM service_requests WHERE id = $id', { id: entity.id })?.b : null;
+  if (!booking) return false;
+  const last = db.get<{ kind: string }>(
+    `SELECT u.kind FROM audit a JOIN users u ON u.id = a.actor_id
+     WHERE (a.entity_type = 'booking' AND a.entity_id = $b)
+        OR (a.entity_type = 'service_request' AND a.entity_id IN (SELECT id FROM service_requests WHERE booking_id = $b))
+     ORDER BY a.at DESC, a.id DESC LIMIT 1`, { b: booking });
+  return last?.kind === 'participant';
+}
+
+/** `by` — хто спричинив сповіщення: від цього залежить, чи піде справжній лист. У стрічку й «Скриньку демо» воно потрапляє завжди. */
+export function notifyUsers(db: Db, by: Actor, userIds: Iterable<string>, m: Message) {
+  const real = realMailEnabled(db) && mayMail(db, by, m.entity);
   const seen = new Set<string>();
   for (const uid of userIds) {
     if (!uid || seen.has(uid) || uid === 'system') continue;

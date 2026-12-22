@@ -17,7 +17,7 @@ import { api, ApiError, call, type S } from '../api/client';
 import { isAdminLike, useInvalidate, useMe, useReference, useRooms } from '../api/queries';
 import { useSettings } from '../features/actions';
 import { itemQty } from '../features/BookingLine';
-import { ZONE, dm, hm, isoDate, nowKyiv, people, plural, quote, toIso, until } from '../lib/format';
+import { ZONE, closedDuring, dm, hm, isoDate, nowKyiv, people, plural, quote, toIso, until } from '../lib/format';
 import { Btn, Dialog, ErrorNotice, Field, Icon, Notice, PageHead, Panel, Skeleton, Stepper, cx, focusFirstInvalid } from '../ui/ui';
 import { announce } from '../ui/feedback';
 
@@ -80,7 +80,7 @@ function fromDetail(b: S['BookingDetail']): Form {
 
 function toInput(f: Form, ref?: S['Reference']): S['BookingFields'] {
   const kind = ref?.companies.find((c) => c.id === f.company_id)?.kind === 'external' ? 'external' : 'internal';
-  const firstDate = f.slots[0]?.date;
+  const firstDate = f.slots.map((s) => s.date).filter(Boolean).sort()[0]; // дні могли додати не по порядку
   return {
     title: f.title.trim(), event_kind: kind, event_format: f.event_format || undefined, company_id: f.company_id || null,
     responsible: { name: f.resp_name.trim(), email: f.resp_email.trim() || null, phone: f.resp_phone.trim() || null },
@@ -97,6 +97,8 @@ function toInput(f: Form, ref?: S['Reference']): S['BookingFields'] {
 }
 
 const storageKey = (id?: string) => `ab-wizard:${id ?? 'new'}`;
+/** Чернетка, яку вже створила невдала спроба надіслати: наступна спроба оновлює її, а не заводить ще одну. */
+const draftKey = (storage: string) => `${storage}:draft`;
 function readStored(id?: string): Form | null {
   try { const v = sessionStorage.getItem(storageKey(id)); return v ? JSON.parse(v) as Form : null; } catch { return null; }
 }
@@ -124,7 +126,7 @@ export function NewBooking() {
   if (!me.data || !ref.data || !rooms.data || !form) return <div className="page"><PageHead title={id ? 'Зміна заявки' : 'Нова заявка'} /><ErrorNotice error={existing.error} /><Skeleton rows={8} /></div>;
   return (
     <Wizard me={me.data} refd={ref.data} rooms={rooms.data} form={form} setForm={setForm} booking={existing.data} base={base} storage={storageKey(id)}
-      restored={restored} onRestart={() => { sessionStorage.removeItem(storageKey(id)); setRestored(false); setForm(JSON.parse(base) as Form); }} />
+      restored={restored} onRestart={() => { sessionStorage.removeItem(storageKey(id)); sessionStorage.removeItem(draftKey(storageKey(id))); setRestored(false); setForm(JSON.parse(base) as Form); }} />
   );
 }
 
@@ -164,7 +166,7 @@ function Wizard({ me, refd, rooms, form, setForm, booking, base, storage, restor
     return () => window.removeEventListener('beforeunload', h);
   }, [dirty]);
   const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && !leaving.current && currentLocation.pathname !== nextLocation.pathname);
-  const done = () => { leaving.current = true; sessionStorage.removeItem(storage); };
+  const done = () => { leaving.current = true; sessionStorage.removeItem(storage); sessionStorage.removeItem(draftKey(storage)); };
 
   // Перевірка на бекенді: правила, конфлікти, «що далі». Без дебаунсу не потрібна: змінюється лише при зміні форми, кеш за вмістом.
   const ready = !!input.slots?.length && input.slots.length === form.slots.length;
@@ -235,8 +237,11 @@ function Wizard({ me, refd, rooms, form, setForm, booking, base, storage, restor
 
   const save = useMutation({
     mutationFn: async (ack: boolean): Promise<S['BookingDetail']> => {
-      if (!booking) return call(api.POST('/bookings', { body: input as S['BookingInput'] }));
-      return call(api.PATCH('/bookings/{id}', { params: { path: { id: booking.id } }, body: { ...input, acknowledge_warnings: ack } }));
+      const id = booking?.id ?? sessionStorage.getItem(draftKey(storage));
+      if (id) return call(api.PATCH('/bookings/{id}', { params: { path: { id } }, body: { ...input, acknowledge_warnings: ack } }));
+      const created = await call(api.POST('/bookings', { body: input as S['BookingInput'] }));
+      sessionStorage.setItem(draftKey(storage), created.id);
+      return created;
     },
   });
   const submit = useMutation({
@@ -245,7 +250,7 @@ function Wizard({ me, refd, rooms, form, setForm, booking, base, storage, restor
         const changes = diffPatch(booking!, input);
         const onlySafe = Object.keys(changes).every((k) => SAFE.includes(k));
         if (onlySafe && booking!.allowed_actions.includes('edit_safe_fields'))
-          return call(api.PATCH('/bookings/{id}', { params: { path: { id: booking!.id } }, body: changes }));
+          return call(api.PATCH('/bookings/{id}', { params: { path: { id: booking!.id } }, body: { ...changes, acknowledge_warnings: ack } }));
         return call(api.POST('/bookings/{id}/change-requests', { params: { path: { id: booking!.id } }, body: { changes, reason: reason.trim() || null } }));
       }
       const saved = await save.mutateAsync(ack);
@@ -573,7 +578,7 @@ function RoomPicker({ slot, idx, many, form, rooms, zoneRooms, excludeId, headin
     const cap = form.layout_type ? r.layouts?.find((l) => l.layout_type === form.layout_type)?.capacity : r.capacity;
     if (form.layout_type && cap == null) reasons.push('немає такої розстановки');
     else if ((cap ?? 0) < form.participants) reasons.push(`місткість ${cap}${form.layout_type ? ' у цій розстановці' : ''}, а учасників ${form.participants}`);
-    if (r.status === 'maintenance') reasons.push('на обслуговуванні');
+    if (closedDuring(r, start, end)) reasons.push('на обслуговуванні');
     const bs = DateTime.fromISO(start).minus({ minutes: r.buffer_before_min ?? 30 }).toISO()!, be = DateTime.fromISO(end).plus({ minutes: r.buffer_after_min ?? 30 }).toISO()!;
     const overl = (cal.data?.events ?? []).filter((e) => e.room_id === r.id && (!excludeId || e.booking_id !== excludeId) && new Date(e.blocked_from) < new Date(be) && new Date(bs) < new Date(e.blocked_to));
     const parallel = (r.max_parallel ?? 1) > 1;

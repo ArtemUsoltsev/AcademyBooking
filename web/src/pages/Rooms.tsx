@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DateTime } from 'luxon';
 import { api, call, type S } from '../api/client';
 import { can, useMe, useRooms } from '../api/queries';
-import { ZONE, at, hm, nowKyiv, plural } from '../lib/format';
+import { ZONE, at, dm, hm, maintenanceState, nowKyiv, plural } from '../lib/format';
 import { EQ_STATUS } from '../lib/labels';
 import { Badge, Btn, Empty, ErrorNotice, Field, Icon, Notice, PageHead, Panel, Skeleton, TabPanel, Tabs, cx } from '../ui/ui';
 import { announce, confirmAction } from '../ui/feedback';
@@ -56,6 +56,7 @@ function Catalog() {
       {!list.length && <Empty title="Таких залів немає">Зменште місткість у відборі вище.</Empty>}
       <div className="room-cards">
         {list.map((r) => {
+          const closed = maintenanceState(r);
           const broken = (r.equipment ?? []).filter((e) => !['working', 'written_off'].includes(e.status));
           return (
             <Link key={r.id} to={`/rooms/${r.id}`} className="room-card">
@@ -69,7 +70,7 @@ function Catalog() {
                 </div>
                 <div className="row gap-1 wrap">
                   {r.has_auto_confirm_rule && <Badge tone="success" icon="check-circle">Без погодження</Badge>}
-                  {r.status === 'maintenance' && <Badge tone="warning" icon="settings">Обслуговування</Badge>}
+                  {closed && <Badge tone="warning" icon="settings">{closed === 'now' ? 'Обслуговування' : `Обслуговування з ${dm(r.maintenance?.from)}`}</Badge>}
                   {broken.length > 0 && <Badge tone="warning" icon="warning">{broken.length === 1 ? `${broken[0].name}: несправність` : `${broken.length}${NB}${plural(broken.length, 'несправність', 'несправності', 'несправностей')}`}</Badge>}
                   {(r.max_parallel ?? 1) > 1 && <Badge tone="plain">до {r.max_parallel} заходів разом</Badge>}
                   {r.relations?.some((x) => x.kind === 'requires') && <Badge tone="plain">лише з {r.relations.find((x) => x.kind === 'requires')?.room_name}</Badge>}
@@ -98,6 +99,7 @@ export function RoomCard() {
   if (room.isPending) return <div className="page"><Skeleton rows={8} /></div>;
   if (room.error) return <div className="page"><ErrorNotice error={room.error} /></div>;
   const r = room.data;
+  const closed = maintenanceState(r);
   const evs = (week.data?.events ?? []).filter((e) => e.room_id === id);
   const via = (week.data?.blocked_via ?? []).filter((v) => v.room_id === id);
   return (
@@ -105,7 +107,11 @@ export function RoomCard() {
       <nav className="crumbs" aria-label="Шлях"><Link to="/rooms">Зали</Link><Icon name="chevron-right" size="sm" /><span>{r.name}</span></nav>
       <PageHead title={r.name} sub={[`до${NB}${r.capacity}${NB}${plural(r.capacity, 'особи', 'осіб', 'осіб')}`, r.area_m2 && `${r.area_m2}${NB}м²`, r.floor != null && `${r.floor}${NB}поверх`].filter(Boolean).join(' · ')}
         actions={canBook && r.kind === 'bookable' && <Link className="ab-btn ab-btn--primary" to={`/new?room=${r.id}`}>Забронювати</Link>} />
-      {r.status === 'maintenance' && <Notice tone="warning" title="Зал на обслуговуванні">{r.maintenance?.note}{r.maintenance?.to && ` До ${at(r.maintenance.to)}.`}</Notice>}
+      {closed && (
+        <Notice tone="warning" title={closed === 'now' ? 'Зал на обслуговуванні' : `Зал закриють на обслуговування з ${dm(r.maintenance?.from)}`}>
+          {r.maintenance?.note}{r.maintenance?.to && ` До ${at(r.maintenance.to)}.`}
+        </Notice>
+      )}
       <div className="card-grid">
         <div className="stack">
           {r.photos?.length ? <div className="gallery">{r.photos.slice(0, 3).map((p) => <img key={p} src={p} alt={r.name} loading="lazy" />)}</div> : null}
@@ -265,13 +271,18 @@ function EquipmentBoard() {
  */
 function EquipStatusSelect({ e, onDone }: { e: S['EquipmentItem']; onDone?: () => void }) {
   const qc = useQueryClient();
-  const [draft, setDraft] = useState<S['EquipmentStatus']>(e.status);
+  // null — вибору ще немає: показуємо те, що в базі, навіть якщо стан щойно змінили в іншому місці
+  const [picked, setPicked] = useState<S['EquipmentStatus'] | null>(null);
+  const draft = picked ?? e.status;
   const m = useMutation({
     mutationFn: (status: S['EquipmentStatus']) => call(api.PATCH('/equipment/{id}', { params: { path: { id: e.id } }, body: { status } })),
-    onSuccess: (_d, status) => {
-      onDone?.();
-      qc.invalidateQueries({ queryKey: ['equipment'] }); qc.invalidateQueries({ queryKey: ['rooms'] }); qc.invalidateQueries({ queryKey: ['today'] });
+    onSuccess: async (_d, status) => {
       announce(`${e.name}: ${EQ_STATUS[status].toLowerCase()}`);
+      onDone?.();
+      qc.invalidateQueries({ queryKey: ['rooms'] }); qc.invalidateQueries({ queryKey: ['today'] });
+      // вибір прибираємо, коли свіжі дані вже тут, щоб список не блимнув старим станом
+      await Promise.all([qc.invalidateQueries({ queryKey: ['equipment'] }), qc.invalidateQueries({ queryKey: ['room', e.room_id] })]);
+      setPicked(null);
     },
   });
   const changed = draft !== e.status;
@@ -279,7 +290,7 @@ function EquipStatusSelect({ e, onDone }: { e: S['EquipmentItem']; onDone?: () =
     <div className="eq-edit">
       <label className={cx('ab-input', 'eq-select', `eq-select--${eqTone(draft)}`)}>
         <span className="sr-only">Стан: {e.name}</span>
-        <select value={draft} onChange={(ev) => setDraft(ev.target.value as S['EquipmentStatus'])}>
+        <select value={draft} onChange={(ev) => setPicked(ev.target.value as S['EquipmentStatus'])}>
           {Object.entries(EQ_STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
         <Icon name="chevron-down" size="sm" />
@@ -287,7 +298,7 @@ function EquipStatusSelect({ e, onDone }: { e: S['EquipmentItem']; onDone?: () =
       {changed && (
         <span className="row gap-1">
           <Btn size="sm" busy={m.isPending} onClick={() => m.mutate(draft)}>Зберегти</Btn>
-          <Btn size="sm" kind="ghost" onClick={() => setDraft(e.status)}>Скасувати зміну</Btn>
+          <Btn size="sm" kind="ghost" onClick={() => setPicked(null)}>Скасувати зміну</Btn>
         </span>
       )}
       <ErrorNotice error={m.error} />

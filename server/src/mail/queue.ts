@@ -2,7 +2,7 @@
 // Посилання в листі створюються в момент відправки: виконавцю — особисте «Мої завдання», решті — адреса сторінки.
 import nodemailer from 'nodemailer';
 import type { Db } from '../db/db.ts';
-import { createAccessLink } from '../domain/auth.ts';
+import { createAccessLink, dropAccessLink, revokeInvites } from '../domain/auth.ts';
 import { addMinutes, atKyiv, kyiv, kyivDate, nowIso } from '../domain/time.ts';
 import { renderMail } from './render.ts';
 
@@ -37,22 +37,16 @@ const BACKOFF_MIN = [5, 30, 120, 360];
 const QUIET_FROM = 22;
 const QUIET_TO = 8;
 
-/** Посилання для кнопки: provider — особистий вхід у «Мої завдання», invite — особисте посилання учасника. */
-export function buttonUrl(db: Db, cfg: MailConfig, n: { user_id: string; link_path: string | null; link_kind: string }) {
+/** Адреса кнопки: provider — особистий вхід у «Мої завдання», invite — особисте посилання учасника. Без токена — «…» (перегляд у скриньці). */
+function buttonUrl(cfg: MailConfig, n: { link_path: string | null; link_kind: string }, token?: string) {
   if (!n.link_path) return null;
-  if (n.link_kind === 'provider') {
-    const token = createAccessLink(db, n.user_id, 'provider');
-    return `${cfg.publicUrl}/t/${token}?next=${encodeURIComponent(n.link_path)}`;
-  }
-  if (n.link_kind === 'invite') {
-    const token = createAccessLink(db, n.user_id, 'invite');
-    return `${cfg.publicUrl}/i/${token}`;
-  }
+  if (n.link_kind === 'provider') return token ? `${cfg.publicUrl}/t/${token}?next=${encodeURIComponent(n.link_path)}` : `${cfg.publicUrl}/t/…`;
+  if (n.link_kind === 'invite') return `${cfg.publicUrl}/i/${token ?? '…'}`;
   return `${cfg.publicUrl}${n.link_path}`;
 }
 
-export function renderNotification(db: Db, cfg: MailConfig, n: any, withRealLinks: boolean) {
-  const url = withRealLinks ? buttonUrl(db, cfg, n) : n.link_path ? `${cfg.publicUrl}${n.link_kind === 'app' ? n.link_path : n.link_kind === 'provider' ? '/t/…' : '/i/…'}` : null;
+export function renderNotification(cfg: MailConfig, n: any, token?: string) {
+  const url = buttonUrl(cfg, n, token);
   return renderMail({
     subject: n.subject, lines: String(n.body_text).split('\n'),
     button: url && n.button_label ? { label: n.button_label, url } : undefined,
@@ -60,8 +54,21 @@ export function renderNotification(db: Db, cfg: MailConfig, n: any, withRealLink
   });
 }
 
-/** Обробити чергу. Повертає, скільки надіслано і скільки відкладено. */
+/** Черги, які зараз обробляються: щохвилинний запуск і ручний («виконати правила») не мають узяти той самий лист двічі. */
+const running = new WeakSet<Db>();
+
+/** Обробити чергу. Повертає, скільки надіслано і скільки відкладено; якщо черга вже обробляється — нулі. */
 export async function processMailQueue(db: Db, send: Sender | null, cfg: MailConfig) {
+  if (running.has(db)) return { sent: 0, failed: 0, deferred: 0 };
+  running.add(db);
+  try {
+    return await drain(db, send, cfg);
+  } finally {
+    running.delete(db);
+  }
+}
+
+async function drain(db: Db, send: Sender | null, cfg: MailConfig) {
   const now = nowIso();
   const out = { sent: 0, failed: 0, deferred: 0 };
   const h = kyiv(now).hour;
@@ -77,12 +84,16 @@ export async function processMailQueue(db: Db, send: Sender | null, cfg: MailCon
   const room = Math.max(0, cfg.dailyLimit - sentToday);
   const batch = db.all<any>(`SELECT * FROM notifications WHERE mail_status = 'queued' AND mail_next_at <= $now ORDER BY created_at LIMIT $l`, { now, l: Math.min(room, 20) });
   for (const n of batch) {
+    const personal = n.link_path && n.user_id && n.link_kind !== 'app';
+    const token = personal ? createAccessLink(db, n.user_id, n.link_kind, { keepOld: true }) : undefined;
     try {
-      const { html, text } = renderNotification(db, cfg, n, true);
+      const { html, text } = renderNotification(cfg, n, token);
       await send({ to: n.to_email, subject: n.subject, text, html });
+      if (token && n.link_kind === 'invite') revokeInvites(db, n.user_id, token); // лист пішов — попереднє запрошення більше не діє
       db.run(`UPDATE notifications SET mail_status = 'sent', mail_sent_at = $t, mail_attempts = mail_attempts + 1, mail_error = NULL WHERE id = $id`, { t: nowIso(), id: n.id });
       out.sent++;
     } catch (e) {
+      if (token) dropAccessLink(db, token); // лист не пішов: посилання з нього ніхто не бачив, а старе лишається чинним
       const attempts = n.mail_attempts + 1;
       const final = attempts > BACKOFF_MIN.length;
       db.run(`UPDATE notifications SET mail_attempts = $a, mail_error = $e, mail_status = $s, mail_next_at = $next WHERE id = $id`, {

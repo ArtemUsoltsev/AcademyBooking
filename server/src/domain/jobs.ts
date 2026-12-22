@@ -28,7 +28,7 @@ export function tick(db: Db) {
        JOIN service_types t ON t.id = r.service_type_id JOIN bookings b ON b.id = r.booking_id
        WHERE r.status = 'sent' AND r.accept_due_at <= $now AND r.escalated_at IS NULL`, { now })) {
       db.update('service_requests', r.id, { escalated_at: now });
-      notifyUsers(db, adminIds(db), {
+      notifyUsers(db, SYSTEM_ACTOR, adminIds(db), {
         template: 'service_not_accepted', subject: `Служба не відповіла: ${r.type_name} — ${r.title}`,
         lines: [`Служба «${r.type_name}» вчасно не прийняла запит для заходу ${quote(r.title)} (${r.number}).`, 'Зв\'яжіться зі службою або надішліть запит повторно.'],
         button: { label: 'Відкрити заявку', path: `/bookings/${r.booking_id}` }, entity: { type: 'booking', id: r.booking_id },
@@ -40,7 +40,7 @@ export function tick(db: Db) {
     // 3. Резерв спливає завтра — нагадати; минув — позначити «потребує перевірки» (сама система не скасовує)
     for (const b of db.all<any>(`SELECT id, title, number, hold_until FROM bookings WHERE status = 'tentative' AND needs_review = 0 AND hold_until <= $now`, { now })) {
       db.update('bookings', b.id, { needs_review: 1 });
-      notifyUsers(db, adminIds(db), {
+      notifyUsers(db, SYSTEM_ACTOR, adminIds(db), {
         template: 'hold_expired', subject: `Резерв сплив: ${b.title}`,
         lines: [`Резерв заявки ${quote(b.title)} (${b.number}) сплив ${kyiv(b.hold_until).toFormat('dd.MM о HH:mm')}.`, 'Підтвердіть бронювання, продовжте резерв або скасуйте його.'],
         button: { label: 'Відкрити резерв', path: `/bookings/${b.id}` }, entity: { type: 'booking', id: b.id },
@@ -53,7 +53,7 @@ export function tick(db: Db) {
       `SELECT id, title, number, hold_until FROM bookings WHERE status = 'tentative' AND needs_review = 0 AND hold_until > $now AND hold_until <= $soon
        AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.entity_id = bookings.id AND n.template = 'hold_expiring' AND n.created_at >= $since)`,
       { now, soon: remindBefore, since: new Date(new Date(now).getTime() - 2 * 86400000).toISOString() })) {
-      notifyUsers(db, adminIds(db), {
+      notifyUsers(db, SYSTEM_ACTOR, adminIds(db), {
         template: 'hold_expiring', subject: `Резерв спливає ${kyiv(b.hold_until).toFormat('dd.MM')}: ${b.title}`,
         lines: [`Резерв заявки ${quote(b.title)} (${b.number}) спливає ${kyiv(b.hold_until).toFormat('dd.MM о HH:mm')}.`, 'Підтвердіть бронювання, продовжте резерв або скасуйте його.'],
         button: { label: 'Відкрити резерв', path: `/bookings/${b.id}` }, entity: { type: 'booking', id: b.id },
@@ -64,7 +64,7 @@ export function tick(db: Db) {
     // 4. Заявку не розглянуто до respond_by
     for (const b of db.all<any>(`SELECT id, title, number FROM bookings WHERE status = 'pending' AND respond_by <= $now AND respond_overdue_notified = 0`, { now })) {
       db.update('bookings', b.id, { respond_overdue_notified: 1 });
-      notifyUsers(db, adminIds(db), {
+      notifyUsers(db, SYSTEM_ACTOR, adminIds(db), {
         template: 'respond_overdue', subject: `Прострочено відповідь: ${b.title}`,
         lines: [`Заявка ${quote(b.title)} (${b.number}) чекає відповіді довше обіцяного строку.`],
         button: { label: 'Переглянути заявку', path: `/bookings/${b.id}` }, entity: { type: 'booking', id: b.id },

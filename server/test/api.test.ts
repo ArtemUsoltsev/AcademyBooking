@@ -9,6 +9,7 @@ import { initStand, upsertParticipant } from '../src/demo/stand.ts';
 import { clock } from '../src/domain/time.ts';
 import { operations, validateResponse } from '../src/http/contract.ts';
 import { handlers } from '../src/http/handlers.ts';
+import { SYSTEM_ACTOR } from '../src/domain/access.ts';
 import { notifyUsers } from '../src/domain/notify.ts';
 import { mailConfigFromEnv } from '../src/mail/queue.ts';
 import { NOW } from './helpers.ts';
@@ -166,7 +167,7 @@ describe('правки за аудитом 2026-12-21', () => {
   it('Скринька демо на відкритому стенді: гість-адміністратор не бачить листів справжніх учасників', async () => {
     const u = upsertParticipant(db, { full_name: 'Тест Учасник', email: 'mailbox@example.com', roles: ['customer'] } as any);
     const uid = typeof u === 'string' ? u : (u as any).id;
-    notifyUsers(db, [uid], { template: 'invite', subject: 'Лист учаснику', lines: ['Особисте посилання'] } as any);
+    notifyUsers(db, SYSTEM_ACTOR, [uid], { template: 'invite', subject: 'Лист учаснику', lines: ['Особисте посилання'] } as any);
     const pub = createApp(db, { basePath: '/booking', publicUrl: 'https://example.test/booking', backupDir, secureCookie: false, guestStandAdmin: false, mail: mailConfigFromEnv({}), sender: null });
     const get = async (q: string) => pub.request(`/booking/api/demo/outbox${q}`, { headers: { cookie: adm } });
     const adm = (await pub.request('/booking/api/auth/guest', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ persona_id: 'u-admin' }) })).headers.get('set-cookie')!.split(';')[0];
@@ -185,8 +186,8 @@ describe('правки за аудитом 2026-12-21', () => {
     const adminMail = db.all<{ id: string }>(`SELECT id FROM notifications WHERE user_id = 'u-admin'`).map((n) => n.id);
     expect(own.some((m) => adminMail.includes(m.id))).toBe(false);
     const adm = await login('u-admin');
-    notifyUsers(db, ['u-catering'], { template: 'test', subject: 'Лист кейтерингу', lines: ['Текст'] });
-    notifyUsers(db, ['u-admin'], { template: 'test', subject: 'Лист адміністратору', lines: ['Текст'] });
+    notifyUsers(db, SYSTEM_ACTOR, ['u-catering'], { template: 'test', subject: 'Лист кейтерингу', lines: ['Текст'] });
+    notifyUsers(db, SYSTEM_ACTOR, ['u-admin'], { template: 'test', subject: 'Лист адміністратору', lines: ['Текст'] });
     const mine = (await call('listOutbox', '/demo/outbox?limit=200', { cookie: cat })).data as any[];
     expect(mine.map((m) => m.subject)).toContain('Лист кейтерингу');
     expect(mine.map((m) => m.subject)).not.toContain('Лист адміністратору');

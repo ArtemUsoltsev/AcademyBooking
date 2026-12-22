@@ -2,13 +2,14 @@
 // Тут лише читання з бази й виклики правил домену; самі правила — у src/domain.
 import { applyPlacement, dayPlacement, placementOptions } from '../domain/placement.ts';
 import { newId, parse, type Db } from '../db/db.ts';
-import { can, need, ROLE_LABELS, type Actor, type Role } from '../domain/access.ts';
+import { can, need, ROLE_LABELS, SYSTEM_ACTOR, type Actor, type Role } from '../domain/access.ts';
 import { actorFromSession, createSession, isStandAdmin, loginByLink, loginGuest, logout, switchRole } from '../domain/auth.ts';
 import {
   approveBooking, cancelBooking, copyBooking, createBooking, decideChange, extendHold, holdBooking, previewOutcome,
   rejectBooking, requestChange, submitBooking, updateBooking, type BookingRow,
 } from '../domain/bookings.ts';
 import { ApiError, badState, notFound } from '../domain/errors.ts';
+import { peopleMask } from '../domain/privacy.ts';
 import { exportXlsx, type ExportCut } from '../domain/exportXlsx.ts';
 import { tick } from '../domain/jobs.ts';
 import { audit } from '../domain/journal.ts';
@@ -71,6 +72,8 @@ const standAdmin = (ctx: Ctx) => {
     throw new ApiError(403, 'stand_admin_only', 'Керувати стендом може адміністратор, що увійшов за особистим посиланням');
   return a;
 };
+/** Гість стенду (вхід без особистого посилання) не бачить імен і контактів справжніх учасників. На локальному запуску — бачить. */
+export const hidesPeople = (ctx: Ctx) => ctx.actor?.sessionVia === 'guest' && !(ctx.cfg.guestStandAdmin && ctx.actor.roles.includes('admin'));
 const bool = (v: unknown) => v === true || v === 'true' || v === 1;
 const list = (v: unknown) => (typeof v === 'string' && v ? v.split(',').map((x) => x.trim()).filter(Boolean) : Array.isArray(v) ? v : []);
 const inList = (prefix: string, xs: string[], p: Record<string, any>) => {
@@ -115,14 +118,17 @@ export function queryBookings(db: Db, a: Actor, f: BookingQuery) {
   if (!can(a, 'booking.view.all'))
     w.push(can(a, 'booking.view.own_company') ? '(b.company_id = $co OR b.created_by = $me OR b.responsible_user_id = $me)' : '(b.created_by = $me OR b.responsible_user_id = $me)');
   if (f.status?.length) w.push(`b.status IN (${inList('st', f.status, p)})`);
-  if (f.from) { w.push('fs >= $from'); p.from = dayStart(f.from); }
-  if (f.to) { w.push('fs < $to'); p.to = nextDayStart(f.to); }
+  // період — за будь-яким днем заходу: дводенний тренінг видно і на другий день
+  let during = '';
+  if (f.from) { during += ' AND s.end_at > $from'; p.from = dayStart(f.from); }
+  if (f.to) { during += ' AND s.start_at < $to'; p.to = nextDayStart(f.to); }
+  if (during) w.push('fs IS NOT NULL');
   if (f.company_id) { w.push('b.company_id = $company'); p.company = f.company_id; }
   if (f.room_id) { w.push('EXISTS (SELECT 1 FROM booking_slots s WHERE s.booking_id = b.id AND s.room_id = $room)'); p.room = f.room_id; }
   if (f.mine) w.push('(b.created_by = $me OR b.responsible_user_id = $me)');
   if (f.needs_action) w.push(`(b.status = 'pending' OR (b.status = 'tentative' AND b.needs_review = 1) OR (b.status IN ('confirmed','tentative') AND EXISTS (SELECT 1 FROM change_requests cr WHERE cr.booking_id = b.id AND cr.status = 'pending')))`);
-  if (f.q) { w.push('(b.title LIKE $q OR b.number LIKE $q OR b.responsible_name LIKE $q)'); p.q = `%${f.q}%`; }
-  const base = `FROM (SELECT b.*, (SELECT MIN(start_at) FROM booking_slots s WHERE s.booking_id = b.id) AS fs FROM bookings b) b WHERE ${w.join(' AND ')}`;
+  if (f.q) { w.push('(ulower(b.title) LIKE $q OR ulower(b.number) LIKE $q OR ulower(b.responsible_name) LIKE $q)'); p.q = `%${f.q.toLowerCase()}%`; }
+  const base = `FROM (SELECT b.*, (SELECT MIN(start_at) FROM booking_slots s WHERE s.booking_id = b.id${during}) AS fs FROM bookings b) b WHERE ${w.join(' AND ')}`;
   const order = f.order === 'respond_by' ? 'b.respond_by IS NULL, b.respond_by, fs' : f.order === 'start_asc' ? 'fs IS NULL, fs' : 'fs DESC';
   const total = db.get<{ n: number }>(`SELECT COUNT(*) n ${base}`, p)!.n;
   const items = db.all<BookingRow>(`SELECT b.* ${base} ORDER BY ${order} LIMIT $limit OFFSET $offset`, { ...p, limit: f.limit ?? 100, offset: f.offset ?? 0 });
@@ -346,8 +352,9 @@ export const handlers: Record<string, Handler> = {
     const all = can(a, 'users.manage') || can(a, 'booking.view.all');
     const rows = ctx.db.all<any>(`SELECT * FROM users WHERE is_active = 1 AND kind <> 'system'
         AND ($all = 1 OR company_id = $co) AND ($company IS NULL OR company_id = $company)
-        AND ($q IS NULL OR full_name LIKE $q OR email LIKE $q) ORDER BY full_name LIMIT 200`,
-      { all: all ? 1 : 0, co: a.companyId, company: ctx.query.company_id ?? null, q: ctx.query.q ? `%${ctx.query.q}%` : null });
+        AND ($guest = 0 OR kind <> 'participant')
+        AND ($q IS NULL OR ulower(full_name) LIKE $q OR ulower(email) LIKE $q) ORDER BY full_name LIMIT 200`,
+      { all: all ? 1 : 0, guest: hidesPeople(ctx) ? 1 : 0, co: a.companyId, company: ctx.query.company_id ?? null, q: ctx.query.q ? `%${ctx.query.q.toLowerCase()}%` : null });
     return rows.map((u) => ({
       id: u.id, full_name: u.full_name, email: u.email, phone: u.phone, position: u.position, company_id: u.company_id,
       roles: ctx.db.all<{ role: Role }>('SELECT role FROM user_roles WHERE user_id = $u', { u: u.id }).map((r) => r.role),
@@ -426,7 +433,8 @@ export const handlers: Record<string, Handler> = {
     const a = A(ctx);
     const b = ctx.body;
     // замовник може подати заявку з конфліктом або без залу — їх розв'яже адміністратор; той, хто підтверджує одразу, бачить конфлікт як блок
-    const res = new Rules(ctx.db).check({ ...b, exclude_booking_id: b.exclude_booking_id ?? null, soft_conflicts: !can(a, 'booking.auto_confirm_always') });
+    const own = b.exclude_booking_id ? ctx.db.all<{ start_at: string }>(`SELECT s.start_at FROM booking_slots s JOIN bookings b ON b.id = s.booking_id WHERE b.id = $id AND b.status <> 'draft'`, { id: b.exclude_booking_id }) : [];
+    const res = new Rules(ctx.db).check({ ...b, started: own.map((s) => s.start_at), exclude_booking_id: b.exclude_booking_id ?? null, soft_conflicts: !can(a, 'booking.auto_confirm_always') });
     const needsAdmin = res.violations.some((v) => v.resolvable || v.code === 'ROOM_UNASSIGNED');
     const outcome = previewOutcome(ctx.db, a, { event_kind: b.event_kind ?? 'internal', slots: res.slots }, needsAdmin);
     return { ...res, outcome };
@@ -577,7 +585,7 @@ export const handlers: Record<string, Handler> = {
   cancelServiceRequest: (ctx) => {
     const a = A(ctx);
     need(a, 'service.manage');
-    ctx.db.tx(() => cancelRequest(ctx.db, a, ctx.params.id, ctx.body?.reason || 'Скасовано адміністратором'));
+    ctx.db.tx(() => cancelRequest(ctx.db, a, ctx.params.id, ctx.body?.reason || 'Скасовано адміністратором', { byHand: true }));
     return serviceRequestView(getRequestRow(ctx.db, ctx.params.id));
   },
 
@@ -690,7 +698,7 @@ export const handlers: Record<string, Handler> = {
     ctx.db.tx(() => {
       ctx.db.insert('delegations', { id, from_user_id: a.userId, to_user_id: b.to_user_id, valid_from: from, valid_to: to, comment: b.comment ?? null, created_at: nowIso() });
       audit(ctx.db, a, { category: 'delegation', action: 'created', entityType: 'delegation', entityId: id, summary: `Доручено права адміністратора: ${userName(ctx.db, b.to_user_id)}, з ${kyiv(from).toFormat('dd.MM о HH:mm')} до ${kyiv(to).toFormat('dd.MM о HH:mm')}` });
-      notifyUsers(ctx.db, [b.to_user_id], {
+      notifyUsers(ctx.db, a, [b.to_user_id], {
         template: 'delegation', subject: 'Вам доручено права адміністратора',
         lines: [`${a.name} доручає вам права адміністратора з ${kyiv(from).toFormat('dd.MM о HH:mm')} до ${kyiv(to).toFormat('dd.MM о HH:mm')}.`, 'Ваші дії в сервісі буде позначено «за дорученням».'],
         button: { label: 'Відкрити «Сьогодні»', path: '/today' },
@@ -736,9 +744,10 @@ export const handlers: Record<string, Handler> = {
     const q = ctx.query;
     const p: Record<string, any> = {
       et: q.entity_type ?? null, ei: q.entity_id ?? null, ac: q.actor_id ?? null, cat: q.category ?? null,
-      from: q.from ? dayStart(q.from) : null, to: q.to ? nextDayStart(q.to) : null,
+      from: q.from ? dayStart(q.from) : null, to: q.to ? nextDayStart(q.to) : null, guest: hidesPeople(ctx) ? 1 : 0,
     };
-    const where = `($et IS NULL OR a.entity_type = $et) AND ($ei IS NULL OR a.entity_id = $ei) AND ($ac IS NULL OR a.actor_id = $ac) AND ($cat IS NULL OR a.category = $cat)
+    // записи про учасників стенду й входи за посиланнями гостю не показуємо
+    const where = `($guest = 0 OR a.category NOT IN ('demo','access')) AND ($et IS NULL OR a.entity_type = $et) AND ($ei IS NULL OR a.entity_id = $ei) AND ($ac IS NULL OR a.actor_id = $ac) AND ($cat IS NULL OR a.category = $cat)
       AND ($from IS NULL OR a.at >= $from) AND ($to IS NULL OR a.at < $to)`;
     const total = ctx.db.get<{ n: number }>(`SELECT COUNT(*) n FROM audit a WHERE ${where}`, p)!.n;
     const items = ctx.db.all<any>(`SELECT a.*, u.full_name AS actor_name, o.full_name AS behalf FROM audit a LEFT JOIN users u ON u.id = a.actor_id LEFT JOIN users o ON o.id = a.on_behalf_of
@@ -755,7 +764,7 @@ export const handlers: Record<string, Handler> = {
   exportReport: async (ctx) => {
     const a = A(ctx);
     need(a, 'reports.export');
-    const f = await exportXlsx(ctx.db, a, ctx.params.cut as ExportCut, statsFilter(ctx.query));
+    const f = await exportXlsx(ctx.db, a, ctx.params.cut as ExportCut, statsFilter(ctx.query), hidesPeople(ctx) ? peopleMask(ctx.db) : undefined);
     audit(ctx.db, a, { category: 'reports', action: 'export', entityType: 'report', entityId: ctx.params.cut, summary: `Вивантажено ${quote(EXPORT_CUT[ctx.params.cut] ?? ctx.params.cut)} за ${kyiv(ctx.query.from + 'T12:00:00Z').toFormat('dd.MM.yyyy')}–${kyiv(ctx.query.to + 'T12:00:00Z').toFormat('dd.MM.yyyy')}` });
     return new FileResult(f.buffer, f.filename, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   },
@@ -767,9 +776,15 @@ export const handlers: Record<string, Handler> = {
     if (!r) throw notFound('Зал');
     const now = nowIso();
     const today = kyivDate(now);
-    const rows = db.all<any>(`SELECT s.start_at, s.end_at, b.title FROM booking_slots s JOIN bookings b ON b.id = s.booking_id
-        WHERE s.room_id = $r AND b.status IN ('confirmed','completed','tentative') AND s.start_at < $to AND s.end_at > $from ORDER BY s.start_at`,
-      { r: r.id, from: dayStart(today), to: nextDayStart(today) });
+    // зал зайнятий і тоді, коли заброньовано ціле, його частину чи суміжний зал: табло не має казати «вільно»
+    const p: Record<string, any> = { from: dayStart(today), to: nextDayStart(today) };
+    const related = new Rules(db).conflictingRooms(r.id);
+    const rows = db.all<any>(`SELECT s.start_at, s.end_at, s.room_id, b.title, o.name AS room_name FROM booking_slots s JOIN bookings b ON b.id = s.booking_id JOIN rooms o ON o.id = s.room_id
+        WHERE s.room_id IN (${inList('r', [...related.keys()], p)}) AND b.status IN ('confirmed','completed','tentative') AND s.start_at < $to AND s.end_at > $from ORDER BY s.start_at`, p)
+      .map((x) => {
+        const kind = related.get(x.room_id);
+        return { ...x, title: kind === 'same' ? x.title : kind === 'parent' || kind === 'child' ? `${x.title} (${x.room_name})` : `Зайнято через захід у залі ${quote(x.room_name)}` };
+      });
     const current = rows.find((x) => x.start_at <= now && x.end_at > now) ?? null;
     const next = rows.find((x) => x.start_at > now);
     return {
@@ -790,7 +805,7 @@ export const handlers: Record<string, Handler> = {
     db.tx(() => {
       db.insert('issue_reports', { id, room_id: r.id, equipment_item_id: eq?.id ?? null, source: 'display', comment: ctx.body.comment ?? null, status: 'new', created_at: nowIso() });
       if (eq) db.run(`UPDATE equipment_items SET status = 'reported', status_changed_at = $n WHERE id = $id AND status = 'working'`, { n: nowIso(), id: eq.id });
-      notifyUsers(db, [...providerIds(db, 'tech'), ...adminIds(db)], {
+      notifyUsers(db, ctx.actor ?? { ...SYSTEM_ACTOR, via: 'display' }, [...providerIds(db, 'tech'), ...adminIds(db)], {
         template: 'issue_reported', subject: `Несправність у залі ${r.name}${eq ? ': ' + eq.name : ''}`,
         lines: [`З табло біля залу ${quote(r.name)} повідомили про несправність${eq ? `: ${eq.name}` : ''}.`, ...(ctx.body.comment ? [`Коментар: ${ctx.body.comment}`] : [])],
         button: { label: 'Відкрити повідомлення', path: '/rooms?tab=equipment' }, entity: { type: 'issue', id },
@@ -843,7 +858,7 @@ export const handlers: Record<string, Handler> = {
           ${own && !who ? `OR (n.user_id IS NULL AND n.entity_type = 'service_request' AND EXISTS (SELECT 1 FROM service_requests r JOIN service_types t ON t.id = r.service_type_id WHERE r.id = n.entity_id AND t.code IN (${own})))` : ''})
         ORDER BY n.created_at DESC LIMIT $l`, p);
     return rows.map((n) => {
-      const m = renderNotification(ctx.db, ctx.cfg.mail, n, false);
+      const m = renderNotification(ctx.cfg.mail, n);
       return { id: n.id, to_name: n.full_name, to_email: n.to_email, subject: n.subject, html: m.html, text: m.text, created_at: n.created_at, mail_status: n.mail_status };
     });
   },

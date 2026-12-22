@@ -1775,6 +1775,7 @@ export interface components {
             service_code?: string;
             name?: string;
             contact_name?: string | null;
+            /** Format: email */
             email?: string | null;
             phone?: string | null;
             note?: string | null;

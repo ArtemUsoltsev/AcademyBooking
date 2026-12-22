@@ -184,7 +184,7 @@ describe('видимість і фонові правила', () => {
     tick(db);
     expect(getBooking(db, id)!.status).toBe('completed');
   });
-  it('справжній лист ставиться в чергу лише учаснику стенду і лише з увімкненим перемикачем', () => {
+  it('справжній лист ставиться в чергу лише учаснику стенду, з увімкненим перемикачем і за дією учасника, а не гостя', () => {
     const db = freshDb();
     db.insert('users', { id: 'p-1', full_name: 'Учасник Тестовий', email: 'p1@example.com', company_id: 'co-academy', kind: 'participant', created_at: NOW });
     db.insert('user_roles', { user_id: 'p-1', role: 'admin' });
@@ -193,7 +193,10 @@ describe('видимість і фонові правила', () => {
     expect(db.all(`SELECT * FROM notifications WHERE mail_status = 'queued'`)).toHaveLength(0);
     db.run(`INSERT INTO meta(key, value) VALUES ('real_mail', '1')`);
     const id2 = createBooking(db, customer(db), { title: 'Ще', event_format: 'Нарада', participants: 5, slots: [slot('room-excellence', D, '10:00', '11:00')] });
-    submitBooking(db, customer(db), id2, {});
+    submitBooking(db, { ...customer(db), sessionVia: 'guest' }, id2, {});
+    expect(db.all(`SELECT * FROM notifications WHERE mail_status = 'queued'`)).toHaveLength(0);
+    const id3 = createBooking(db, customer(db), { title: 'І ще', event_format: 'Нарада', participants: 5, slots: [slot('room-excellence', D, '14:00', '15:00')] });
+    submitBooking(db, { ...customer(db), sessionVia: 'invite' }, id3, { acknowledge_warnings: true });
     const q = db.all<any>(`SELECT * FROM notifications WHERE mail_status = 'queued'`);
     expect(q.map((n) => n.user_id)).toEqual(['p-1']);
     expect(kyiv(q[0].mail_next_at).isValid).toBe(true);

@@ -17,6 +17,8 @@ export class Db {
     this.raw.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
     this.raw.exec(schema);
     this.migrate();
+    // LIKE і lower() у SQLite зводять регістр лише для латиниці; для пошуку кирилицею — своя функція
+    this.raw.function('ulower', { deterministic: true }, (s) => (s == null ? null : String(s).toLowerCase()));
   }
 
   /** Нові стовпці для баз, створених старішою схемою (CREATE TABLE IF NOT EXISTS їх не додає). */
@@ -31,6 +33,7 @@ export class Db {
       ['service_requests', 'channel', "TEXT CHECK (channel IN ('service','supplier'))"],
       ['service_requests', 'supplier_id', 'TEXT'],
       ['service_requests', 'ordered_at', 'TEXT'],
+      ['service_requests', 'cancelled_by_hand', 'INTEGER NOT NULL DEFAULT 0'],
     ];
     for (const [t, c, def] of add) {
       const cols = this.raw.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[];

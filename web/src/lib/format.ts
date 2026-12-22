@@ -59,6 +59,22 @@ export function until(iso?: string | null) {
   if (days === 1) return `завтра до ${t.toFormat('HH:mm')}`;
   return `до ${at(iso)}`;
 }
+/**
+ * Обслуговування залу: чи закритий він у цей проміжок. Без дат — закритий безстроково.
+ * Зал зі статусом «обслуговування» з наступного тижня сьогодні ще можна бронювати.
+ */
+type Closable = { status?: string; maintenance?: { from?: string | null; to?: string | null } | null };
+export function closedDuring(r: Closable, start: string, end: string) {
+  if (r.status !== 'maintenance') return false;
+  const { from, to } = r.maintenance ?? {};
+  return (!from || new Date(from) < new Date(end)) && (!to || new Date(to) > new Date(start));
+}
+/** Для каталогу й картки: `now` — закритий зараз, `soon` — закриється пізніше, null — у роботі або обслуговування вже минуло. */
+export function maintenanceState(r: Closable): 'now' | 'soon' | null {
+  const now = new Date().toISOString();
+  if (closedDuring(r, now, now)) return 'now';
+  return r.status === 'maintenance' && r.maintenance?.from && r.maintenance.from > now ? 'soon' : null;
+}
 export const isPast = (iso?: string | null) => !!iso && kyiv(iso) < nowKyiv();
 
 export function plural(n: number, one: string, few: string, many: string) {

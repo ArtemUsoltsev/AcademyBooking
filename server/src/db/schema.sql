@@ -297,6 +297,7 @@ CREATE TABLE IF NOT EXISTS service_requests (
   channel TEXT CHECK (channel IN ('service','supplier')),   -- як замовлено: через Д.Сервіс (служба виконує) чи листом напряму постачальнику
   supplier_id TEXT REFERENCES suppliers(id),
   ordered_at TEXT,                                          -- коли лист-замовлення пішов постачальнику
+  cancelled_by_hand INTEGER NOT NULL DEFAULT 0,             -- адміністратор скасував сам: не створювати знову, доки потреба та сама
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS sr_booking ON service_requests(booking_id);

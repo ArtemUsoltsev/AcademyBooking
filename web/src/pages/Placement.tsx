@@ -81,7 +81,7 @@ export function Placement() {
   const items = (p?.items ?? []) as Item[];
   const moves = (p?.moves ?? []) as Move[];
   const unplaced = (p?.unplaced ?? []) as Unplaced[];
-  const byBooking = useMemo(() => new Map(items.map((i) => [i.booking_id!, i])), [items]);
+  const byBooking = useMemo(() => new Map(items.map((i) => [i.booking_id!, i])), [items]); // лише для назв: у заявки може бути кілька слотів на день
   const bySlot = useMemo(() => new Map(items.map((i) => [i.slot_id!, i])), [items]);
   const roomOf = (m: Move) => pins.get(m.slot_id!) ?? m.to_room_id!;
   const chosen = moves.filter((m) => !off.has(m.slot_id!));
@@ -104,8 +104,8 @@ export function Placement() {
     return n;
   });
 
-  const pendingChosen = chosen.filter((m) => byBooking.get(m.booking_id!)?.status === 'pending');
-  const lettersChosen = chosen.filter((m) => ['confirmed', 'tentative'].includes(byBooking.get(m.booking_id!)?.status ?? ''));
+  const pendingChosen = chosen.filter((m) => bySlot.get(m.slot_id!)?.status === 'pending');
+  const lettersChosen = chosen.filter((m) => ['confirmed', 'tentative'].includes(bySlot.get(m.slot_id!)?.status ?? ''));
 
   async function run(list: ApplyMove[], what: string) {
     const pend = list.filter((m) => bySlot.get(m.slot_id)?.status === 'pending').length;
@@ -191,7 +191,7 @@ export function Placement() {
                   <thead><tr><th><span className="sr-only">Перенести</span></th><th>Захід</th><th>Учасників</th><th>Час</th><th>Зараз</th><th>Пропонуємо</th><th>Чому</th></tr></thead>
                   <tbody>
                     {moves.map((m) => {
-                      const it = byBooking.get(m.booking_id!);
+                      const it = bySlot.get(m.slot_id!);
                       const on = !off.has(m.slot_id!);
                       const opts = m.options ?? [];
                       return (
@@ -262,7 +262,7 @@ export function Placement() {
             <Panel title="Не вміщаються цього дня">
               <ul className="place-list">
                 {unplaced.map((u) => {
-                  const it = byBooking.get(u.booking_id!);
+                  const it = bySlot.get(u.slot_id!);
                   const taken = u.taken_by ?? [];
                   return (
                     <li key={u.slot_id}>

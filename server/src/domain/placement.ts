@@ -2,13 +2,13 @@
 // за кількістю людей і часом, з поділом Big Idea на 218.1–3 і Unity на дві половини. Заявки без залу теж розміщуються тут.
 // Пропозиція нічого не змінює; «застосувати» переносить вибрані заходи звичайним шляхом зміни бронювання (з журналом і листами).
 // Адміністратор керує пропозицією: `keep` — лишити захід на місці, `pin` — свій зал для заходу; решта перераховується навколо.
-import type { Db } from '../db/db.ts';
+import { parse, type Db } from '../db/db.ts';
 import { can, type Actor } from './access.ts';
 import { approveBooking, getSlots, updateBooking } from './bookings.ts';
 import { ApiError } from './errors.ts';
 import { Rules } from './rules.ts';
 import { getSettings } from './settings.ts';
-import { addMinutes, atKyiv, kyiv, overlaps, WorkCalendar } from './time.ts';
+import { addMinutes, atKyiv, kyiv, kyivDate, overlaps, WorkCalendar } from './time.ts';
 
 interface Item {
   slot_id: string; booking_id: string; number: string; title: string; status: string; company_short_name: string | null;
@@ -217,14 +217,27 @@ export function applyPlacement(db: Db, a: Actor, moves: Move[], opts: { approve?
     const status = new Map([...bookings.keys()].map((id) => [id, db.get<{ status: string }>('SELECT status FROM bookings WHERE id = $id', { id })!.status]));
     for (const id of target.keys()) db.run('UPDATE booking_slots SET room_id = NULL WHERE id = $id', { id });
     const shift = (iso: string, date?: string | null) => (date ? atKyiv(date, hm(iso)) : iso);
+    /** Захід переїхав на інший день — кава й обід їдуть разом з ним, на той самий час. */
+    const movedItems = (b: { id: string; slots: ReturnType<typeof getSlots> }) => {
+      if (!b.slots.some((x) => target.get(x.id)?.date)) return {};
+      const items = parse<any[]>(db.get<{ items_json: string }>('SELECT items_json FROM bookings WHERE id = $id', { id: b.id })!.items_json, []);
+      return { items: items.map((i) => {
+        if (!i.serve_at) return i;
+        const at = new Date(i.serve_at).toISOString();
+        const slot = b.slots.find((x) => x.start_at <= at && at <= x.end_at) ?? b.slots.find((x) => kyivDate(x.start_at) === kyivDate(at));
+        const date = slot && target.get(slot.id)?.date;
+        return date ? { ...i, serve_at: atKyiv(date, hm(at)) } : i;
+      }) };
+    };
     for (const b of bookings.values())
       updateBooking(db, a, b.id, {
+        ...movedItems(b),
         slots: b.slots.map((x) => {
           const m = target.get(x.id);
           return { room_id: m?.room_id ?? x.room_id, start_at: shift(x.start_at, m?.date), end_at: shift(x.end_at, m?.date), participants: x.participants };
         }),
         acknowledge_warnings: true,
-      } as any);
+      } as any, { oldSlots: b.slots });
 
     const approved: string[] = [];
     const stillPending: { booking_id: string; title: string; reason: string }[] = [];
@@ -236,7 +249,7 @@ export function applyPlacement(db: Db, a: Actor, moves: Move[], opts: { approve?
         catch (e) {
           if (!(e instanceof ApiError)) throw e;
           const title = db.get<{ title: string }>('SELECT title FROM bookings WHERE id = $id', { id })!.title;
-          const v = (e.details as any)?.violations?.find((x: any) => x.level === 'error');
+          const v = (e.details as any)?.violations?.find((x: any) => x.level === 'block');
           stillPending.push({ booking_id: id, title, reason: v?.message ?? e.message });
         }
       }

@@ -7,7 +7,10 @@ import type { Db } from './db/db.ts';
 import { actorFromSession, SESSION_COOKIE } from './domain/auth.ts';
 import { ApiError } from './domain/errors.ts';
 import { check, contractText, operations } from './http/contract.ts';
-import { FileResult, handlers, type AppConfig, type Ctx } from './http/handlers.ts';
+import { peopleMask } from './domain/privacy.ts';
+import { FileResult, handlers, hidesPeople, type AppConfig, type Ctx } from './http/handlers.ts';
+
+const LOGIN = ['loginGuest', 'loginInvite', 'loginLink'];
 
 export function missingHandlers() {
   return operations().map((o) => o.id).filter((id) => !handlers[id]);
@@ -81,7 +84,9 @@ export function createApp(db: Db, cfg: AppConfig, webDir?: string) {
           'content-disposition': `attachment; filename="${result.filename}"`,
         });
       if (op.successStatus === 204 || op.successStatus === 202) return c.body(null, op.successStatus as 204);
-      return c.json(result as object, op.successStatus as 200);
+      // вхід за посиланням відповідає вже новій особі, решта — тій, що питала: гостю прибираємо дані справжніх людей
+      const safe = hidesPeople(ctx) && !LOGIN.includes(op.id) ? peopleMask(db)(result) : result;
+      return c.json(safe as object, op.successStatus as 200);
     });
   }
   app.all(`${api}/*`, (c) => c.json({ code: 'not_found', message: 'Такої операції немає в контракті' }, 404));
