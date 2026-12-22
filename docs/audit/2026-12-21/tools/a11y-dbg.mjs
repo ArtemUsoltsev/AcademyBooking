@@ -1,0 +1,12 @@
+import { chromium, loginAs } from './pw.mjs';
+const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 1366, height: 768 } });
+await loginAs(ctx, 8804, 'u-admin'); const page = await ctx.newPage();
+await page.goto('http://localhost:8804/booking/today', { waitUntil: 'networkidle' });
+console.log(await page.evaluate(() => [location.href, document.querySelectorAll('a,button').length, document.hasFocus()]));
+await page.keyboard.press('Tab');
+console.log(await page.evaluate(() => [document.activeElement?.outerHTML.slice(0, 100), document.hasFocus()]));
+await page.locator('a').first().focus();
+console.log(await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 100)));
+await page.keyboard.press('Tab');
+console.log(await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 100)));
+await b.close();

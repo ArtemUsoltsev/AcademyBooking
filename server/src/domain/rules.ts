@@ -3,6 +3,7 @@
 import { parse, type Db } from '../db/db.ts';
 import { checkMeals } from './meals.ts';
 import { getSettings, type Settings } from './settings.ts';
+import { Hall, hall, eventsText, personsText, quote, seatsText, upToPersonsText, workDaysText } from './text.ts';
 import { addMinutes, atKyiv, clock, kyiv, kyivDate, overlaps, WorkCalendar } from './time.ts';
 
 export interface SlotDraft {
@@ -145,27 +146,27 @@ export class Rules {
       const same = existing.filter((e) => e.room_id === room.id && overlaps(e.start_at, e.end_at, slot.start_at, slot.end_at));
       const people = same.reduce((n, e) => n + (e.participants ?? e.booking_participants), 0);
       if (same.length >= room.max_parallel)
-        out.push({ code: 'SHARED_LIMIT', level: 'block', message: `${room.name}: у цей час уже ${same.length} заходи, більше ${room.max_parallel} не можна` });
+        out.push({ code: 'SHARED_LIMIT', level: 'block', message: `${Hall(room.name)}: у цей час там уже ${eventsText(same.length)}, а одночасно можна не більше ${room.max_parallel}` });
       else if (people + participants > room.capacity)
-        out.push({ code: 'SHARED_CAPACITY', level: 'block', message: `${room.name}: понад ${room.capacity} осіб разом. У цей час там уже ${people} осіб` });
+        out.push({ code: 'SHARED_CAPACITY', level: 'block', message: `${Hall(room.name)}: разом вийде понад ${personsText(room.capacity)}. У цей час там уже ${personsText(people)}` });
       else if (same.length > 0)
-        out.push({ code: 'SHARED_PARALLEL', level: 'warn', message: `${room.name} — спільний простір: у цей час уже ${same.length} ${same.length === 1 ? 'захід' : 'заходи'}, разом ${people + participants} з ${room.capacity} осіб` });
+        out.push({ code: 'SHARED_PARALLEL', level: 'warn', message: `${Hall(room.name)} — спільний простір: у цей час там уже ${eventsText(same.length)}, разом буде ${people + participants} з ${personsText(room.capacity)}` });
     }
 
     for (const e of existing) {
       const kind = related.get(e.room_id)!;
       if (kind === 'same' && room.max_parallel > 1) continue;
       const other = this.rooms.get(e.room_id)!;
-      const span = `${fmtTime(e.blocked_from)}–${fmtTime(e.blocked_to)}`;
+      const span = `з ${fmtTime(e.blocked_from)} до ${fmtTime(e.blocked_to)}`;
       if (kind === 'same')
         out.push({ code: 'OVERLAP', level: 'block', conflict_booking_id: e.booking_id,
-          message: `${room.name} зайнята ${fmtDate(e.start_at)} ${span} разом з буфером` });
+          message: `${Hall(room.name)} зайнятий ${fmtDate(e.start_at)} з ${fmtTime(e.blocked_from)} до ${fmtTime(e.blocked_to)}, разом з часом на підготовку й прибирання` });
       else if (kind === 'parent' || kind === 'child')
         out.push({ code: 'RELATED_BUSY', level: 'block', conflict_booking_id: e.booking_id,
-          message: kind === 'parent' ? `${room.name} недоступна: зайнята вся ${other.name} (${span})` : `${room.name} недоступна: зайнята секція ${other.name} (${span})` });
+          message: kind === 'parent' ? `${Hall(room.name)} недоступний: заброньовано весь ${hall(other.name)} (${span})` : `${Hall(room.name)} недоступний: заброньовано його частину ${quote(other.name)} (${span})` });
       else
         out.push({ code: 'RELATED_BUSY', level: 'block', conflict_booking_id: e.booking_id,
-          message: `${room.name} недоступна через ${other.name} (${span})` });
+          message: `${Hall(room.name)} недоступний: заброньовано суміжний ${hall(other.name)} (${span})` });
     }
     return out;
   }
@@ -226,7 +227,7 @@ export class Rules {
         if (s.end_at <= s.start_at) v.push({ code: 'END_BEFORE_START', level: 'block', message: 'Кінець має бути пізніше за початок', ...at });
         else if (!input.allow_past && s.start_at < now) v.push({ code: 'IN_PAST', level: 'block', message: 'Початок уже минув', ...at });
         v.push(input.soft_conflicts
-          ? { code: 'ROOM_UNASSIGNED', level: 'warn', message: `Зал підбере адміністратор під ${people} осіб`, ...at }
+          ? { code: 'ROOM_UNASSIGNED', level: 'warn', message: `Зал підбере адміністратор: потрібно місце на ${seatsText(people)}`, ...at }
           : { code: 'ROOM_UNASSIGNED', level: 'block', message: 'Зал не призначено: оберіть зал перед погодженням', ...at });
         if (this.isAfterHours(s.start_at, s.end_at)) afterHours = true;
         return;
@@ -244,14 +245,14 @@ export class Rules {
       if (!input.allow_past && s.start_at < now) v.push({ code: 'IN_PAST', level: 'block', message: 'Початок уже минув', ...at });
       if (room.kind !== 'bookable') v.push({ code: 'ROOM_NOT_BOOKABLE', level: 'block', message: `${room.name} — робочий кабінет, його не бронюють`, ...at });
       if (this.inMaintenance(room, s.start_at, s.end_at))
-        v.push({ code: 'ROOM_MAINTENANCE', level: 'block', message: `${room.name} на обслуговуванні${room.maintenance_note ? ': ' + room.maintenance_note : ''}`, ...at });
+        v.push({ code: 'ROOM_MAINTENANCE', level: 'block', message: `${Hall(room.name)} на обслуговуванні${room.maintenance_note ? ': ' + room.maintenance_note : ''}`, ...at });
 
       // інші слоти цієї ж заявки в тих самих або пов'язаних залах
       const rel = this.conflictingRooms(s.room_id);
       slots.forEach((o, j) => {
         if (j <= i || !o.room_id || !rel.has(o.room_id) || (room.max_parallel > 1 && o.room_id === s.room_id)) return;
         if (overlaps(s.blocked_from, s.blocked_to, o.blocked_from, o.blocked_to))
-          v.push({ code: 'SELF_OVERLAP', level: 'block', message: `Слоти ${i + 1} і ${j + 1} цієї заявки перетинаються`, ...at });
+          v.push({ code: 'SELF_OVERLAP', level: 'block', message: `День ${i + 1} і день ${j + 1} цієї заявки перетинаються в часі`, ...at });
       });
 
       const conflicts = this.slotConflicts(s, people, input.exclude_booking_id);
@@ -264,15 +265,15 @@ export class Rules {
       for (const r of this.relations.filter((x) => x.kind === 'requires' && x.room_id === s.room_id)) {
         const need = this.rooms.get(r.related_room_id);
         const covered = slots.some((o) => o.room_id === r.related_room_id && o.start_at <= s.start_at && o.end_at >= s.end_at);
-        if (!covered) v.push({ code: 'REQUIRES_MISSING', level: 'block', message: `${room.name} бронюється лише разом з ${need?.name ?? 'пов\'язаним залом'} на той самий час`, ...at });
+        if (!covered) v.push({ code: 'REQUIRES_MISSING', level: 'block', message: `${Hall(room.name)} бронюють лише разом із ${need ? 'залом ' + quote(need.name) : 'пов\'язаним залом'} на той самий час`, ...at });
       }
 
       // місткість і розстановка
-      if (people > room.capacity) v.push({ code: 'CAPACITY_EXCEEDED', level: 'warn', message: `${room.name}: ${people} осіб при місткості ${room.capacity}`, ...at });
+      if (people > room.capacity) v.push({ code: 'CAPACITY_EXCEEDED', level: 'warn', message: `У залі ${quote(room.name)} місця на ${seatsText(room.capacity)}, а учасників ${people}`, ...at });
       if (input.layout_type) {
         const lay = this.db.get<{ capacity: number }>('SELECT capacity FROM room_layouts WHERE room_id = $r AND layout_type = $l', { r: room.id, l: input.layout_type });
-        if (!lay) v.push({ code: 'LAYOUT_UNAVAILABLE', level: 'warn', message: `${room.name}: така розстановка не передбачена, адміністратор уточнить`, ...at });
-        else if (people > lay.capacity) v.push({ code: 'LAYOUT_CAPACITY', level: 'warn', message: `${room.name}: у цій розстановці до ${lay.capacity} осіб, а у вас ${people}`, ...at });
+        if (!lay) v.push({ code: 'LAYOUT_UNAVAILABLE', level: 'warn', message: `${Hall(room.name)}: така розстановка не передбачена, адміністратор уточнить`, ...at });
+        else if (people > lay.capacity) v.push({ code: 'LAYOUT_CAPACITY', level: 'warn', message: `${Hall(room.name)}: у цій розстановці місця до ${upToPersonsText(lay.capacity)}, а учасників ${people}`, ...at });
       }
 
       // обладнання
@@ -283,12 +284,12 @@ export class Rules {
       for (const b of broken) {
         if (!b.is_critical && !wanted.has(b.type_id)) continue;
         const state = b.status === 'reported' ? 'повідомили про несправність' : b.status === 'awaiting_parts' ? 'чекає запчастин' : 'у ремонті';
-        v.push({ code: 'EQUIPMENT_ISSUE', level: 'warn', message: `${b.name} у ${room.name} ${state}${b.status_until ? ' до ' + fmtDate(b.status_until) : ''}`, ...at });
+        v.push({ code: 'EQUIPMENT_ISSUE', level: 'warn', message: `${b.name} у залі ${quote(room.name)}: ${state}${b.status_until ? ' до ' + fmtDate(b.status_until) : ''}`, ...at });
       }
 
       if (this.isAfterHours(s.start_at, s.end_at)) {
         afterHours = true;
-        v.push({ code: 'AFTER_HOURS', level: 'warn', message: `Позаробочий час (звичайний — ${this.s.working_hours_from}–${this.s.working_hours_to} у будні). Адміністратор додасть чергових`, ...at });
+        v.push({ code: 'AFTER_HOURS', level: 'warn', message: `Захід у позаробочий час (звичайний — з ${this.s.working_hours_from} до ${this.s.working_hours_to} у будні). Адміністратор додасть чергових`, ...at });
       }
     });
 
@@ -303,7 +304,7 @@ export class Rules {
         }
         const deadline = atKyiv(this.cal.shiftWorkingDays(kyivDate(first), -si.min_lead_working_days), '17:00');
         if (si.min_lead_working_days > 0 && now > deadline)
-          v.push({ code: 'SERVICE_LATE', level: 'warn', message: `${si.name}: замовляти треба за ${si.min_lead_working_days} роб. дн., служба може не встигнути` });
+          v.push({ code: 'SERVICE_LATE', level: 'warn', message: `${si.name}: замовляти треба за ${workDaysText(si.min_lead_working_days)}, служба може не встигнути` });
       }
     }
 
@@ -337,9 +338,9 @@ export class Rules {
     const next = near.filter((e) => e.start_at >= s.end_at).sort((a, b) => a.start_at.localeCompare(b.start_at))[0];
     const mins = (a: string, b: string) => Math.round((new Date(b).getTime() - new Date(a).getTime()) / 60000);
     if (prev) out.push({ code: 'TIGHT_TURNOVER', level: 'warn', conflict_booking_id: prev.booking_id,
-      message: `${room.name}: до ${fmtTime(prev.end_at)} там інша група, між заходами ${mins(prev.end_at, s.start_at)} хв. Попередню групу попередимо вийти вчасно, щоб встигли прибрати й переставити` });
+      message: `${Hall(room.name)}: до ${fmtTime(prev.end_at)} там інша група, між заходами ${mins(prev.end_at, s.start_at)} хв. Попросимо попередню групу звільнити зал вчасно, щоб встигли прибрати й переставити` });
     if (next) out.push({ code: 'TIGHT_TURNOVER', level: 'warn', conflict_booking_id: next.booking_id,
-      message: `${room.name}: о ${fmtTime(next.start_at)} там наступна група, між заходами ${mins(s.end_at, next.start_at)} хв. Завершіть і звільніть зал вчасно` });
+      message: `${Hall(room.name)}: о ${fmtTime(next.start_at)} там наступна група, між заходами ${mins(s.end_at, next.start_at)} хв. Завершіть і звільніть зал вчасно` });
     return out;
   }
 }

@@ -1,0 +1,14 @@
+import { chromium, loginAs } from 'file:///C:/Claude/AcademyBooking/docs/audit/2026-12-21/tools/pw.mjs';
+const OUT='C:/Claude/AcademyBooking/docs/presentation/img/raw/';
+const b = await chromium.launch();
+const ctx = await b.newContext({ viewport: {width:1440,height:1000}, deviceScaleFactor: 1.5, locale:'uk-UA', timezoneId:'Europe/Kyiv' });
+await loginAs(ctx, 8806, 'u-hr-energo'); const p = await ctx.newPage();
+await p.goto('http://localhost:8806/booking/new?date=2026-12-24&start=11:00&room=room-openness'); await p.waitForTimeout(1500);
+await p.getByPlaceholder('Наприклад').fill('Тренінг «Ефективні переговори»');
+await p.locator('select').first().selectOption({index:1});
+await p.getByRole('button',{name:/Далі/}).click(); await p.waitForTimeout(2000);
+await p.screenshot({ path: OUT+'wiz-step2-vp.png' });
+await p.getByRole('button',{name:/Далі: послуги/}).click(); await p.waitForTimeout(2000);
+await p.screenshot({ path: OUT+'wiz-step3.png', fullPage:true });
+console.log((await p.locator('main').innerText()).slice(0,2500));
+await b.close();

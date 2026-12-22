@@ -2,28 +2,52 @@
  * Дії з заявкою, які треба захистити діалогом: відхилити, скасувати, поставити резерв.
  * Правила (пізнє скасування, строк резерву) рахує бекенд; тут лише пояснюємо наслідок до натискання.
  */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { DateTime } from 'luxon';
 import { api, ApiError, call, type S } from '../api/client';
 import { useInvalidate, useReference } from '../api/queries';
 import { Btn, Dialog, ErrorNotice, Field, Notice } from '../ui/ui';
-import { ZONE, dm, toIso } from '../lib/format';
+import { announce, confirmAction } from '../ui/feedback';
+import { ZONE, dm, quote, toIso } from '../lib/format';
 
 export const useSettings = () =>
   useQuery({ queryKey: ['settings'], queryFn: () => call(api.GET('/settings')), staleTime: 5 * 60_000 });
 
-/** Погодити: якщо бекенд повернув попередження — показуємо їх і просимо підтвердити ще раз. */
-export function useApprove(id: string, onDone?: (b: S['BookingDetail']) => void) {
+/**
+ * Погодити (або підтвердити резерв). Перед першою спробою питаємо підтвердження: після погодження замовник отримує лист,
+ * а служби — запити, повернути це не можна. Якщо бекенд повернув попередження — показуємо їх (WarningsConfirm),
+ * і повторне approve(true) вже не питає вдруге. Після успіху — announce; фокус переводить той, хто викликав (onDone).
+ */
+export function useApprove(id: string, opts?: { title?: string; status?: string; onDone?: (b: S['BookingDetail']) => void } | ((b: S['BookingDetail']) => void)) {
+  const o = typeof opts === 'function' ? { onDone: opts } : opts ?? {};
   const inv = useInvalidate();
   const [warnings, setWarnings] = useState<S['Violation'][] | null>(null);
+  const confirmed = useRef(false);
   const m = useMutation({
     mutationFn: (ack: boolean) => call(api.POST('/bookings/{id}/approve', { params: { path: { id } }, body: { acknowledge_warnings: ack } })),
-    onSuccess: (b) => { setWarnings(null); inv(); onDone?.(b); },
-    onError: (e) => { if (e instanceof ApiError && e.code === 'warnings_not_acknowledged') setWarnings(e.violations); },
+    onSuccess: (b) => {
+      setWarnings(null); confirmed.current = false; inv();
+      announce(o.status === 'tentative' ? `Резерв підтверджено: ${b.title}` : `Заявку погоджено: ${b.title}`);
+      o.onDone?.(b);
+    },
+    onError: (e) => { if (e instanceof ApiError && e.code === 'warnings_not_acknowledged') setWarnings(e.violations); else confirmed.current = false; },
   });
+  const approve = async (ack = false) => {
+    if (!confirmed.current) {
+      const hold = o.status === 'tentative';
+      const ok = await confirmAction({
+        title: hold ? 'Підтвердити резерв?' : 'Погодити заявку?',
+        body: <p>{o.title ? `${quote(o.title)}. ` : ''}Замовник отримає лист, служби — запити у свій строк. Скасувати погодження не можна, лише скасувати саму заявку.</p>,
+        confirm: hold ? 'Підтвердити резерв' : 'Погодити',
+      });
+      if (!ok) return;
+      confirmed.current = true;
+    }
+    m.mutate(ack);
+  };
   const blocking = m.error instanceof ApiError && m.error.code !== 'warnings_not_acknowledged' ? m.error : null;
-  return { approve: (ack = false) => m.mutate(ack), busy: m.isPending, warnings, error: blocking, reset: () => { setWarnings(null); m.reset(); } };
+  return { approve: (ack = false) => { void approve(ack); }, busy: m.isPending, warnings, error: blocking, reset: () => { setWarnings(null); confirmed.current = false; m.reset(); } };
 }
 
 export function RejectDialog({ booking, open, onClose }: { booking: Pick<S['BookingSummary'], 'id' | 'title'>; open: boolean; onClose: () => void }) {
@@ -32,17 +56,17 @@ export function RejectDialog({ booking, open, onClose }: { booking: Pick<S['Book
   const [touched, setTouched] = useState(false);
   const m = useMutation({
     mutationFn: () => call(api.POST('/bookings/{id}/reject', { params: { path: { id: booking.id } }, body: { reason: reason.trim() } })),
-    onSuccess: () => { inv(); setReason(''); onClose(); },
+    onSuccess: () => { inv(); setReason(''); onClose(); announce(`Заявку відхилено: ${booking.title}`); },
   });
   const invalid = touched && !reason.trim();
   return (
     <Dialog open={open} title="Відхилити заявку" onClose={onClose}
       footer={<><Btn onClick={onClose}>Не відхиляти</Btn><Btn kind="danger" busy={m.isPending} onClick={() => { setTouched(true); if (reason.trim()) m.mutate(); }}>Відхилити заявку</Btn></>}>
-      <p>«{booking.title}». Автор отримає сповіщення з вашою причиною, тому напишіть, що можна зробити інакше.</p>
+      <p>{quote(booking.title)}. Автор отримає сповіщення з вашою причиною, тому напишіть, що можна зробити інакше.</p>
       <Field label="Причина" req error={invalid ? 'Напишіть причину: автор побачить її в сповіщенні.' : null}>
         {(id) => (
           <div className={`ab-input ab-input--area${invalid ? ' ab-input--invalid' : ''}`}>
-            <textarea id={id} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Наприклад: зал зайнятий для програми Академії, вільний Unity" aria-invalid={invalid || undefined} />
+            <textarea id={id} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Наприклад: зал зайнятий для програми Академії, вільний Unity" aria-invalid={invalid || undefined} aria-required />
           </div>
         )}
       </Field>
@@ -58,17 +82,27 @@ export function CancelDialog({ booking, open, onClose }: { booking: Pick<S['Book
   const [reasonId, setReasonId] = useState('');
   const [comment, setComment] = useState('');
   const [touched, setTouched] = useState(false);
+  const draft = booking.status === 'draft';
+  const reasons = ref.data?.cancellation_reasons ?? [];
   const m = useMutation({
-    mutationFn: () => call(api.POST('/bookings/{id}/cancel', { params: { path: { id: booking.id } }, body: { reason_id: reasonId, comment: comment.trim() || null } })),
-    onSuccess: () => { inv(); onClose(); },
+    // Чернетку бачив лише автор: причину не питаємо, сервер приймає порожнє тіло.
+    mutationFn: () => call(api.POST('/bookings/{id}/cancel', { params: { path: { id: booking.id } }, body: draft ? {} : { reason_id: reasonId, comment: comment.trim() || null } })),
+    onSuccess: () => { inv(); onClose(); announce(draft ? `Чернетку видалено: ${booking.title}` : `Заявку скасовано: ${booking.title}`); },
   });
   const lateDays = settings.data?.late_cancellation_working_days ?? 2;
-  const late = booking.status !== 'draft' && booking.status !== 'pending' && booking.first_start_at && workingDaysUntil(booking.first_start_at) < lateDays;
+  const late = !draft && booking.status !== 'pending' && booking.first_start_at && workingDaysUntil(booking.first_start_at) < lateDays;
   const invalid = touched && !reasonId;
+  if (draft) return (
+    <Dialog open={open} title="Видалити чернетку?" onClose={onClose}
+      footer={<><Btn onClick={onClose}>Не видаляти</Btn><Btn kind="danger" busy={m.isPending} onClick={() => m.mutate()}>Видалити чернетку</Btn></>}>
+      <p>Чернетку {quote(booking.title)} буде видалено. Її бачили лише ви, зал вона не тримала.</p>
+      <ErrorNotice error={m.error} />
+    </Dialog>
+  );
   return (
-    <Dialog open={open} title="Скасувати бронювання" onClose={onClose}
-      footer={<><Btn onClick={onClose}>Залишити бронювання</Btn><Btn kind="danger" busy={m.isPending} onClick={() => { setTouched(true); if (reasonId) m.mutate(); }}>Скасувати бронювання</Btn></>}>
-      <p>«{booking.title}». Зал звільниться для інших, запити службам буде скасовано.</p>
+    <Dialog open={open} title="Скасувати заявку" onClose={onClose}
+      footer={<><Btn onClick={onClose}>Не скасовувати</Btn><Btn kind="danger" busy={m.isPending} onClick={() => { setTouched(true); if (reasonId) m.mutate(); }}>Скасувати заявку</Btn></>}>
+      <p>{quote(booking.title)}. {booking.status === 'pending' ? 'Заявку знімемо з погодження.' : 'Зал звільниться для інших, запити службам буде скасовано.'}</p>
       {late && (
         <Notice tone="warning" title="Це буде пізнє скасування">
           До заходу менше {lateDays} робочих днів. Скасування потрапить у статистику надійності вашого бізнесу.
@@ -77,9 +111,9 @@ export function CancelDialog({ booking, open, onClose }: { booking: Pick<S['Book
       <Field label="Причина" req error={invalid ? 'Оберіть причину.' : null}>
         {(id) => (
           <div className={`ab-input${invalid ? ' ab-input--invalid' : ''}`}>
-            <select id={id} value={reasonId} onChange={(e) => setReasonId(e.target.value)} aria-invalid={invalid || undefined}>
+            <select id={id} value={reasonId} onChange={(e) => setReasonId(e.target.value)} aria-invalid={invalid || undefined} aria-required>
               <option value="">Оберіть причину</option>
-              {ref.data?.cancellation_reasons.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+              {reasons.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
             </select>
           </div>
         )}
@@ -99,12 +133,12 @@ export function HoldDialog({ booking, open, onClose }: { booking: Pick<S['Bookin
   const [date, setDate] = useState(() => addWorkingDays(DateTime.now().setZone(ZONE), days).toISODate()!);
   const m = useMutation({
     mutationFn: () => call(api.POST('/bookings/{id}/hold', { params: { path: { id: booking.id } }, body: { hold_until: toIso(date, '18:00') } })),
-    onSuccess: () => { inv(); onClose(); },
+    onSuccess: () => { inv(); onClose(); announce(`Резерв поставлено до ${dm(toIso(date, '18:00'))}: ${booking.title}`); },
   });
   return (
     <Dialog open={open} title="Поставити резерв" onClose={onClose}
-      footer={<><Btn onClick={onClose}>Скасувати</Btn><Btn kind="primary" busy={m.isPending} onClick={() => m.mutate()}>Поставити резерв до {dm(toIso(date, '18:00'))}</Btn></>}>
-      <p>Зал тримається за «{booking.title}», але служби ще не отримують запитів. Коли резерв спливе, заявка потрапить у «Сьогодні» на перевірку.</p>
+      footer={<><Btn onClick={onClose}>Не ставити</Btn><Btn kind="primary" busy={m.isPending} onClick={() => m.mutate()}>Поставити резерв до {dm(toIso(date, '18:00'))}</Btn></>}>
+      <p>Зал закріплено за {quote(booking.title)}, але служби ще не отримують запитів. Коли резерв спливе, заявка потрапить у «Сьогодні» на перевірку.</p>
       <Field label="Резерв до" hint={`За замовчуванням — ${days} робочих днів, до 18:00.`}>
         {(id) => <div className="ab-input"><input id={id} type="date" value={date} onChange={(e) => setDate(e.target.value)} /></div>}
       </Field>

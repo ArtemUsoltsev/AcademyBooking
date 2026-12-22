@@ -3,7 +3,8 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { json, newId, type Db } from '../db/db.ts';
-import { ROLES, type Actor, type Role } from '../domain/access.ts';
+import { ROLE_LABELS, ROLES, type Actor, type Role } from '../domain/access.ts';
+import { roleInText } from '../domain/text.ts';
 import { createAccessLink } from '../domain/auth.ts';
 import { ApiError, notFound } from '../domain/errors.ts';
 import { audit } from '../domain/journal.ts';
@@ -125,7 +126,7 @@ export function upsertParticipant(db: Db, p: ParticipantInput, actor?: Actor, id
       for (const r of new Set(p.roles)) db.insert('user_roles', { user_id: uid, role: r });
       db.run('DELETE FROM sessions WHERE user_id = $u AND active_role NOT IN (SELECT role FROM user_roles WHERE user_id = $u)', { u: uid });
     }
-    if (actor) audit(db, actor, { category: 'demo', action: existing ? 'participant_updated' : 'participant_created', entityType: 'user', entityId: uid, summary: `${existing ? 'Змінено' : 'Додано'} учасника стенду: ролі ${(p.roles ?? []).join(', ') || 'без змін'}` });
+    if (actor) audit(db, actor, { category: 'demo', action: existing ? 'participant_updated' : 'participant_created', entityType: 'user', entityId: uid, summary: `${existing ? 'Змінено' : 'Додано'} учасника стенду ${p.full_name ?? ''}: ${(p.roles ?? []).map((r) => roleInText(ROLE_LABELS[r] ?? r)).join(', ') || 'ролі без змін'}` });
     return uid;
   });
 }
@@ -145,8 +146,8 @@ export function inviteParticipant(db: Db, userId: string, publicUrl: string, sen
     // посилання створиться в момент відправки листа (link_kind = invite)
     notifyUsers(db, [userId], {
       template: 'stand_invite', subject: 'Запрошення на демо-стенд сервісу бронювання Академії ДТЕК',
-      lines: [`Вітаємо, ${u.full_name.split(' ')[0]}!`, 'Вас додано на демо-стенд нового сервісу бронювання аудиторій Академії ДТЕК.',
-        'За кнопкою нижче ви входите без пароля. Ролі можна перемикати в меню профілю.', 'Усі дані на стенді — демонстраційні.'],
+      lines: [`Вітаємо, ${u.full_name.split(' ')[0]}!`, 'Вас додано на демо-стенд нового сервісу бронювання залів Академії ДТЕК.',
+        'За кнопкою нижче ви входите без пароля. Роль можна змінити в списку біля вашого імені у верхньому правому куті.', 'Усі дані на стенді — демонстраційні.'],
       button: { label: 'Відкрити стенд', path: '/', kind: 'invite' },
     });
     if (actor) audit(db, actor, { category: 'demo', action: 'invite_queued', entityType: 'user', entityId: userId, summary: 'Поставлено в чергу лист-запрошення' });

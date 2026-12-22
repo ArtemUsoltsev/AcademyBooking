@@ -1,0 +1,25 @@
+// ux-copy: прицільні знімки — рядок резерву в «Сьогодні», завдання на телефоні, журнал із сирими кодами.
+import { chromium, loginAs } from './pw.mjs';
+const PORT = 8805, BASE = `http://localhost:${PORT}/booking`, API = BASE + '/api';
+const OUT = 'C:/Claude/AcademyBooking/docs/audit/2026-12-21/shots';
+const b = await chromium.launch();
+const ad = await b.newContext({ viewport: { width: 1366, height: 768 }, timezoneId: 'Europe/Kyiv' });
+await loginAs(ad, PORT, 'u-admin');
+const s = await (await ad.request.get(API + '/settings')).json();
+console.log('settings patch', (await ad.request.patch(API + '/settings', { data: { turnover_warn_min: s.turnover_warn_min + 0 === 120 ? 90 : 120 } })).status());
+await ad.request.patch(API + '/settings', { data: { turnover_warn_min: s.turnover_warn_min } });
+const eq = await (await ad.request.get(API + '/equipment')).json();
+const e = eq.find((x) => x.status === 'working' && x.room_id);
+console.log('eq', (await ad.request.patch(`${API}/equipment/${e.id}`, { data: { status: 'repair' } })).status());
+await ad.request.patch(`${API}/equipment/${e.id}`, { data: { status: 'working' } });
+const p = await ad.newPage();
+await p.goto(BASE + '/today'); await p.waitForTimeout(1800);
+await p.locator('.bline').first().screenshot({ path: `${OUT}/copy-today-hold-row.png` }).catch((x) => console.log(x.message));
+await p.goto(BASE + '/settings?tab=audit'); await p.waitForTimeout(1800);
+await p.screenshot({ path: `${OUT}/copy-audit-raw.png` });
+await ad.close();
+const ph = await b.newContext({ viewport: { width: 375, height: 812 }, timezoneId: 'Europe/Kyiv' });
+await loginAs(ph, PORT, 'u-catering');
+const t = await ph.newPage(); await t.goto(BASE + '/tasks'); await t.waitForTimeout(1800);
+await t.locator('.ab-task').nth(1).screenshot({ path: `${OUT}/copy-task-phone.png` }).catch((x) => console.log(x.message));
+await b.close();

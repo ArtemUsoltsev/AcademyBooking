@@ -8,3 +8,5 @@ dist/
 *.sqlite-shm
 server/data/
 people.json
+docs/audit/*/shots/
+docs/audit/*/data/

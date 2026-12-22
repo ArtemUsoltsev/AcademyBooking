@@ -6,10 +6,10 @@ import { LogoMark } from '../ui/Logo';
 import { useEffect, useRef } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, call, type Role, type S } from '../api/client';
+import { api, ApiError, call, type Role, type S } from '../api/client';
 import { homeOf } from '../api/queries';
 import { ROLE } from '../lib/labels';
-import { ErrorNotice, Icon, Skeleton } from '../ui/ui';
+import { ErrorNotice, Icon, Skeleton, useDocTitle } from '../ui/ui';
 
 const ORDER: Role[] = ['admin', 'admin_deputy', 'academy_staff', 'customer', 'provider', 'viewer'];
 const ROLE_HINT: Record<Role, string> = {
@@ -18,7 +18,7 @@ const ROLE_HINT: Record<Role, string> = {
   academy_staff: 'Бронює для програм Академії, бачить усі заходи',
   customer: 'Подає заявки свого бізнесу і стежить за статусом',
   provider: 'Отримує запити своєї служби і відповідає з телефона',
-  viewer: 'Дивиться дешборд і вивантажує звіти',
+  viewer: 'Дивиться показники й вивантажує звіти',
 };
 
 export function Login() {
@@ -35,6 +35,7 @@ export function Login() {
       nav(from && from !== '/' ? from : homeOf(me), { replace: true });
     },
   });
+  useDocTitle('Вхід');
   const byRole = ORDER.map((r) => ({ role: r, list: (personas.data ?? []).filter((p) => p.role === r) })).filter((g) => g.list.length);
 
   return (
@@ -116,12 +117,14 @@ function TokenLogin({ kind }: { kind: 'invite' | 'link' }) {
       <main className="login__main login__main--narrow">
         {m.isError ? (
           <div className="ab-empty">
-            <h3>Посилання не спрацювало</h3>
-            <p>{kind === 'invite' ? 'Можливо, вам уже надіслали нове посилання: старе тоді перестає діяти. Попросіть адміністратора стенду надіслати ще раз.' : 'Посилання з листа діє обмежений час. Попросіть адміністратора Академії надіслати запит ще раз.'}</p>
+            <h1>Посилання не спрацювало</h1>
+            {/* сервер розрізняє недійсне, замінене новим і прострочене посилання — показуємо його пояснення */}
+            {m.error instanceof ApiError && m.error.status > 0 && m.error.status < 500 && m.error.message && <p>{m.error.message}</p>}
+            <p>{kind === 'invite' ? 'Якщо вам надіслали нове посилання, старе перестає діяти. Відкрийте найновіший лист або попросіть адміністратора стенду надіслати посилання ще раз.' : 'Посилання з листа вже не діє. Відкрийте найновіший лист від Академії або попросіть адміністратора надіслати запит ще раз.'}</p>
             <a className="ab-btn" href={`${import.meta.env.BASE_URL}vhid`}>Увійти без посилання</a>
           </div>
         ) : (
-          <p className="muted" aria-live="polite">Входимо…</p>
+          <p className="muted" role="status">Входимо…</p>
         )}
       </main>
     </div>

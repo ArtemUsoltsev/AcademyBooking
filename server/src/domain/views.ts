@@ -6,12 +6,12 @@ import { notFound } from './errors.ts';
 import { Rules, ACTIVE_STATUSES } from './rules.ts';
 import { getSettings } from './settings.ts';
 import { layoutName } from './services.ts';
-import { kyiv, nowIso } from './time.ts';
+import { kyiv, kyivDate, nowIso } from './time.ts';
 
 const company = (db: Db, id: string) => db.get<{ id: string; name: string; short_name: string; kind: string; segment: string | null }>('SELECT id, name, short_name, kind, segment FROM companies WHERE id = $id', { id });
 const userName = (db: Db, id: string | null) => (id ? db.get<{ full_name: string }>('SELECT full_name FROM users WHERE id = $id', { id })?.full_name ?? null : null);
 
-export function bookingSummary(db: Db, b: BookingRow) {
+export function bookingSummary(db: Db, b: BookingRow, a?: Actor) {
   const slots = getSlots(db, b.id);
   const c = company(db, b.company_id);
   return {
@@ -33,25 +33,26 @@ export function bookingSummary(db: Db, b: BookingRow) {
     is_late_cancellation: !!b.is_late_cancellation,
     created_by_name: userName(db, b.created_by),
     created_at: b.created_at,
-    risks: risks(db, b),
+    risks: risks(db, b, a),
   };
 }
 
-const roomName = (db: Db, id: string | null) => (id ? db.get<{ name: string }>('SELECT name FROM rooms WHERE id = $id', { id })?.name ?? '' : 'Зал не призначено');
+const roomName = (db: Db, id: string | null) => (id ? db.get<{ name: string }>('SELECT name FROM rooms WHERE id = $id', { id })?.name ?? '' : 'Зал підбере адміністратор');
 
 /** Короткий перелік ризиків для черги погодження (зламане обладнання, Дзен-сад, позаробочий час…). */
-function risks(db: Db, b: BookingRow) {
+function risks(db: Db, b: BookingRow, a?: Actor) {
   if (!['pending', 'tentative'].includes(b.status)) return [];
+  // замовнику — його формулювання: «зал підбере адміністратор», конфлікт розведе адміністратор; адміністратору — що зробити перед погодженням
   const res = new Rules(db).check({
     slots: getSlots(db, b.id), participants: b.participants, layout_type: b.layout_type, equipment: parse(b.equipment_json, []),
-    items: parse(b.items_json, []), exclude_booking_id: b.id, allow_past: true,
+    items: parse(b.items_json, []), exclude_booking_id: b.id, allow_past: true, soft_conflicts: !!a && !can(a, 'booking.approve'),
   });
-  return res.violations.filter((v) => v.code !== 'ALTERNATIVES').map((v) => ({ code: v.code, level: v.level, message: v.message, conflict_booking_id: v.conflict_booking_id ?? null }));
+  return res.violations.filter((v) => v.code !== 'ALTERNATIVES').map((v) => ({ code: v.code, level: v.level, message: v.message.replace('Заявку можна надіслати: адміністратор', 'Адміністратор'), conflict_booking_id: v.conflict_booking_id ?? null }));
 }
 
 export function bookingDetail(db: Db, a: Actor, id: string) {
   const b = db.get<BookingRow>('SELECT * FROM bookings WHERE id = $id', { id });
-  if (!b || !canSeeDetails(a, b)) throw notFound('Бронювання');
+  if (!b || !canSeeDetails(a, b)) throw notFound('Заявку');
   const slots = getSlots(db, id);
   const showServices = can(a, 'service.view.all') || canSeeDetails(a, b);
   const requests = showServices
@@ -75,7 +76,7 @@ export function bookingDetail(db: Db, a: Actor, id: string) {
     ? new Rules(db).check({ slots, participants: b.participants, layout_type: b.layout_type, equipment: parse(b.equipment_json, []), items: parse(b.items_json, []), exclude_booking_id: id, allow_past: true, soft_conflicts: b.status === 'pending' && !can(a, 'booking.approve') })
     : null;
   return {
-    ...bookingSummary(db, b),
+    ...bookingSummary(db, b, a),
     responsible: { user_id: b.responsible_user_id, name: b.responsible_name, email: b.responsible_email, phone: b.responsible_phone },
     layout_type: b.layout_type,
     layout_name: layoutName(b.layout_type),
@@ -109,9 +110,11 @@ export function bookingDetail(db: Db, a: Actor, id: string) {
 
 export function ruleDescription(db: Db, r: { room_id: string | null; user_id: string | null; valid_from: string | null; valid_to: string | null }) {
   const who = r.room_id ? `Зал ${roomName(db, r.room_id)}` : `${userName(db, r.user_id) ?? 'Людина'}`;
-  const period = r.valid_from || r.valid_to
-    ? ` з ${r.valid_from ? kyiv(r.valid_from + 'T12:00:00Z').toFormat('dd.MM.yyyy') : '…'} по ${r.valid_to ? kyiv(r.valid_to + 'T12:00:00Z').toFormat('dd.MM.yyyy') : '…'}`
-    : ', безстроково';
+  const d = (x: string) => kyiv(x + 'T12:00:00Z').toFormat('dd.MM.yyyy');
+  const started = !r.valid_from || r.valid_from <= kyivDate(nowIso());
+  const period = r.valid_to
+    ? (started ? ` до ${d(r.valid_to)}` : ` з ${d(r.valid_from!)} до ${d(r.valid_to)}`)
+    : (started ? ', безстроково' : ` з ${d(r.valid_from!)}, безстроково`);
   return `${who} — без погодження${period}`;
 }
 

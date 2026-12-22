@@ -5,7 +5,7 @@ export function LogoMark() {
   return (
     <>
       <img className="ab-logo__img" src={logo} alt="Академія ДТЕК" width={131} height={22} />
-      <span className="ab-logo__name">Бронювання аудиторій</span>
+      <span className="ab-logo__name">Бронювання залів</span>
     </>
   );
 }

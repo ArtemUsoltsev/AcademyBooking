@@ -37,7 +37,7 @@
   --ab-n-100:#ECEDEE;           /* буфер у календарі, тло неактивного */
   --ab-n-200:#DCDDDE;           /* роздільники, рамки карток */
   --ab-n-300:#BCBEC0;           /* = бренд-сірий; рамки полів */
-  --ab-n-500:#8A8C8E;           /* лише декоративні лінії, не текст */
+  --ab-n-500:#8A8C8E;           /* рамки полів і перемикачів (3.4:1 на білому), декоративні лінії; не текст */
   --ab-n-600:#626466;           /* другорядний текст: 5.9:1 на білому */
   --ab-n-700:#3A3B3C;
   --ab-n-900:#000000;
@@ -46,13 +46,14 @@
   --ab-bg:var(--ab-n-50);
   --ab-surface:var(--ab-n-0);
   --ab-surface-sunken:var(--ab-n-50);
-  --ab-surface-inverse:var(--ab-black);   /* шапка застосунку, підтверджене в календарі */
+  --ab-surface-inverse:var(--ab-black);   /* дрібні чорні позначки: мітка статусу, лічильник, натиснутий сегмент */
   --ab-text:var(--ab-black);
   --ab-text-muted:var(--ab-n-600);
   --ab-text-inverse:var(--ab-white);
   --ab-text-inverse-muted:var(--ab-gray);
   --ab-line:var(--ab-n-200);
   --ab-line-strong:var(--ab-n-300);
+  --ab-line-control:var(--ab-n-500);     /* межа поля, перемикача, лічильника: не нижче 3:1 до білого (WCAG 1.4.11) */
   --ab-focus:var(--ab-black);
   --ab-focus-on-dark:var(--ab-yellow);
 
@@ -81,6 +82,7 @@
   --ab-font:"Inter","Segoe UI",system-ui,-apple-system,sans-serif;
   --ab-fs-xs:12px;   /* підписи, мітки; нижче не опускатися */
   --ab-fs-sm:13px;   /* щільні таблиці, поля адміна */
+  --ab-fs-input:var(--ab-fs-sm); /* текст у полях; на дотикових екранах 16 px */
   --ab-fs-md:14px;   /* основний текст */
   --ab-fs-lg:16px;   /* заголовок блоку, текст на телефоні */
   --ab-fs-xl:20px;   /* заголовок розділу */
@@ -100,6 +102,7 @@
 
   /* ---------- Щільність (адмін — щільно; телефон — 44 px для дотику) ---------- */
   --ab-control-h:32px;
+  --ab-control-h-sm:28px;
   --ab-control-h-lg:40px;
   --ab-row-h:40px;
   --ab-touch:44px;
@@ -124,14 +127,17 @@
   --ab-content-max:1440px;
 }
 
+/* Телефон і планшет: кожна ціль дотику не менша за 44 px (правило власника), поля 16 px, щоб iOS не збільшував сторінку */
 @media (pointer:coarse){
-  :root{--ab-control-h:var(--ab-touch);--ab-row-h:48px}
+  :root{--ab-control-h:var(--ab-touch);--ab-control-h-sm:var(--ab-touch);--ab-control-h-lg:var(--ab-touch);--ab-row-h:48px;--ab-fs-input:16px}
 }
 
 /* ---------- Базові поверхні браузера: теж частина дизайну ---------- */
 html{font-family:var(--ab-font);font-size:var(--ab-fs-md);line-height:var(--ab-lh);color:var(--ab-text);background:var(--ab-bg);
   -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;accent-color:var(--ab-black);
   font-feature-settings:"cv05" 1,"cv08" 1}
+/* липка шапка не закриває елемент, до якого перейшов фокус (WCAG 2.4.11) */
+html{scroll-padding-top:calc(var(--ab-header-h) + var(--ab-header-stripe) + 8px);scroll-padding-bottom:72px}
 ::selection{background:var(--ab-yellow);color:var(--ab-black)}
 :focus-visible{outline:2px solid var(--ab-focus);outline-offset:2px}
 .ab-dark :focus-visible,[data-surface="inverse"] :focus-visible{outline-color:var(--ab-focus-on-dark)}

@@ -5,14 +5,26 @@
 import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { api, call } from '../api/client';
-import { at } from '../lib/format';
+import { can, useMe } from '../api/queries';
+import { at, quote } from '../lib/format';
 import { Btn, ErrorNotice, Field, Icon, Seg } from '../ui/ui';
+import { announce } from '../ui/feedback';
 
 type Req = { id: string; service_code: string; status: string; channel?: string | null; supplier?: { id?: string; name?: string; email?: string | null } | null; ordered_at?: string | null };
 
-/** Рядок «як замовлено» під запитом */
-export function OrderedVia({ r }: { r: Req }) {
-  if (r.channel === 'supplier' && r.supplier) return <div className="small"><Icon name="mail" size="sm" /> Замовлено листом постачальнику <b>{r.supplier.name}</b>{r.ordered_at ? `, ${at(r.ordered_at)}` : ''}. Підтвердження постачальника позначте вручну, коли він відповість.</div>;
+/**
+ * Рядок «як замовлено» під запитом. Адміністратор позначає відповідь постачальника на картці заявки;
+ * виконавець служби («Мої завдання», `executor`) замовляє сам і лише контролює подачу.
+ */
+export function OrderedVia({ r, executor = false }: { r: Req; executor?: boolean }) {
+  const me = useMe();
+  const admin = !executor && can(me.data, 'booking.approve');
+  if (r.channel === 'supplier' && r.supplier) return (
+    <div className="small">
+      <Icon name="mail" size="sm" /> Замовлено листом у {quote(r.supplier.name)}{r.ordered_at ? `, ${at(r.ordered_at)}` : ''}.{' '}
+      {admin ? 'Коли постачальник відповість, натисніть «Позначити: постачальник підтвердив».' : 'Ви лише контролюєте подачу на місці.'}
+    </div>
+  );
   if (r.channel === 'service') return <div className="small muted">Виконує Д.Сервіс</div>;
   return null;
 }
@@ -24,7 +36,10 @@ export function OrderSupplier({ r, onDone, onClose }: { r: Req; onDone: () => vo
   const sups = useQuery({ queryKey: ['suppliers', r.service_code], queryFn: () => call(api.GET('/suppliers', { params: { query: { service_code: r.service_code } } })) });
   const body = () => ({ channel, supplier_id: channel === 'supplier' ? supplier || null : null, note: note.trim() || null });
   const preview = useMutation({ mutationFn: () => call(api.POST('/service-requests/{id}/order', { params: { path: { id: r.id } }, body: { ...body(), preview: true } })) });
-  const send = useMutation({ mutationFn: () => call(api.POST('/service-requests/{id}/order', { params: { path: { id: r.id } }, body: body() })), onSuccess: () => { onDone(); onClose(); } });
+  const send = useMutation({
+    mutationFn: () => call(api.POST('/service-requests/{id}/order', { params: { path: { id: r.id } }, body: body() })),
+    onSuccess: () => { announce(channel === 'service' ? 'Доручено Д.Сервісу' : `Замовлення надіслано: ${chosen?.name ?? 'постачальнику'}`); onDone(); onClose(); },
+  });
   const list = sups.data ?? [];
   const chosen = list.find((s) => s.id === supplier);
   const letter = preview.data?.preview;
@@ -33,7 +48,7 @@ export function OrderSupplier({ r, onDone, onClose }: { r: Req; onDone: () => vo
       <Seg label="Як замовити" value={channel} onChange={(v) => { setChannel(v); preview.reset(); }}
         options={[{ value: 'supplier', label: 'Листом постачальнику' }, { value: 'service', label: 'Через Д.Сервіс' }]} />
       {channel === 'service' ? (
-        <p className="small muted">Запит отримає служба в системі{r.status === 'planned' ? ' одразу' : ''} і виконає замовлення сама.</p>
+        <p className="small muted">Запит отримає служба в сервісі{r.status === 'planned' ? ' одразу' : ''} і виконає замовлення сама.</p>
       ) : (
         <div className="stack">
           <div className="row gap-3 wrap">
@@ -58,7 +73,8 @@ export function OrderSupplier({ r, onDone, onClose }: { r: Req; onDone: () => vo
         </div>
       )}
       <ErrorNotice error={preview.error ?? send.error} />
-      <div className="row gap-2 wrap">
+      {channel === 'supplier' && !letter && !supplier && <p className="small muted order__why">Щоб переглянути лист, спершу оберіть постачальника.</p>}
+      <div className="row gap-2 wrap order__actions">
         {channel === 'supplier' && !letter && <Btn size="sm" disabled={!supplier} busy={preview.isPending} onClick={() => preview.mutate()}>Переглянути лист</Btn>}
         {(channel === 'service' || letter) && <Btn size="sm" busy={send.isPending} onClick={() => send.mutate()}>{channel === 'service' ? 'Доручити Д.Сервісу' : 'Надіслати замовлення'}</Btn>}
         <Btn size="sm" kind="ghost" onClick={onClose}>Закрити</Btn>

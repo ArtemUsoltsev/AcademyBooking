@@ -5,7 +5,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, call, type S } from '../api/client';
-import { useMe } from '../api/queries';
+import { can, useMe } from '../api/queries';
 import { relative } from '../lib/format';
 import { ROLE } from '../lib/labels';
 import { Empty, ErrorNotice, Icon, PageHead, Skeleton, cx } from '../ui/ui';
@@ -23,7 +23,8 @@ export function Mailbox() {
   return (
     <div className="page page--wide">
       <PageHead title="Скринька демо" sub="Листи, які сервіс надсилає учасникам процесу. Посилання в листах тут не працюють: це копія для показу." />
-      <div className="filters">
+      {/* чужі скриньки на показі відкриває адміністратор; решта бачить лише свої листи */}
+      {(me.data?.stand_admin || can(me.data, 'booking.approve')) && <div className="filters">
         <label className="ab-input">
           <span className="sr-only">Чия скринька</span>
           <select value={who} onChange={(e) => { setWho(e.target.value); setOpen(null); }}>
@@ -32,12 +33,13 @@ export function Mailbox() {
           </select>
           <Icon name="chevron-down" size="sm" />
         </label>
-      </div>
+      </div>}
       <ErrorNotice error={q.error} />
       {q.isPending ? <Skeleton rows={6} /> : !q.data?.length ? (
-        <Empty title="Листів ще немає">Лист з'явиться, коли з заявкою щось станеться: надіслано, погоджено, служба отримала запит.</Empty>
+        <Empty title="Листів ще немає">Листи з'являться, коли заявку надішлють, погодять або служба отримає запит.</Empty>
       ) : (
         <div className="mailbox">
+          <h2 className="sr-only">Листи</h2>
           <ul className="mailbox__list" aria-label="Листи">
             {q.data.map((m) => (
               <li key={m.id}>

@@ -1,0 +1,15 @@
+import { chromium, loginAs } from 'file:///C:/Claude/AcademyBooking/docs/audit/2026-12-21/tools/pw.mjs';
+const OUT='C:/Claude/AcademyBooking/docs/presentation/img/raw/';
+const b = await chromium.launch();
+const ctx = await b.newContext({ viewport: {width:1600,height:900}, deviceScaleFactor: 1.5, locale:'uk-UA', timezoneId:'Europe/Kyiv' });
+await loginAs(ctx, 8806, 'u-admin'); const p = await ctx.newPage();
+const go=async(name,path,full=false)=>{ await p.goto('http://localhost:8806/booking/'+path); await p.waitForTimeout(1800); await p.screenshot({ path: OUT+name+'.png', fullPage: full }); console.log(name); };
+for (const d of ['2026-12-22','2026-12-23','2026-12-24','2026-12-25']) await go('placement-'+d,'placement?date='+d, true);
+await go('settings-clients','settings?tab=clients');
+await go('settings-suppliers','settings?tab=suppliers');
+await go('settings-settings','settings?tab=settings');
+await go('reports-full','reports', true);
+await go('cal-week','calendar?view=week');
+await go('cal-business','calendar?label=company');
+await go('bookings-full','bookings', true);
+await b.close();

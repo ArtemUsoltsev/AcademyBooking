@@ -1,15 +1,19 @@
 /**
- * Дешборд і звіти (docs/20-screens.md, 4.9). Відповідає на питання власника: як завантажені зали, хто бронює і скасовує,
- * хто перехоплює звільнені слоти, як працює процес. Кожну таблицю можна вивантажити в Excel тим самим фільтром.
+ * Показники і звіти (docs/20-screens.md, 4.9). Відповідає на питання власника: як завантажені зали, хто бронює і скасовує,
+ * хто займає звільнений час, як працює процес. Кожну таблицю можна вивантажити в Excel тим самим фільтром.
+ * Період, зал, компанія й вкладка живуть в адресі: «Назад» повертає попередній вибір.
  */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { DateTime } from 'luxon';
 import { api, call, fileUrl, type S } from '../api/client';
 import { can, useMe, useReference, useRooms } from '../api/queries';
-import { ZONE, at, dm, num, plural } from '../lib/format';
-import { Badge, ErrorNotice, Icon, PageHead, Panel, Skeleton, Tabs, cx } from '../ui/ui';
+import { ZONE, at, dm, num, people, plural } from '../lib/format';
+import { Badge, ErrorNotice, Icon, PageHead, Panel, Skeleton, TabPanel, Tabs, cx } from '../ui/ui';
+
+type Tab = 'load' | 'people' | 'process';
+const TABS: { value: Tab; label: string }[] = [{ value: 'load', label: 'Завантаження' }, { value: 'people', label: 'Бізнеси й надійність' }, { value: 'process', label: 'Процес і служби' }];
 
 type D = S['Dashboard'];
 type Period = 'month' | 'prev' | 'quarter' | 'custom';
@@ -43,13 +47,14 @@ export function Reports() {
     queryFn: () => call(api.GET('/reports/dashboard', { params: { query: filter } })),
     placeholderData: keepPreviousData,
   });
-  const set = (p: Record<string, string>) => { const n = new URLSearchParams(sp); for (const [k, v] of Object.entries(p)) { if (v) n.set(k, v); else n.delete(k); } setSp(n, { replace: true }); };
-  const [tab, setTab] = useState<'load' | 'people' | 'process'>('load');
+  // вибір періоду, залу, компанії й вкладки — новий запис історії; набір дати в полі — заміна, щоб «Назад» не йшов по цифрах
+  const set = (p: Record<string, string>, replace = false) => { const n = new URLSearchParams(sp); for (const [k, v] of Object.entries(p)) { if (v) n.set(k, v); else n.delete(k); } setSp(n, { replace, preventScrollReset: true }); };
+  const tab: Tab = TABS.some((t) => t.value === sp.get('tab')) ? (sp.get('tab') as Tab) : 'load';
   const exportOk = can(me.data, 'reports.export');
 
   return (
     <div className="page page--wide">
-      <PageHead title="Дешборд і звіти" sub={`${a.toFormat('dd.MM.yyyy')}–${b.toFormat('dd.MM.yyyy')}${q.data ? `, робочих днів: ${q.data.working_days}` : ''}`}
+      <PageHead title="Показники і звіти" sub={`${a.toFormat('dd.MM.yyyy')}–${b.toFormat('dd.MM.yyyy')}${q.data ? `, робочих днів: ${q.data.working_days}` : ''}`}
         actions={exportOk && <ExportMenu filter={filter} />} />
       <div className="filters">
         <div className="ab-seg" role="group" aria-label="Період">
@@ -59,8 +64,8 @@ export function Reports() {
         </div>
         {period === 'custom' && (
           <>
-            <label className="ab-input"><span className="sr-only">З</span><input type="date" value={sp.get('from') ?? ''} onChange={(e) => set({ from: e.target.value })} /></label>
-            <label className="ab-input"><span className="sr-only">По</span><input type="date" value={sp.get('to') ?? ''} onChange={(e) => set({ to: e.target.value })} /></label>
+            <label className="ab-input"><span className="sr-only">З</span><input type="date" value={sp.get('from') ?? ''} onChange={(e) => set({ from: e.target.value }, true)} /></label>
+            <label className="ab-input"><span className="sr-only">По</span><input type="date" value={sp.get('to') ?? ''} onChange={(e) => set({ to: e.target.value }, true)} /></label>
           </>
         )}
         <label className="ab-input"><span className="sr-only">Зал</span>
@@ -76,27 +81,40 @@ export function Reports() {
           </select><Icon name="chevron-down" size="sm" />
         </label>
       </div>
-      <ErrorNotice error={q.error} title="Дешборд не завантажився" />
+      <ErrorNotice error={q.error} title="Показники не завантажились" />
       {!q.data ? <Skeleton rows={10} /> : (
         <div className={cx('stack', q.isFetching && 'is-stale')}>
           <Totals d={q.data} />
-          <Tabs value={tab} onChange={setTab} tabs={[{ value: 'load', label: 'Завантаження' }, { value: 'people', label: 'Бізнеси й надійність' }, { value: 'process', label: 'Процес і служби' }]} />
-          {tab === 'load' && <LoadTab d={q.data} />}
-          {tab === 'people' && <PeopleTab d={q.data} />}
-          {tab === 'process' && <ProcessTab d={q.data} />}
+          <Tabs id="reports" label="Розділи звіту" value={tab} onChange={(v) => set({ tab: v === 'load' ? '' : v })} tabs={TABS} />
+          <TabPanel tabsId="reports" value={tab}>
+            {tab === 'load' && <LoadTab d={q.data} />}
+            {tab === 'people' && <PeopleTab d={q.data} />}
+            {tab === 'process' && <ProcessTab d={q.data} />}
+          </TabPanel>
         </div>
       )}
     </div>
   );
 }
 
+/** Меню вивантаження: закривається Esc (фокус повертається на кнопку), кліком поза меню і коли фокус іде з меню. */
 function ExportMenu({ filter }: { filter: Record<string, string | undefined> }) {
   const [open, setOpen] = useState(false);
+  const wrap = useRef<HTMLDivElement>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const out = (e: MouseEvent) => { if (!wrap.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(false); btn.current?.focus(); } };
+    document.addEventListener('mousedown', out);
+    document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', out); document.removeEventListener('keydown', esc); };
+  }, [open]);
   return (
-    <div className="menu-wrap">
-      <button className="ab-btn" aria-expanded={open} onClick={() => setOpen((v) => !v)}><Icon name="download" size="sm" />Вивантажити в Excel<Icon name="chevron-down" size="sm" /></button>
+    <div className="menu-wrap" ref={wrap} onBlur={(e) => { if (!wrap.current?.contains(e.relatedTarget as Node | null)) setOpen(false); }}>
+      <button ref={btn} type="button" className="ab-btn" aria-expanded={open} aria-controls="export-menu" onClick={() => setOpen((v) => !v)}><Icon name="download" size="sm" />Вивантажити в Excel<Icon name="chevron-down" size="sm" /></button>
       {open && (
-        <div className="ab-menu menu-pop" onMouseLeave={() => setOpen(false)}>
+        <div className="ab-menu menu-pop" id="export-menu">
           {CUTS.map((c) => (
             <a key={c.cut} className="menu-link" href={fileUrl(`/reports/export/${c.cut}`, filter)} download onClick={() => setOpen(false)}>
               <Icon name="sheet" size="sm" />{c.label}
@@ -111,11 +129,11 @@ function ExportMenu({ filter }: { filter: Record<string, string | undefined> }) 
 function Totals({ d }: { d: D }) {
   const t = d.totals, c = d.cancellations, p = d.process;
   const tiles: { label: string; value: string; note?: string; attention?: boolean }[] = [
-    { label: 'Заходів проведено', value: num(t.held), note: `${num(t.participants)} учасників` },
-    { label: 'Завантаження залів', value: `${num(t.utilization_pct)}%`, note: `${num(t.booked_hours)} год з норми ${num((d.utilization_norm_hours ?? 9) * (d.working_days ?? 0) * d.utilization.length)}` },
-    { label: 'Скасовано', value: `${num(t.cancelled_pct, 1)}%`, note: `пізніх: ${c.late ?? 0}, у день заходу: ${c.last_day ?? 0}`, attention: (c.late ?? 0) > 0 && t.cancelled_pct > 15 },
-    { label: 'Без погодження', value: `${num(t.auto_approved_pct)}%`, note: `${p.auto_approved ?? 0} заявок за правилами` },
-    { label: 'Відповідь адміністратора', value: p.avg_admin_response_hours == null ? '—' : `${num(p.avg_admin_response_hours, 1)} год`, note: 'у середньому, у робочих годинах' },
+    { label: 'Заходів проведено', value: num(t.held), note: people(t.participants ?? 0) },
+    { label: 'Завантаження залів', value: `${num(t.utilization_pct)}\u00A0%`, note: `${num(t.booked_hours)} год з норми ${num((d.utilization_norm_hours ?? 9) * (d.working_days ?? 0) * d.utilization.length)}` },
+    { label: 'Скасовано', value: `${num(t.cancelled_pct, 1)}\u00A0%`, note: `пізніх: ${c.late ?? 0}, у день заходу: ${c.last_day ?? 0}${d.reliability.thresholds?.cancel_share_pct != null ? `; «увага» для бізнесу — понад ${d.reliability.thresholds.cancel_share_pct}\u00A0%` : ''}`, attention: (c.late ?? 0) > 0 && t.cancelled_pct > 15 },
+    { label: 'Без погодження', value: `${num(t.auto_approved_pct)}\u00A0%`, note: `${p.auto_approved ?? 0} заявок за правилами` },
+    { label: 'Відповідь адміністратора', value: p.avg_admin_response_hours == null ? '—' : `${num(p.avg_admin_response_hours, 1)} год`, note: `у середньому, у робочих годинах${d.admin_response_working_hours ? `; норма ${num(d.admin_response_working_hours)}\u00A0год` : ''}`, attention: d.admin_response_working_hours != null && (p.avg_admin_response_hours ?? 0) > d.admin_response_working_hours },
   ];
   return (
     <div className="tiles">
@@ -149,13 +167,13 @@ function LoadTab({ d }: { d: D }) {
             );
           })}
         </div>
-        <p className="muted small mt-2">Жовтим — понад 75 %: зал на межі, варто шукати заміну. Сірим — менше 15 %.</p>
+        <p className="muted small mt-2">Жовтим — понад 75{'\u00A0'}%: зал на межі, варто шукати заміну. Сірим — менше 15{'\u00A0'}%.</p>
       </Panel>
       <Panel title="Коли зайнято найбільше" actions={<span className="muted small">середня частка залів, %</span>}>
         <Heatmap rows={d.heatmap ?? []} />
       </Panel>
       <Panel title="Бізнеси за годинами" flush className="span-all">
-        <table className="ab-table">
+        <div className="table-scroll"><table className="ab-table">
           <thead><tr><th>Бізнес</th><th className="num">Заходів</th><th className="num">Годин</th><th className="num">Учасників</th><th className="num">Скасовано</th><th className="num">Пізніх</th></tr></thead>
           <tbody>
             {[...d.companies].sort((a, b) => (b.hours ?? 0) - (a.hours ?? 0)).map((c) => (
@@ -167,7 +185,7 @@ function LoadTab({ d }: { d: D }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       </Panel>
     </div>
   );
@@ -179,19 +197,23 @@ function Heatmap({ rows }: { rows: NonNullable<D['heatmap']> }) {
   return (
     <div className="heat-wrap">
       <table className="heat">
-        <thead><tr><th />{hours.map((h) => <th key={h} scope="col" className="ab-num">{h}</th>)}</tr></thead>
+        <thead><tr><th scope="col"><span className="sr-only">День</span></th>{hours.map((h) => <th key={h} scope="col" className="ab-num">{h}</th>)}</tr></thead>
         <tbody>
           {rows.map((r) => (
             <tr key={r.weekday}>
               <th scope="row">{days[(r.weekday ?? 1) - 1]}</th>
               {r.hours?.map((h) => {
                 const v = h.pct ?? 0;
-                return <td key={h.hour} title={`${days[(r.weekday ?? 1) - 1]} ${h.hour}:00 — ${num(v)}%`} style={{ ['--v' as string]: v / 100 }} data-dark={v > 55 || undefined}><span className="ab-num">{Math.round(v)}</span></td>;
+                return <td key={h.hour} title={`${days[(r.weekday ?? 1) - 1]} ${h.hour}:00 — ${num(v)}%`} style={{ ['--v' as string]: v / 100 }} data-dark={v > 60 || undefined}><span className="ab-num">{Math.round(v)}</span></td>;
               })}
             </tr>
           ))}
         </tbody>
       </table>
+      <p className="heat-legend muted small" aria-hidden="true">
+        <span>0{'\u00A0'}%</span><i className="heat-legend__bar" /><span>100{'\u00A0'}%</span>
+        <span>частка залів, зайнятих у цю годину</span>
+      </p>
     </div>
   );
 }
@@ -202,8 +224,8 @@ function PeopleTab({ d }: { d: D }) {
   return (
     <div className="stack">
       <Panel title="Надійність: люди" actions={<span className="muted small">«Увага» — від {th?.late_per_quarter} пізніх скасувань за квартал або понад {th?.cancel_share_pct}% скасувань</span>} flush>
-        <table className="ab-table">
-          <thead><tr><th>Хто</th><th className="num">Заявок</th><th className="num">Скасовано</th><th className="num">Пізніх</th><th className="num">Частка</th><th /></tr></thead>
+        <div className="table-scroll"><table className="ab-table">
+          <thead><tr><th>Хто</th><th className="num">Заявок</th><th className="num">Скасовано</th><th className="num">Пізніх</th><th className="num">Частка</th><th><span className="sr-only">Позначка</span></th></tr></thead>
           <tbody>
             {[...(r.people ?? [])].sort((a, b) => Number(b.attention) - Number(a.attention) || (b.cancel_pct ?? 0) - (a.cancel_pct ?? 0)).map((p) => (
               <tr key={p.user_id}>
@@ -213,12 +235,12 @@ function PeopleTab({ d }: { d: D }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       </Panel>
       <div className="card-grid card-grid--even">
         <Panel title="Надійність: бізнеси" flush>
           <table className="ab-table">
-            <thead><tr><th>Бізнес</th><th className="num">Заявок</th><th className="num">Пізніх</th><th className="num">Частка</th><th /></tr></thead>
+            <thead><tr><th>Бізнес</th><th className="num">Заявок</th><th className="num">Пізніх</th><th className="num">Частка</th><th><span className="sr-only">Позначка</span></th></tr></thead>
             <tbody>
               {[...(r.companies ?? [])].sort((a, b) => (b.cancel_pct ?? 0) - (a.cancel_pct ?? 0)).map((c) => (
                 <tr key={c.company_id}><td>{c.company}</td><td className="num">{c.submitted}</td><td className="num">{c.late_cancelled}</td><td className="num">{num(c.cancel_pct)}%</td><td className="actions">{c.attention && <Badge tone="danger">Увага</Badge>}</td></tr>
@@ -237,14 +259,14 @@ function PeopleTab({ d }: { d: D }) {
           </div>
         </Panel>
       </div>
-      <Panel title={`Перехоплення · ${d.interceptions.length}`} actions={<span className="muted small">звільнений чужим скасуванням слот зайняв інший бізнес, або адміністратор переніс чуже бронювання</span>} flush>
+      <Panel title={`Перехоплення · ${d.interceptions.length}`} actions={<span className="muted small">час, що звільнився після скасування, зайняв інший бізнес, або адміністратор переніс чужу заявку</span>} flush>
         {d.interceptions.length === 0 ? <p className="pad muted">За період перехоплень немає.</p> : (
-          <table className="ab-table">
+          <div className="table-scroll"><table className="ab-table">
             <thead><tr><th>Що</th><th>Зал і час</th><th>Звільнив</th><th>Зайняв</th><th className="num">Через, год</th></tr></thead>
             <tbody>
               {d.interceptions.map((x, i) => (
                 <tr key={i}>
-                  <td>{x.kind === 'freed_slot' ? 'Зайняли звільнений слот' : 'Перенесено адміністратором'}</td>
+                  <td>{x.kind === 'freed_slot' ? 'Зайняли звільнений час' : 'Перенесено адміністратором'}</td>
                   <td>{x.room_name ?? '—'}{x.start_at && <span className="sub ab-num">{dm(x.start_at)} {at(x.start_at).split(',')[0]}</span>}{x.at && <span className="sub ab-num">{at(x.at)}</span>}</td>
                   <td>{x.released_by}<span className="sub ab-num">{x.released_number}</span></td>
                   <td>{x.taken_by ?? '—'}{x.taken_number && <span className="sub ab-num">{x.taken_number}</span>}</td>
@@ -252,7 +274,7 @@ function PeopleTab({ d }: { d: D }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
       </Panel>
     </div>
@@ -276,7 +298,7 @@ function ProcessTab({ d }: { d: D }) {
         <dl className="facts">
           <div><dt>Надіслано</dt><dd className="ab-num">{p.requests_sent}</dd></div>
           <div><dt>Прийнято вчасно</dt><dd className="ab-num">{p.requests_accepted_on_time}{onTime != null && ` (${onTime}%)`}</dd></div>
-          <div><dt>Не прийнято вчасно, ескалація</dt><dd className="ab-num">{p.requests_escalated}</dd></div>
+          <div><dt>Не прийнято вчасно (повідомили адміністратора)</dt><dd className="ab-num">{p.requests_escalated}</dd></div>
           <div><dt>Проблеми від служб</dt><dd className="ab-num">{p.requests_problem}</dd></div>
           <div><dt>Виконано</dt><dd className="ab-num">{p.requests_done}</dd></div>
         </dl>

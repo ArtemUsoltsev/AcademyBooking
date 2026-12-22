@@ -47,6 +47,18 @@ export function relative(iso?: string | null) {
   if (days === -1) return `учора о ${t.toFormat('HH:mm')}`;
   return at(iso);
 }
+/**
+ * Строк «до»: «сьогодні до 15:00», «завтра до 17:00», «до 15:00, 22.12».
+ * Для фраз на кшталт «Адміністратор відповість …», щоб не виходило «до сьогодні о 15:00».
+ */
+export function until(iso?: string | null) {
+  if (!iso) return '';
+  const t = kyiv(iso);
+  const days = Math.round(t.startOf('day').diff(nowKyiv().startOf('day'), 'days').days);
+  if (days === 0) return `сьогодні до ${t.toFormat('HH:mm')}`;
+  if (days === 1) return `завтра до ${t.toFormat('HH:mm')}`;
+  return `до ${at(iso)}`;
+}
 export const isPast = (iso?: string | null) => !!iso && kyiv(iso) < nowKyiv();
 
 export function plural(n: number, one: string, few: string, many: string) {
@@ -55,6 +67,9 @@ export function plural(n: number, one: string, few: string, many: string) {
   if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
   return many;
 }
-export const people = (n: number) => `${n} ${plural(n, 'учасник', 'учасники', 'учасників')}`;
+/** Число й одиниця через нерозривний пробіл, щоб не розривались між рядками. */
+export const people = (n: number) => `${n}\u00A0${plural(n, 'учасник', 'учасники', 'учасників')}`;
 export const num = (n: number | null | undefined, digits = 0) =>
   n == null ? '—' : n.toLocaleString('uk-UA', { maximumFractionDigits: digits, minimumFractionDigits: 0 });
+/** Назва в лапках: внутрішні «» стають „“ (як у листах сервера, server/src/domain/text.ts). */
+export const quote = (s: string | null | undefined) => `«${String(s ?? '').replace(/«/g, '„').replace(/»/g, '“')}»`;

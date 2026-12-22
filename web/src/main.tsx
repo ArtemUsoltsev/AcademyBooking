@@ -8,6 +8,7 @@ import '../../design/components.css';
 import './app.css';
 import { ApiError } from './api/client';
 import { router } from './app/routes';
+import { FeedbackHost } from './ui/feedback';
 
 // Спрайт іконок вбудовується в сторінку один раз: <svg><use href="#i-calendar"/></svg>
 document.body.insertAdjacentHTML('afterbegin', sprite);
@@ -25,6 +26,7 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
+      <FeedbackHost />
     </QueryClientProvider>
   </StrictMode>,
 );

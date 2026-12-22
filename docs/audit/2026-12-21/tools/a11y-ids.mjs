@@ -1,0 +1,13 @@
+import { chromium, loginAs } from './pw.mjs';
+const P = 8804, B = `http://localhost:${P}/booking/api`;
+const b = await chromium.launch(); const ctx = await b.newContext();
+await loginAs(ctx, P, 'u-admin');
+const rooms = await (await ctx.request.get(`${B}/rooms`)).json();
+console.log('rooms', JSON.stringify(rooms).slice(0, 600));
+const bk = await (await ctx.request.get(`${B}/bookings?limit=5`)).json();
+console.log('bookings', JSON.stringify(bk).slice(0, 900));
+const hr = await b.newContext(); await loginAs(hr, P, 'u-hr-energo');
+console.log('hr', JSON.stringify(await (await hr.request.get(`${B}/bookings?limit=3`)).json()).slice(0, 500));
+const t = await b.newContext(); await loginAs(t, P, 'u-catering');
+console.log('tasks', JSON.stringify(await (await t.request.get(`${B}/tasks`)).json()).slice(0, 500));
+await b.close();

@@ -1,25 +1,52 @@
 /** «Сьогодні» адміністратора: за хвилину побачити все, що чекає дії (docs/20-screens.md, 4.1). */
-import { useState } from 'react';
-import { Link } from 'react-router';
+import { useState, useSyncExternalStore } from 'react';
+import { Link, Navigate, useSearchParams } from 'react-router';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { api, call, type S } from '../api/client';
-import { useInvalidate } from '../api/queries';
+import { can, useInvalidate, useMe } from '../api/queries';
 import { BookingLine } from '../features/BookingLine';
 import { MealsPanel } from '../features/MealsPanel';
 import { CancelDialog, HoldDialog, RejectDialog, WarningsConfirm, useApprove } from '../features/actions';
-import { hm, kyiv, nowKyiv, plural, relative } from '../lib/format';
+import { hm, kyiv, nowKyiv, people, plural, relative, quote } from '../lib/format';
+import { announce } from '../ui/feedback';
 import { Btn, Empty, ErrorNotice, Icon, PageHead, Panel, Skeleton, StatusBadge, cx } from '../ui/ui';
 
 type Filter = 'all' | 'pending' | 'holds' | 'changes';
+const FILTERS: Filter[] = ['all', 'pending', 'holds', 'changes'];
+/** Скільки проблем служб показати одразу: решту — за кнопкою, щоб «Заходи сьогодні» не з'їжджали вниз. */
+const SERVICES_SHOWN = 5;
+/** На телефоні черга згорнута до кількох заявок: адміністратор з телефона зазвичай погоджує одну-дві. */
+const QUEUE_SHOWN_PHONE = 5;
+const PHONE = '(max-width:640px)';
+const usePhone = () => useSyncExternalStore((f) => { const m = matchMedia(PHONE); m.addEventListener('change', f); return () => m.removeEventListener('change', f); }, () => matchMedia(PHONE).matches);
+
+const EMPTY: Record<Filter, [string, string]> = {
+  all: ['Черга порожня', 'Нові заявки, резерви, що спливли, і запити на зміну з\'являтимуться тут.'],
+  pending: ['Заявок на погодженні немає', 'Щойно замовник надішле заявку, вона з\'явиться тут.'],
+  holds: ['Резервів, що спливли, немає', 'Тут з\'являться резерви, за якими треба вирішити: підтвердити, продовжити чи скасувати.'],
+  changes: ['Запитів на зміну немає', 'Тут з\'являться зміни, які замовники просять у погоджених заявках.'],
+};
 
 export function Today() {
+  const me = useMe();
   const today = useQuery({ queryKey: ['today'], queryFn: () => call(api.GET('/today')), refetchInterval: 60_000 });
   const queue = useQuery({
     queryKey: ['bookings', 'queue'],
     queryFn: () => call(api.GET('/bookings', { params: { query: { needs_action: true, limit: 100 } } })),
     refetchInterval: 60_000,
   });
-  const [filter, setFilter] = useState<Filter>('all');
+  // фільтр черги в адресі: «Назад» повертає попередній, посилання можна переслати
+  const [sp, setSp] = useSearchParams();
+  const filter = (FILTERS.includes(sp.get('filter') as Filter) ? sp.get('filter') : 'all') as Filter;
+  const setFilter = (f: Filter) => setSp(f === 'all' ? {} : { filter: f });
+  // один діалог на сторінку, а не два в кожному рядку черги
+  const [dlg, setDlg] = useState<{ kind: 'reject' | 'cancel'; b: S['BookingSummary'] } | null>(null);
+  const phone = usePhone();
+  const [allQueue, setAllQueue] = useState(false);
+
+  // «Сьогодні» — екран адміністратора; інших за прямою адресою ведемо до їхніх заявок
+  if (me.data && !can(me.data, 'booking.approve')) return <Navigate to="/bookings" replace />;
+
   const t = today.data;
   const q = t?.queue;
   const items = (queue.data?.items ?? []).filter((b) =>
@@ -33,6 +60,8 @@ export function Today() {
     { key: 'holds', label: 'Резерви сплили', n: q?.holds_to_review ?? 0 },
     { key: 'changes', label: 'Запити на зміну', n: q?.change_requests ?? 0 },
   ];
+  const [emptyTitle, emptyText] = EMPTY[filter];
+  const shown = phone && !allQueue ? items.slice(0, QUEUE_SHOWN_PHONE) : items;
 
   return (
     <div className="page">
@@ -54,85 +83,133 @@ export function Today() {
       </div>
 
       <div className="today-grid">
-        <Panel title={filter === 'all' ? 'Чекають вашої дії' : counters.find((c) => c.key === filter)?.label}
+        <Panel title={<h2 id="queue-head" tabIndex={-1}>{filter === 'all' ? 'Чекають вашої дії' : counters.find((c) => c.key === filter)?.label}</h2>}
           actions={filter !== 'all' && <Btn size="sm" kind="ghost" onClick={() => setFilter('all')}>Показати всі</Btn>} flush>
           {queue.isPending ? <div className="pad"><Skeleton rows={6} /></div>
             : items.length === 0 ? (
-              <div className="pad"><Empty title="Черга порожня">Нові заявки, резерви, що спливли, і запити на зміну з'являтимуться тут.</Empty></div>
+              <div className="pad"><Empty title={emptyTitle}>{emptyText}</Empty></div>
             ) : (
-              <div className="lines">{items.map((b) => <QueueItem key={b.id} b={b} />)}</div>
+              <>
+                <div className="lines">{shown.map((b) => <QueueItem key={b.id} b={b} onDialog={(kind) => setDlg({ kind, b })} />)}</div>
+                {shown.length < items.length && <div className="pad"><Btn kind="ghost" className="today-more" onClick={() => setAllQueue(true)}>Показати всі {items.length}</Btn></div>}
+              </>
             )}
         </Panel>
 
+        {/* праворуч спершу те, що відбувається сьогодні; проблеми служб — нижче й лише актуальні */}
         <div className="stack">
-          <ServicesPanel problems={t?.service_problems ?? []} escalations={t?.escalations ?? []} loading={today.isPending} />
-          <HoldsPanel holds={t?.holds_expiring ?? []} />
           <EventsToday events={t?.events ?? []} loading={today.isPending} />
+          <HoldsPanel holds={t?.holds_expiring ?? []} />
+          <ServicesPanel problems={t?.service_problems ?? []} escalations={t?.escalations ?? []} loading={today.isPending} />
           <MealsPanel />
         </div>
       </div>
+      {dlg && <RejectDialog booking={dlg.b} open={dlg.kind === 'reject'} onClose={() => setDlg(null)} />}
+      {dlg && <CancelDialog booking={dlg.b} open={dlg.kind === 'cancel'} onClose={() => setDlg(null)} />}
     </div>
   );
 }
 
-function QueueItem({ b }: { b: S['BookingSummary'] }) {
-  const [dlg, setDlg] = useState<'reject' | 'cancel' | null>(null);
-  const ap = useApprove(b.id);
+/** Після дії рядок зникає з черги: фокус переводимо на наступний рядок, а не губимо на <body>. */
+function focusNext(from: HTMLElement | null) {
+  const next = (from?.nextElementSibling ?? from?.previousElementSibling) as HTMLElement | null;
+  requestAnimationFrame(() => {
+    const target = (next && document.contains(next) ? next.querySelector<HTMLElement>('.bline__actions button, .bline__actions a') : null)
+      ?? document.getElementById('queue-head');
+    target?.focus();
+  });
+}
+
+function QueueItem({ b, onDialog }: { b: S['BookingSummary']; onDialog: (kind: 'reject' | 'cancel') => void }) {
+  const [el, setEl] = useState<HTMLDivElement | null>(null);
+  const hold = b.status === 'tentative' && b.needs_review;
+  // підтвердження й оголошення результату робить useApprove; тут — лише фокус на наступний рядок
+  const ap = useApprove(b.id, { title: b.title, status: b.status, onDone: () => focusNext(el) });
   const inv = useInvalidate();
-  const extend = useMutation({ mutationFn: () => call(api.POST('/bookings/{id}/extend-hold', { params: { path: { id: b.id } } })), onSuccess: inv });
+  const extend = useMutation({
+    mutationFn: () => call(api.POST('/bookings/{id}/extend-hold', { params: { path: { id: b.id } } })),
+    onSuccess: () => { announce(`Резерв продовжено: ${quote(b.title)}`); inv(); focusNext(el); },
+  });
   const hasWarn = !!b.risks?.some((r) => r.level === 'warn');
   const hasBlock = !!b.risks?.some((r) => r.level === 'block');
+  const name = quote(b.title);
   let actions;
   if (b.status === 'pending') {
     actions = (
       <>
-        <Btn size="sm" busy={ap.busy} disabled={hasBlock} title={hasBlock ? 'Є конфлікт: відкрийте заявку, щоб змінити час або зал' : undefined}
-          onClick={() => ap.approve(hasWarn)}>Погодити</Btn>
-        <Btn size="sm" kind="ghost" onClick={() => setDlg('reject')}>Відхилити</Btn>
+        {hasBlock
+          // з конфліктом погодити не можна: замість вимкненої кнопки — дія, яка веде до рішення
+          ? <Link className="ab-btn ab-btn--sm" to={`/bookings/${b.id}`} aria-label={`Розв'язати конфлікт: ${name}`}>Розв'язати конфлікт</Link>
+          : <Btn size="sm" busy={ap.busy} aria-label={`Погодити ${name}`} onClick={() => ap.approve(hasWarn)}>Погодити</Btn>}
+        <Btn size="sm" kind="ghost" aria-label={`Відхилити ${name}`} onClick={() => onDialog('reject')}>Відхилити</Btn>
       </>
     );
-  } else if (b.status === 'tentative' && b.needs_review) {
+  } else if (hold) {
     actions = (
       <>
-        <Btn size="sm" busy={ap.busy} onClick={() => ap.approve(hasWarn)}>Підтвердити</Btn>
-        <Btn size="sm" kind="ghost" busy={extend.isPending} onClick={() => extend.mutate()}>Продовжити</Btn>
-        <Btn size="sm" kind="ghost" onClick={() => setDlg('cancel')}>Зняти</Btn>
+        <Btn size="sm" busy={ap.busy} aria-label={`Підтвердити резерв ${name}`} onClick={() => ap.approve(hasWarn)}>Підтвердити резерв</Btn>
+        <Btn size="sm" kind="ghost" busy={extend.isPending} aria-label={`Продовжити резерв ${name}`} onClick={() => extend.mutate()}>Продовжити резерв</Btn>
+        <Btn size="sm" kind="ghost" aria-label={`Скасувати резерв ${name}`} onClick={() => onDialog('cancel')}>Скасувати резерв</Btn>
       </>
     );
   } else {
-    actions = <Link className="ab-btn ab-btn--sm" to={`/bookings/${b.id}#changes`}>Розглянути зміну</Link>;
+    actions = <Link className="ab-btn ab-btn--sm" to={`/bookings/${b.id}#changes`} aria-label={`Розглянути зміну ${name}`}>Розглянути зміну</Link>;
   }
   return (
-    <div className="qitem">
+    <div className="qitem" ref={setEl}>
       <BookingLine b={b} actions={actions} />
       {ap.warnings && <div className="qitem__extra"><WarningsConfirm warnings={ap.warnings} busy={ap.busy} onConfirm={() => ap.approve(true)} onCancel={ap.reset} /></div>}
       {(ap.error || extend.error) && <div className="qitem__extra"><ErrorNotice error={ap.error ?? extend.error} /></div>}
-      <RejectDialog booking={b} open={dlg === 'reject'} onClose={() => setDlg(null)} />
-      <CancelDialog booking={b} open={dlg === 'cancel'} onClose={() => setDlg(null)} />
     </div>
   );
 }
 
-function ServicesPanel({ problems, escalations, loading }: { problems: S['Task'][]; escalations: S['Task'][]; loading: boolean }) {
-  const list = [...problems, ...escalations];
+function ServiceRow({ t }: { t: S['Task'] }) {
   return (
-    <Panel title="Служби" actions={<Link className="ab-btn ab-btn--ghost ab-btn--sm" to="/tasks">Усі запити</Link>}>
-      {loading ? <Skeleton rows={2} /> : list.length === 0 ? (
-        <p className="muted">Служби прийняли всі запити вчасно, проблем немає.</p>
-      ) : (
-        <ul className="mini-list">
-          {list.map((t) => (
-            <li key={t.id}>
-              <span className={`ab-badge ${t.status === 'problem' ? 'ab-badge--danger' : 'ab-badge--warning'}`}>
-                {t.status === 'problem' ? 'Проблема' : 'Не прийнято вчасно'}
-              </span>
-              <div>
-                <Link to={`/bookings/${t.booking_id}`}><b>{t.service_name}</b> · {t.booking_title}</Link>
-                <small>{t.rooms} · {relative(t.first_start_at)}{t.provider_comment && <> · «{t.provider_comment}»</>}</small>
-              </div>
-            </li>
-          ))}
-        </ul>
+    <li>
+      <span className={`ab-badge ${t.status === 'problem' ? 'ab-badge--danger' : 'ab-badge--warning'}`}>
+        {t.status === 'problem' ? 'Проблема' : 'Не прийнято вчасно'}
+      </span>
+      <div>
+        <Link to={`/bookings/${t.booking_id}`}><b>{t.service_name}</b> · {t.booking_title}</Link>
+        <small>{t.rooms} · {relative(t.first_start_at)}{t.provider_comment && <> · «{t.provider_comment}»</>}</small>
+      </div>
+    </li>
+  );
+}
+
+/**
+ * Проблеми служб. Тут лише ті, що ще можна виправити: до сьогоднішніх і майбутніх заходів, найближчі першими.
+ * Проблеми минулих заходів — згорнуті одним рядком, щоб не ховати головне про сьогодні.
+ */
+function ServicesPanel({ problems, escalations, loading }: { problems: S['Task'][]; escalations: S['Task'][]; loading: boolean }) {
+  const [more, setMore] = useState(false);
+  const dayStart = nowKyiv().startOf('day');
+  const all = [...escalations, ...problems.filter((p) => !escalations.some((e) => e.id === p.id))];
+  const actual = all.filter((x) => !x.first_start_at || kyiv(x.first_start_at) >= dayStart)
+    .sort((a, b) => (a.first_start_at ?? '9').localeCompare(b.first_start_at ?? '9'));
+  const old = all.filter((x) => x.first_start_at && kyiv(x.first_start_at) < dayStart)
+    .sort((a, b) => (b.first_start_at ?? '').localeCompare(a.first_start_at ?? ''));
+  const shown = more ? actual : actual.slice(0, SERVICES_SHOWN);
+  const hidden = actual.length - shown.length;
+  return (
+    <Panel title={`Служби${actual.length ? ` · ${actual.length}` : ''}`} actions={<Link className="ab-btn ab-btn--ghost ab-btn--sm" to="/tasks">Усі запити</Link>}>
+      {loading ? <Skeleton rows={2} /> : (
+        <div className="stack stack--tight">
+          {actual.length === 0
+            ? <p className="muted">Служби прийняли всі запити до найближчих заходів, проблем немає.</p>
+            : <ul className="mini-list">{shown.map((x) => <ServiceRow key={x.id} t={x} />)}</ul>}
+          {hidden > 0 && <div><Btn size="sm" kind="ghost" onClick={() => setMore(true)}>Показати ще {hidden}</Btn></div>}
+          {old.length > 0 && (
+            <details className="fold">
+              <summary>
+                <Icon name="chevron-right" size="sm" />
+                {old.length} {plural(old.length, 'проблема', 'проблеми', 'проблем')} до заходів, що вже минули
+              </summary>
+              <ul className="mini-list mt-2">{old.map((x) => <ServiceRow key={x.id} t={x} />)}</ul>
+            </details>
+          )}
+        </div>
       )}
     </Panel>
   );
@@ -151,7 +228,7 @@ function HoldsPanel({ holds }: { holds: S['BookingSummary'][] }) {
               <Link to={`/bookings/${b.id}`}><b>{b.title}</b></Link>
               <small>{b.company?.short_name} · спливає {relative(b.hold_until)}</small>
             </div>
-            <Btn size="sm" kind="ghost" onClick={() => setDlg(b)}>Продовжити</Btn>
+            <Btn size="sm" kind="ghost" aria-label={`Продовжити резерв ${quote(b.title)}`} onClick={() => setDlg(b)}>Продовжити</Btn>
           </li>
         ))}
       </ul>
@@ -176,9 +253,10 @@ function EventsToday({ events, loading }: { events: S['BookingSummary'][]; loadi
                 <time className="ab-num">{hm(s?.start_at)}–{hm(s?.end_at)}</time>
                 <div>
                   <Link to={`/bookings/${e.id}`}>{e.title}</Link>
-                  <small>{[...new Set(e.slots.map((x) => x.room_name))].join(', ')} · {e.company?.short_name} · {e.participants} {plural(e.participants, 'особа', 'особи', 'осіб')}</small>
+                  <small>{[...new Set(e.slots.map((x) => x.room_name))].join(', ')} · {e.company?.short_name} · {people(e.participants)}</small>
                 </div>
                 {live && <span className="ab-badge ab-badge--brand">Іде зараз</span>}
+                {done && <span className="sr-only">завершився</span>}
               </li>
             );
           })}

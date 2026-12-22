@@ -5,6 +5,7 @@ import type { Actor } from './access.ts';
 import { dashboard, periodBookings, type StatsFilter } from './stats.ts';
 import { kyiv, nowIso } from './time.ts';
 import { ApiError } from './errors.ts';
+import { describeItems } from './services.ts';
 
 export const EXPORT_CUTS = {
   bookings: 'Реєстр бронювань',
@@ -17,11 +18,11 @@ export const EXPORT_CUTS = {
 export type ExportCut = keyof typeof EXPORT_CUTS;
 
 const STATUS: Record<string, string> = {
-  draft: 'Чернетка', pending: 'На погодженні', tentative: 'Резерв', confirmed: 'Підтверджено', completed: 'Проведено', rejected: 'Відхилено', cancelled: 'Скасовано',
+  draft: 'Чернетка', pending: 'На погодженні', tentative: 'Резерв', confirmed: 'Погоджено', completed: 'Проведено', rejected: 'Відхилено', cancelled: 'Скасовано',
   planned: 'Заплановано', sent: 'Надіслано', accepted: 'Прийнято', problem: 'Проблема', done: 'Виконано',
 };
 const EVENT: Record<string, string> = {
-  created: 'Створено', submitted: 'Надіслано', approved: 'Погоджено', auto_approved: 'Підтверджено автоматично', held: 'Резерв', hold_extended: 'Резерв продовжено',
+  created: 'Створено', submitted: 'Надіслано', approved: 'Погоджено', auto_approved: 'Погоджено автоматично', held: 'Резерв', hold_extended: 'Резерв продовжено',
   rejected: 'Відхилено', changed: 'Змінено', moved: 'Перенесено', cancelled: 'Скасовано', completed: 'Проведено', change_requested: 'Запит на зміну',
 };
 const dt = (iso: string | null) => (iso ? kyiv(iso).toFormat('dd.MM.yyyy HH:mm') : '');
@@ -106,8 +107,8 @@ export async function exportXlsx(db: Db, a: Actor, cut: ExportCut, f: StatsFilte
     ws.columns = [{ header: 'Служба', key: 'service', width: 20 }, { header: 'Номер', key: 'number', width: 14 }, { header: 'Захід', key: 'title', width: 32 }, { header: 'Статус', key: 'status', width: 14 },
       { header: 'Позиції', key: 'items', width: 36 }, { header: 'Заплановано надіслати', key: 'planned', width: 17 }, { header: 'Надіслано', key: 'sent', width: 17 }, { header: 'Прийняти до', key: 'due', width: 17 },
       { header: 'Прийнято', key: 'accepted', width: 17 }, { header: 'Виконано', key: 'done', width: 17 }, { header: 'Ескалація', key: 'esc', width: 10 }, { header: 'Терміново', key: 'urgent', width: 10 }, { header: 'Коментар служби', key: 'comment', width: 30 }];
-    for (const r of db.all<any>(`SELECT r.*, t.name AS type_name, b.number, b.title FROM service_requests r JOIN service_types t ON t.id = r.service_type_id JOIN bookings b ON b.id = r.booking_id ORDER BY r.scheduled_send_at`).filter((r) => ids.has(r.booking_id)))
-      ws.addRow({ service: r.type_name, number: r.number, title: r.title, status: STATUS[r.status] ?? r.status, items: parse<any[]>(r.items_json, []).map((i) => `${i.name}${i.quantity ? ' × ' + i.quantity : ''}`).join(', '),
+    for (const r of db.all<any>(`SELECT r.*, t.code, t.name AS type_name, b.number, b.title FROM service_requests r JOIN service_types t ON t.id = r.service_type_id JOIN bookings b ON b.id = r.booking_id ORDER BY r.scheduled_send_at`).filter((r) => ids.has(r.booking_id)))
+      ws.addRow({ service: r.type_name, number: r.number, title: r.title, status: STATUS[r.status] ?? r.status, items: describeItems(db, r.code ?? null, parse<any[]>(r.items_json, [])),
         planned: dt(r.scheduled_send_at), sent: dt(r.sent_at), due: dt(r.accept_due_at), accepted: dt(r.accepted_at), done: dt(r.done_at), esc: r.escalated_at ? 'так' : '', urgent: r.is_urgent ? 'так' : '', comment: r.provider_comment ?? '' });
   }
   ws.getRow(1).font = { bold: true };

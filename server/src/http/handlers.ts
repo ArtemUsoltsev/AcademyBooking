@@ -1,6 +1,6 @@
 // Обробники операцій контракту: ключ — operationId з api/openapi.yaml.
 // Тут лише читання з бази й виклики правил домену; самі правила — у src/domain.
-import { applyPlacement, dayPlacement } from '../domain/placement.ts';
+import { applyPlacement, dayPlacement, placementOptions } from '../domain/placement.ts';
 import { newId, parse, type Db } from '../db/db.ts';
 import { can, need, ROLE_LABELS, type Actor, type Role } from '../domain/access.ts';
 import { actorFromSession, createSession, isStandAdmin, loginByLink, loginGuest, logout, switchRole } from '../domain/auth.ts';
@@ -15,7 +15,8 @@ import { audit } from '../domain/journal.ts';
 import { adminIds, notifyUsers, providerIds, realMailEnabled } from '../domain/notify.ts';
 import { mealSchedule, zones } from '../domain/meals.ts';
 import { Rules } from '../domain/rules.ts';
-import { cancelRequest, createManualRequest, layoutName, orderRequest, providerAction, sendRequest } from '../domain/services.ts';
+import { canMarkDone, cancelRequest, createManualRequest, layoutName, orderRequest, providerAction, sendRequest } from '../domain/services.ts';
+import { EQUIPMENT_STATUS, EXPORT_CUT, ISSUE_RESOLUTION, quote, settingChangeText } from '../domain/text.ts';
 import { DEFAULT_SETTINGS, getSettings, setSetting, type SettingKey } from '../domain/settings.ts';
 import { dashboard, type StatsFilter } from '../domain/stats.ts';
 import { atKyiv, kyiv, kyivDate, nowIso } from '../domain/time.ts';
@@ -136,13 +137,13 @@ function taskView(db: Db, a: Actor, r: any) {
   const actions: string[] = [];
   if (own || mgr) {
     if (['sent', 'problem'].includes(r.status)) actions.push('accept');
-    if (['sent', 'accepted', 'problem'].includes(r.status)) actions.push('done');
+    if (['sent', 'accepted', 'problem'].includes(r.status) && canMarkDone(db, r.booking_id)) actions.push('done');
     if (['sent', 'accepted'].includes(r.status)) actions.push('problem');
     if (!['done', 'cancelled'].includes(r.status) && db.get('SELECT 1 FROM suppliers WHERE service_code = $c AND is_active = 1', { c: r.code })) actions.push('order');
   }
   return {
     ...serviceRequestView(r), booking_number: b?.number, booking_title: b?.title, first_start_at: slots[0]?.start_at ?? null,
-    rooms: [...new Set(slots.map((s) => (s.room_id ? db.get<{ name: string }>('SELECT name FROM rooms WHERE id = $id', { id: s.room_id })?.name : 'зал не призначено')))].join(', '),
+    rooms: [...new Set(slots.map((s) => (s.room_id ? db.get<{ name: string }>('SELECT name FROM rooms WHERE id = $id', { id: s.room_id })?.name : 'зал підбере адміністратор')))].join(', '),
     allowed_actions: actions,
   };
 }
@@ -255,7 +256,7 @@ export const handlers: Record<string, Handler> = {
     need(a, 'settings.manage');
     const id = ctx.params.company_id;
     const before = ctx.db.get<any>('SELECT * FROM companies WHERE id = $id', { id });
-    if (!before) throw notFound('Клієнта не знайдено');
+    if (!before) throw notFound('Клієнта');
     const b = ctx.body;
     const patch: Record<string, string | number | null> = {};
     if (b.name !== undefined) patch.name = b.name.trim();
@@ -298,7 +299,7 @@ export const handlers: Record<string, Handler> = {
     need(a, 'settings.manage');
     const id = ctx.params.item_id;
     const before = ctx.db.get<any>('SELECT * FROM service_items WHERE id = $id', { id });
-    if (!before) throw notFound('Позицію не знайдено');
+    if (!before) throw notFound('Позицію');
     const b = ctx.body;
     const patch: Record<string, string | number | null> = {};
     if (b.name !== undefined) patch.name = b.name.trim();
@@ -370,11 +371,13 @@ export const handlers: Record<string, Handler> = {
     const db = ctx.db;
     const r = db.get<any>('SELECT * FROM rooms WHERE id = $id', { id: ctx.params.id });
     if (!r) throw notFound('Зал');
-    const patch: Record<string, any> = { ...ctx.body };
+    // лише поля з контракту RoomPatch: невідомий ключ не має доходити до SQL
+    const patch: Record<string, any> = Object.fromEntries(Object.entries(ctx.body ?? {}).filter(([k]) => ROOM_PATCH_FIELDS.includes(k)));
+    if (!Object.keys(patch).length) throw new ApiError(400, 'nothing_to_change', 'Немає полів для зміни');
     for (const k of ['maintenance_from', 'maintenance_to']) if (patch[k]) patch[k] = new Date(patch[k]).toISOString();
     db.tx(() => {
       db.update('rooms', r.id, patch);
-      audit(db, a, { category: 'rooms', action: 'updated', entityType: 'room', entityId: r.id, summary: patch.status === 'maintenance' ? `${r.name}: обслуговування${patch.maintenance_note ? ' — ' + patch.maintenance_note : ''}` : `${r.name}: змінено параметри`, old: r, new: patch });
+      audit(db, a, { category: 'rooms', action: 'updated', entityType: 'room', entityId: r.id, summary: patch.status === 'maintenance' ? `Зал ${quote(r.name)}: обслуговування${patch.maintenance_note ? ' — ' + patch.maintenance_note : ''}` : `Зал ${quote(r.name)}: змінено параметри`, old: r, new: patch });
     });
     return roomView(db, db.get<any>('SELECT * FROM rooms WHERE id = $id', { id: r.id }));
   },
@@ -393,7 +396,9 @@ export const handlers: Record<string, Handler> = {
         status: ctx.body.status, status_note: ctx.body.status_note ?? null,
         status_until: ctx.body.status_until ? atKyiv(ctx.body.status_until, '18:00') : null, status_changed_at: nowIso(), status_changed_by: a.userId,
       });
-      audit(db, a, { category: 'equipment', action: 'status', entityType: 'equipment', entityId: e.id, summary: `${e.name}: ${e.status} → ${ctx.body.status}${ctx.body.status_note ? ' (' + ctx.body.status_note + ')' : ''}` });
+      const room = e.room_id ? db.get<{ name: string }>('SELECT name FROM rooms WHERE id = $id', { id: e.room_id })?.name : null;
+      audit(db, a, { category: 'equipment', action: 'status', entityType: 'equipment', entityId: e.id,
+        summary: `${e.name}${room ? ` у залі ${quote(room)}` : ''}: був стан «${EQUIPMENT_STATUS[e.status] ?? e.status}», тепер «${EQUIPMENT_STATUS[ctx.body.status] ?? ctx.body.status}»${ctx.body.status_note ? ' (' + ctx.body.status_note + ')' : ''}` });
     });
     return equipmentList(db, { id: e.id })[0];
   },
@@ -411,7 +416,7 @@ export const handlers: Record<string, Handler> = {
       db.update('issue_reports', i.id, { status: ctx.body.status, resolved_by: a.userId, resolved_at: nowIso() });
       if (ctx.body.status === 'confirmed' && i.equipment_item_id) db.update('equipment_items', i.equipment_item_id, { status: 'repair', status_changed_at: nowIso(), status_changed_by: a.userId });
       if (ctx.body.status === 'fixed' && i.equipment_item_id) db.update('equipment_items', i.equipment_item_id, { status: 'working', status_note: null, status_until: null, status_changed_at: nowIso(), status_changed_by: a.userId });
-      audit(db, a, { category: 'equipment', action: `issue_${ctx.body.status}`, entityType: 'issue', entityId: i.id, summary: `Повідомлення про несправність: ${ctx.body.status}` });
+      audit(db, a, { category: 'equipment', action: `issue_${ctx.body.status}`, entityType: 'issue', entityId: i.id, summary: `Повідомлення про несправність${issueWhat(db, i)}: ${ISSUE_RESOLUTION[ctx.body.status] ?? ctx.body.status}` });
     });
     return issueView(db, db.get<any>('SELECT * FROM issue_reports WHERE id = $id', { id: i.id }));
   },
@@ -426,8 +431,8 @@ export const handlers: Record<string, Handler> = {
     const outcome = previewOutcome(ctx.db, a, { event_kind: b.event_kind ?? 'internal', slots: res.slots }, needsAdmin);
     return { ...res, outcome };
   },
-  getPlacement: (ctx) => dayPlacement(ctx.db, A(ctx), ctx.query.date),
-  applyPlacement: (ctx) => applyPlacement(ctx.db, A(ctx), ctx.body.moves),
+  getPlacement: (ctx) => dayPlacement(ctx.db, A(ctx), ctx.query.date, placementOptions(ctx.query)),
+  applyPlacement: (ctx) => applyPlacement(ctx.db, A(ctx), ctx.body.moves, { approve: ctx.body.approve }),
   getCalendar: (ctx) => {
     const a = A(ctx);
     const from = new Date(ctx.query.from).toISOString();
@@ -445,7 +450,7 @@ export const handlers: Record<string, Handler> = {
       status: list(q.status), from: q.from, to: q.to, company_id: q.company_id, room_id: q.room_id, mine: bool(q.mine), needs_action: bool(q.needs_action),
       q: q.q, limit: q.limit, offset: q.offset, order: bool(q.needs_action) ? 'respond_by' : q.from ? 'start_asc' : 'start_desc',
     });
-    return { items: items.map((b) => bookingSummary(ctx.db, b)), total };
+    return { items: items.map((b) => bookingSummary(ctx.db, b, a)), total };
   },
   createBooking: (ctx) => bookingDetail(ctx.db, A(ctx), createBooking(ctx.db, A(ctx), ctx.body)),
   getBooking: (ctx) => bookingDetail(ctx.db, A(ctx), ctx.params.id),
@@ -556,7 +561,7 @@ export const handlers: Record<string, Handler> = {
     need(a, 'settings.manage');
     const id = ctx.params.supplier_id;
     const before = ctx.db.get<any>('SELECT * FROM suppliers WHERE id = $id', { id });
-    if (!before) throw notFound('Постачальника не знайдено');
+    if (!before) throw notFound('Постачальника');
     const patch: Record<string, string | number | null> = {};
     for (const k of ['name', 'contact_name', 'email', 'phone', 'note'] as const) if (ctx.body[k] !== undefined) patch[k] = typeof ctx.body[k] === 'string' ? ctx.body[k].trim() || null : null;
     if (ctx.body.is_active !== undefined) patch.is_active = ctx.body.is_active ? 1 : 0;
@@ -586,19 +591,22 @@ export const handlers: Record<string, Handler> = {
     const tasks = (where: string) => (can(a, 'service.view.all')
       ? db.all<any>(`SELECT r.*, t.code, t.name AS type_name, sp.name AS supplier_name, sp.email AS supplier_email FROM service_requests r JOIN service_types t ON t.id = r.service_type_id LEFT JOIN suppliers sp ON sp.id = r.supplier_id WHERE ${where} ORDER BY r.sent_at`).map((r) => taskView(db, a, r))
       : []);
+    const CURRENT_EVENT = `(SELECT MAX(s.end_at) FROM booking_slots s WHERE s.booking_id = r.booking_id) >= '${dayStart(today)}'
+      AND (SELECT b.status FROM bookings b WHERE b.id = r.booking_id) NOT IN ('cancelled', 'rejected')`;
     const tomorrowEnd = nextDayStart(kyiv(nowIso()).plus({ days: 1 }).toISODate()!);
     return {
       date: today,
-      events: events.map((b) => bookingSummary(db, b)),
+      events: events.map((b) => bookingSummary(db, b, a)),
       queue: admin ? {
         pending: db.get<{ n: number }>(`SELECT COUNT(*) n FROM bookings WHERE status = 'pending'`)!.n,
         holds_to_review: db.get<{ n: number }>(`SELECT COUNT(*) n FROM bookings WHERE status = 'tentative' AND needs_review = 1`)!.n,
         change_requests: db.get<{ n: number }>(`SELECT COUNT(*) n FROM change_requests cr JOIN bookings b ON b.id = cr.booking_id WHERE cr.status = 'pending' AND b.status IN ('confirmed','tentative')`)!.n,
         overdue: db.get<{ n: number }>(`SELECT COUNT(*) n FROM bookings WHERE status = 'pending' AND respond_by <= $n`, { n: nowIso() })!.n,
       } : { pending: 0, holds_to_review: 0, change_requests: 0, overdue: 0 },
-      service_problems: tasks(`r.status = 'problem'`),
-      escalations: tasks(`r.status = 'sent' AND r.escalated_at IS NOT NULL`),
-      holds_expiring: admin ? db.all<BookingRow>(`SELECT * FROM bookings WHERE status = 'tentative' AND hold_until <= $t ORDER BY hold_until`, { t: tomorrowEnd }).map((b) => bookingSummary(db, b)) : [],
+      // лише до сьогоднішніх і майбутніх заходів: проблеми минулих заходів — у «Мої завдання» / звітах, а не на «Сьогодні»
+      service_problems: tasks(`r.status = 'problem' AND ${CURRENT_EVENT}`),
+      escalations: tasks(`r.status = 'sent' AND r.escalated_at IS NOT NULL AND ${CURRENT_EVENT}`),
+      holds_expiring: admin ? db.all<BookingRow>(`SELECT * FROM bookings WHERE status = 'tentative' AND hold_until <= $t ORDER BY hold_until`, { t: tomorrowEnd }).map((b) => bookingSummary(db, b, a)) : [],
       equipment_issues: db.get<{ n: number }>(`SELECT COUNT(*) n FROM equipment_items WHERE status IN ('reported','repair','awaiting_parts')`)!.n,
     };
   },
@@ -629,6 +637,8 @@ export const handlers: Record<string, Handler> = {
     need(a, 'approval_rules.manage');
     const b = ctx.body;
     if (!!b.room_id === !!b.user_id) throw new ApiError(400, 'rule_target', 'Оберіть або зал, або людину');
+    if (b.room_id && !ctx.db.get('SELECT 1 FROM rooms WHERE id = $id', { id: b.room_id })) throw new ApiError(400, 'room_not_found', 'Зал не знайдено');
+    if (b.user_id && !ctx.db.get('SELECT 1 FROM users WHERE id = $id', { id: b.user_id })) throw new ApiError(400, 'user_not_found', 'Людину не знайдено');
     if (b.valid_from && b.valid_to && b.valid_to < b.valid_from) throw new ApiError(400, 'bad_range', 'Кінець періоду раніше за початок');
     const id = newId();
     ctx.db.tx(() => {
@@ -644,8 +654,12 @@ export const handlers: Record<string, Handler> = {
     const r = ctx.db.get<any>('SELECT * FROM approval_rules WHERE id = $id', { id: ctx.params.id });
     if (!r) throw notFound('Правило');
     ctx.db.tx(() => {
-      ctx.db.update('approval_rules', r.id, ctx.body);
-      audit(ctx.db, a, { category: 'approval_rules', action: 'updated', entityType: 'approval_rule', entityId: r.id, summary: ctx.body.is_active === false ? `Правило вимкнено: ${ruleDescription(ctx.db, r)}` : `Змінено правило: ${ruleDescription(ctx.db, { ...r, ...ctx.body })}`, old: r, new: ctx.body });
+      const patch: Record<string, any> = Object.fromEntries(Object.entries(ctx.body ?? {}).filter(([k]) => ['valid_from', 'valid_to', 'comment', 'is_active'].includes(k)));
+      if (!Object.keys(patch).length) throw new ApiError(400, 'nothing_to_change', 'Немає полів для зміни');
+      const next = { ...r, ...patch };
+      if (next.valid_from && next.valid_to && next.valid_to < next.valid_from) throw new ApiError(400, 'bad_range', 'Кінець періоду раніше за початок');
+      ctx.db.update('approval_rules', r.id, patch);
+      audit(ctx.db, a, { category: 'approval_rules', action: 'updated', entityType: 'approval_rule', entityId: r.id, summary: patch.is_active === false ? `Правило вимкнено: ${ruleDescription(ctx.db, r)}` : `Змінено правило: ${ruleDescription(ctx.db, next)}`, old: r, new: patch });
     });
     return ruleView(ctx.db, ctx.db.get<any>('SELECT * FROM approval_rules WHERE id = $id', { id: r.id }));
   },
@@ -675,11 +689,11 @@ export const handlers: Record<string, Handler> = {
     const id = newId();
     ctx.db.tx(() => {
       ctx.db.insert('delegations', { id, from_user_id: a.userId, to_user_id: b.to_user_id, valid_from: from, valid_to: to, comment: b.comment ?? null, created_at: nowIso() });
-      audit(ctx.db, a, { category: 'delegation', action: 'created', entityType: 'delegation', entityId: id, summary: `Доручено ${userName(ctx.db, b.to_user_id)} з ${kyiv(from).toFormat('dd.MM HH:mm')} до ${kyiv(to).toFormat('dd.MM HH:mm')}` });
+      audit(ctx.db, a, { category: 'delegation', action: 'created', entityType: 'delegation', entityId: id, summary: `Доручено права адміністратора: ${userName(ctx.db, b.to_user_id)}, з ${kyiv(from).toFormat('dd.MM о HH:mm')} до ${kyiv(to).toFormat('dd.MM о HH:mm')}` });
       notifyUsers(ctx.db, [b.to_user_id], {
         template: 'delegation', subject: 'Вам доручено права адміністратора',
-        lines: [`${a.name} доручає вам права адміністратора з ${kyiv(from).toFormat('dd.MM HH:mm')} до ${kyiv(to).toFormat('dd.MM HH:mm')}.`, 'Ваші дії будуть позначені «за дорученням».'],
-        button: { label: 'Відкрити чергу', path: '/queue' },
+        lines: [`${a.name} доручає вам права адміністратора з ${kyiv(from).toFormat('dd.MM о HH:mm')} до ${kyiv(to).toFormat('dd.MM о HH:mm')}.`, 'Ваші дії в сервісі буде позначено «за дорученням».'],
+        button: { label: 'Відкрити «Сьогодні»', path: '/today' },
       });
     });
     return delegationView(ctx.db, ctx.db.get<any>('SELECT * FROM delegations WHERE id = $id', { id }));
@@ -708,9 +722,12 @@ export const handlers: Record<string, Handler> = {
     const a = A(ctx);
     need(a, 'settings.manage');
     const before = getSettings(ctx.db) as Record<string, unknown>;
-    ctx.db.tx(() => {
-      for (const [k, v] of Object.entries(ctx.body)) if (k in DEFAULT_SETTINGS) setSetting(ctx.db, k as SettingKey, v);
-      audit(ctx.db, a, { category: 'settings', action: 'updated', entityType: 'settings', summary: `Змінено налаштування: ${Object.keys(ctx.body).join(', ')}`, old: Object.fromEntries(Object.keys(ctx.body).map((k) => [k, before[k]])), new: ctx.body });
+    // у журнал — лише те, що справді змінилось, людськими словами: «щільна зміна: було 120 хв, стало 90 хв»
+    const changed = Object.entries(ctx.body).filter(([k, v]) => k in DEFAULT_SETTINGS && JSON.stringify(v) !== JSON.stringify(before[k]));
+    if (changed.length) ctx.db.tx(() => {
+      for (const [k, v] of changed) setSetting(ctx.db, k as SettingKey, v);
+      audit(ctx.db, a, { category: 'settings', action: 'updated', entityType: 'settings', summary: `Змінено налаштування: ${changed.map(([k, v]) => settingChangeText(k, before[k], v)).join('; ')}`,
+        old: Object.fromEntries(changed.map(([k]) => [k, before[k]])), new: Object.fromEntries(changed) });
     });
     return handlers.getSettings(ctx);
   },
@@ -739,7 +756,7 @@ export const handlers: Record<string, Handler> = {
     const a = A(ctx);
     need(a, 'reports.export');
     const f = await exportXlsx(ctx.db, a, ctx.params.cut as ExportCut, statsFilter(ctx.query));
-    audit(ctx.db, a, { category: 'reports', action: 'export', entityType: 'report', entityId: ctx.params.cut, summary: `Вивантаження «${ctx.params.cut}» за ${ctx.query.from} — ${ctx.query.to}` });
+    audit(ctx.db, a, { category: 'reports', action: 'export', entityType: 'report', entityId: ctx.params.cut, summary: `Вивантажено ${quote(EXPORT_CUT[ctx.params.cut] ?? ctx.params.cut)} за ${kyiv(ctx.query.from + 'T12:00:00Z').toFormat('dd.MM.yyyy')}–${kyiv(ctx.query.to + 'T12:00:00Z').toFormat('dd.MM.yyyy')}` });
     return new FileResult(f.buffer, f.filename, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   },
 
@@ -760,7 +777,7 @@ export const handlers: Record<string, Handler> = {
       current: current ? { title: current.title, start_at: current.start_at, end_at: current.end_at } : null,
       today: rows.map((x) => ({ title: x.title, start_at: x.start_at, end_at: x.end_at })),
       free_until: current ? null : next?.start_at ?? null,
-      equipment: equipmentList(db, { room_id: r.id }).map((e) => ({ id: e.id, name: e.name, status: e.status })),
+      equipment: numberSameNames(equipmentList(db, { room_id: r.id })).map((e) => ({ id: e.id, name: e.name, status: e.status })),
     };
   },
   reportIssueFromDisplay: (ctx) => {
@@ -774,8 +791,8 @@ export const handlers: Record<string, Handler> = {
       db.insert('issue_reports', { id, room_id: r.id, equipment_item_id: eq?.id ?? null, source: 'display', comment: ctx.body.comment ?? null, status: 'new', created_at: nowIso() });
       if (eq) db.run(`UPDATE equipment_items SET status = 'reported', status_changed_at = $n WHERE id = $id AND status = 'working'`, { n: nowIso(), id: eq.id });
       notifyUsers(db, [...providerIds(db, 'tech'), ...adminIds(db)], {
-        template: 'issue_reported', subject: `Несправність у ${r.name}${eq ? ': ' + eq.name : ''}`,
-        lines: [`З табло біля ${r.name} повідомили про несправність${eq ? ` (${eq.name})` : ''}.`, ...(ctx.body.comment ? [`Коментар: ${ctx.body.comment}`] : [])],
+        template: 'issue_reported', subject: `Несправність у залі ${r.name}${eq ? ': ' + eq.name : ''}`,
+        lines: [`З табло біля залу ${quote(r.name)} повідомили про несправність${eq ? `: ${eq.name}` : ''}.`, ...(ctx.body.comment ? [`Коментар: ${ctx.body.comment}`] : [])],
         button: { label: 'Відкрити повідомлення', path: '/rooms?tab=equipment' }, entity: { type: 'issue', id },
       });
     });
@@ -809,12 +826,22 @@ export const handlers: Record<string, Handler> = {
   },
   listOutbox: (ctx) => {
     const a = A(ctx);
+    // кожен бачить лише свої листи; хто погоджує заявки — ще скриньки вигаданих персон і листи постачальникам; адміністратор стенду — усі.
+    // Стенд відкритий: гість у ролі адміністратора не має бачити листів справжніх учасників — у них пошта й особисті посилання.
+    // Виконавець служби бачить ще листи постачальникам своєї служби — він сам може замовляти в них.
+    const approver = can(a, 'booking.approve');
     let admin = false;
-    try { standAdmin(ctx); admin = true; } catch { /* лише персони */ }
+    try { standAdmin(ctx); admin = true; } catch { /* не адміністратор стенду */ }
+    const who = ctx.query.user_id ?? null;
+    const persona = who ? ctx.db.get<{ kind: string }>('SELECT kind FROM users WHERE id = $id', { id: who })?.kind === 'persona' : false;
+    if (who && who !== a.userId && !admin && !(approver && persona)) throw new ApiError(403, 'mailbox_forbidden', 'Чужі листи бачить лише адміністратор. Тут — ваші листи');
+    const p: Record<string, any> = { u: who, admin: admin ? 1 : 0, approver: approver ? 1 : 0, me: a.userId, l: ctx.query.limit ?? 50 };
+    const own = a.serviceTypeCodes.length && can(a, 'service.update.own_type') ? inList('c', a.serviceTypeCodes, p) : null;
     const rows = ctx.db.all<any>(`SELECT n.*, COALESCE(u.full_name, (SELECT name FROM suppliers WHERE email = n.to_email LIMIT 1), n.to_email) AS full_name, u.kind
         FROM notifications n LEFT JOIN users u ON u.id = n.user_id
-        WHERE ($u IS NULL OR n.user_id = $u) AND ($admin = 1 OR u.kind = 'persona' OR n.user_id = $me OR n.user_id IS NULL) ORDER BY n.created_at DESC LIMIT $l`,
-      { u: ctx.query.user_id ?? null, admin: admin ? 1 : 0, me: a.userId, l: ctx.query.limit ?? 50 });
+        WHERE ${who ? 'n.user_id = $u' : '1 = 1'} AND ($admin = 1 OR n.user_id = $me OR ($approver = 1 AND (u.kind = 'persona' OR n.user_id IS NULL))
+          ${own && !who ? `OR (n.user_id IS NULL AND n.entity_type = 'service_request' AND EXISTS (SELECT 1 FROM service_requests r JOIN service_types t ON t.id = r.service_type_id WHERE r.id = n.entity_id AND t.code IN (${own})))` : ''})
+        ORDER BY n.created_at DESC LIMIT $l`, p);
     return rows.map((n) => {
       const m = renderNotification(ctx.db, ctx.cfg.mail, n, false);
       return { id: n.id, to_name: n.full_name, to_email: n.to_email, subject: n.subject, html: m.html, text: m.text, created_at: n.created_at, mail_status: n.mail_status };
@@ -850,6 +877,27 @@ export const handlers: Record<string, Handler> = {
     return { jobs, mail };
   },
 };
+
+const ROOM_PATCH_FIELDS = ['status', 'maintenance_from', 'maintenance_to', 'maintenance_note', 'buffer_before_min', 'buffer_after_min', 'max_parallel', 'description', 'capacity'];
+
+/** «Проєктор 1», «Проєктор 2» — щоб на табло було зрозуміло, який саме зламався. */
+function numberSameNames<T extends { name: string; inventory_no?: string | null }>(items: T[]): T[] {
+  const total = new Map<string, number>();
+  for (const e of items) total.set(e.name, (total.get(e.name) ?? 0) + 1);
+  const seen = new Map<string, number>();
+  return items.map((e) => {
+    if ((total.get(e.name) ?? 0) < 2) return e;
+    const n = (seen.get(e.name) ?? 0) + 1;
+    seen.set(e.name, n);
+    return { ...e, name: `${e.name} ${n}` };
+  });
+}
+
+function issueWhat(db: Db, i: any) {
+  const room = db.get<{ name: string }>('SELECT name FROM rooms WHERE id = $id', { id: i.room_id })?.name;
+  const eq = i.equipment_item_id ? db.get<{ name: string }>('SELECT t.name FROM equipment_items e JOIN equipment_types t ON t.id = e.type_id WHERE e.id = $id', { id: i.equipment_item_id })?.name : null;
+  return `${eq ? ` (${eq})` : ''}${room ? ` у залі ${quote(room)}` : ''}`;
+}
 
 function taskAction(ctx: Ctx, action: 'accept' | 'done' | 'problem') {
   const a = A(ctx);

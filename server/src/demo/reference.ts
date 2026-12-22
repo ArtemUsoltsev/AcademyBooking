@@ -50,18 +50,18 @@ const ROOM_EQUIPMENT: Record<string, string[]> = {
 };
 
 export const SERVICE_TYPES = [
-  { id: 'st-tech', code: 'tech', name: 'Техпідтримка', lead: 2, sla: 8, auto: 1 },
+  { id: 'st-tech', code: 'tech', name: 'Техніка', lead: 2, sla: 8, auto: 1 },
   { id: 'st-furniture', code: 'furniture', name: 'Розстановка меблів', lead: 1, sla: 8, auto: 1 },
   { id: 'st-catering', code: 'catering', name: 'Кейтеринг', lead: 3, sla: 8, auto: 1 },
   { id: 'st-stationery', code: 'stationery', name: 'Канцелярія', lead: 2, sla: 8, auto: 1 },
-  { id: 'st-cleaning', code: 'cleaning', name: 'Клінінг', lead: 0, sla: 4, auto: 1 },
+  { id: 'st-cleaning', code: 'cleaning', name: 'Прибирання', lead: 0, sla: 4, auto: 1 },
   { id: 'st-security', code: 'security', name: 'Охорона і пропуски', lead: 1, sla: 8, auto: 1 },
   { id: 'st-after-hours', code: 'after_hours', name: 'Позаробочий персонал', lead: 0, sla: 8, auto: 0 },
 ];
 // позиції: тип, назва, одиниця, мін. строк / змінити до / безкоштовне скасування (робочі дні), лише для залів
 const SERVICE_ITEMS: [string, string, string, string, number, number, number, string[] | null, number][] = [
-  ['si-coffee', 'st-catering', 'Кава-брейк стандарт', 'per_person', 2, 2, 2, null, 1],
-  ['si-coffee-plus', 'st-catering', 'Кава-брейк розширений', 'per_person', 3, 3, 3, null, 1],
+  ['si-coffee', 'st-catering', 'Кава-пауза стандарт', 'per_person', 2, 2, 2, null, 1],
+  ['si-coffee-plus', 'st-catering', 'Кава-пауза розширена', 'per_person', 3, 3, 3, null, 1],
   ['si-lunch', 'st-catering', 'Обід бізнес', 'per_person', 5, 3, 3, null, 1],
   ['si-buffet', 'st-catering', 'Фуршет', 'per_person', 5, 5, 5, null, 1],
   ['si-water', 'st-catering', 'Вода в залі', 'per_item', 1, 1, 1, null, 1],
@@ -116,11 +116,11 @@ export const PERSONAS: { id: string; name: string; email: string; roles: string[
   { id: 'u-hr-holding', name: 'Роман Гончар', email: 'roman.honchar@example.com', roles: ['customer'], company: 'co-holding', position: 'Організатор подій', phone: '+380 50 000 03 08' },
   { id: 'u-hr-solutions', name: 'Катерина Поліщук', email: 'kateryna.polishchuk@example.com', roles: ['customer'], company: 'co-solutions', position: 'HR-менеджер', phone: '+380 50 000 03 09' },
   { id: 'u-hr-modus', name: 'Олександр Мельник', email: 'oleksandr.melnyk@example.com', roles: ['customer'], company: 'co-modus', position: 'HR-менеджер', phone: '+380 50 000 03 10' },
-  { id: 'u-tech', name: 'Андрій Волков', email: 'andrii.volkov@example.com', roles: ['provider'], company: null, services: ['tech'], position: 'Техпідтримка', phone: '+380 50 000 04 01' },
+  { id: 'u-tech', name: 'Андрій Волков', email: 'andrii.volkov@example.com', roles: ['provider'], company: null, services: ['tech'], position: 'Технік', phone: '+380 50 000 04 01' },
   { id: 'u-furniture', name: 'Василь Кравчук', email: 'vasyl.kravchuk@example.com', roles: ['provider'], company: null, services: ['furniture'], position: 'Служба експлуатації', phone: '+380 50 000 04 02' },
   { id: 'u-catering', name: 'Галина Бойко', email: 'halyna.boiko@example.com', roles: ['provider'], company: null, services: ['catering'], position: 'Менеджер з кейтерингу', phone: '+380 50 000 04 03' },
   { id: 'u-stationery', name: 'Інна Ковальчук', email: 'inna.kovalchuk@example.com', roles: ['provider'], company: null, services: ['stationery'], position: 'Господарча служба', phone: '+380 50 000 04 04' },
-  { id: 'u-cleaning', name: 'Ольга Савчук', email: 'olha.savchuk@example.com', roles: ['provider'], company: null, services: ['cleaning'], position: 'Клінінг', phone: '+380 50 000 04 05' },
+  { id: 'u-cleaning', name: 'Ольга Савчук', email: 'olha.savchuk@example.com', roles: ['provider'], company: null, services: ['cleaning'], position: 'Служба прибирання', phone: '+380 50 000 04 05' },
   { id: 'u-security', name: 'Богдан Лук\'яненко', email: 'bohdan.lukianenko@example.com', roles: ['provider'], company: null, services: ['security', 'after_hours'], position: 'Охорона', phone: '+380 50 000 04 06' },
   { id: 'u-viewer', name: 'Володимир Гнатюк', email: 'volodymyr.hnatiuk@example.com', roles: ['viewer'], company: 'co-academy', position: 'Керівник Академії', phone: '+380 50 000 05 01' },
 ];

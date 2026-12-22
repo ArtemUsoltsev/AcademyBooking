@@ -2,7 +2,7 @@
  * Базові компоненти. Кожен — тонка обгортка над класом з design/components.css,
  * тож ІТ на іншому стеку бере той самий CSS і переписує лише розмітку.
  */
-import { useEffect, useId, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import type { S } from '../api/client';
 import { ApiError } from '../api/client';
 import { FIELD, STATUS } from '../lib/labels';
@@ -24,10 +24,17 @@ type BtnProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   size?: 'sm' | 'lg';
   icon?: string;
   busy?: boolean;
+  ref?: Ref<HTMLButtonElement>;
 };
-export function Btn({ kind, size, icon, busy, className, children, type = 'button', ...rest }: BtnProps) {
+/**
+ * Зайнята кнопка лишається у фокусі: aria-disabled замість disabled, повторні натискання ігноруються.
+ * З disabled браузер знімав фокус, і після дії клавіатура опинялась на початку сторінки (аудит 2026-12-21, a11y P1-5).
+ */
+export function Btn({ kind, size, icon, busy, className, children, type = 'button', onClick, ...rest }: BtnProps) {
   return (
-    <button type={type} className={cx('ab-btn', kind && `ab-btn--${kind}`, size && `ab-btn--${size}`, className)} aria-busy={busy || undefined} disabled={busy || rest.disabled} {...rest}>
+    <button type={type} className={cx('ab-btn', kind && `ab-btn--${kind}`, size && `ab-btn--${size}`, className)} {...rest}
+      aria-busy={busy || undefined} aria-disabled={busy || undefined}
+      onClick={(e) => { if (busy) { e.preventDefault(); return; } onClick?.(e); }}>
       {icon && <Icon name={icon} size="sm" />}
       {children}
     </button>
@@ -48,7 +55,7 @@ export function Badge({ tone, icon, children }: { tone?: 'success' | 'warning' |
 export function Notice({ tone = 'info', icon, title, children, action }: { tone?: 'info' | 'warning' | 'danger' | 'success'; icon?: string; title?: ReactNode; children?: ReactNode; action?: ReactNode }) {
   const ic = icon ?? { info: 'info', warning: 'warning', danger: 'x-circle', success: 'check-circle' }[tone];
   return (
-    <div className={`ab-notice ab-notice--${tone}`} role={tone === 'danger' ? 'alert' : undefined}>
+    <div className={`ab-notice ab-notice--${tone}`} role={tone === 'danger' ? 'alert' : tone === 'success' ? 'status' : undefined}>
       <Icon name={ic} />
       <div className="ab-notice__body">{title && <b>{title}</b>}{children}</div>
       {action}
@@ -73,7 +80,7 @@ function apiMessage(e: ApiError) {
 export function Empty({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
   return (
     <div className="ab-empty">
-      <h3>{title}</h3>
+      <h2>{title}</h2>
       {children && <p>{children}</p>}
       {action}
     </div>
@@ -91,13 +98,25 @@ export function Skeleton({ rows = 4 }: { rows?: number }) {
 export function Panel({ title, actions, children, className, flush }: { title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; flush?: boolean }) {
   return (
     <section className={cx('ab-panel', className)}>
-      {(title || actions) && <div className="ab-panel__head">{typeof title === 'string' ? <h3>{title}</h3> : title}{actions}</div>}
+      {(title || actions) && <div className="ab-panel__head">{typeof title === 'string' ? <h2>{title}</h2> : title}{actions}</div>}
       {flush ? children : <div className="ab-panel__body">{children}</div>}
     </section>
   );
 }
 
-export function PageHead({ title, sub, actions }: { title: ReactNode; sub?: ReactNode; actions?: ReactNode }) {
+const APP_TITLE = 'Бронювання залів · Академія ДТЕК';
+/** Заголовок вкладки браузера за сторінкою: у вкладках, історії й закладках сторінки розрізняються. */
+export function useDocTitle(t?: string | null) {
+  useEffect(() => {
+    if (!t) return;
+    document.title = `${t} · ${APP_TITLE}`;
+    return () => { document.title = APP_TITLE; };
+  }, [t]);
+}
+
+/** `docTitle` — для вкладки браузера, коли `title` не рядок (наприклад, з позначкою статусу). */
+export function PageHead({ title, sub, actions, docTitle }: { title: ReactNode; sub?: ReactNode; actions?: ReactNode; docTitle?: string }) {
+  useDocTitle(docTitle ?? (typeof title === 'string' ? title : null));
   return (
     <header className="page-head">
       <div>
@@ -109,17 +128,34 @@ export function PageHead({ title, sub, actions }: { title: ReactNode; sub?: Reac
   );
 }
 
+/**
+ * Поле з підписом. Поле з `id` із children(id) отримує aria-describedby на підказку чи помилку, aria-invalid і aria-required:
+ * Field ставить їх сам після рендеру, тож розмітку полів на сторінках міняти не треба.
+ */
 export function Field({ label, hint, error, req, opt, children, className }: { label: ReactNode; hint?: ReactNode; error?: string | null; req?: boolean; opt?: boolean; children: (id: string) => ReactNode; className?: string }) {
   const id = useId();
+  const box = useRef<HTMLDivElement>(null);
+  const noteId = `${id}-note`;
+  const hasNote = !!error || !!hint;
+  useLayoutEffect(() => {
+    const el = box.current?.ownerDocument.getElementById(id);
+    if (!el || !box.current?.contains(el)) return;
+    const own = (el.getAttribute('aria-describedby') ?? '').split(/\s+/).filter((x) => x && x !== noteId);
+    const desc = hasNote ? [...own, noteId] : own;
+    if (desc.length) el.setAttribute('aria-describedby', desc.join(' ')); else el.removeAttribute('aria-describedby');
+    if (error) { el.setAttribute('aria-invalid', 'true'); el.dataset.fieldInvalid = ''; }
+    else if ('fieldInvalid' in el.dataset) { el.removeAttribute('aria-invalid'); delete el.dataset.fieldInvalid; }
+    if (req) el.setAttribute('aria-required', 'true');
+  });
   return (
-    <div className={cx('ab-field', className)}>
+    <div className={cx('ab-field', className)} ref={box}>
       <label className="ab-label" htmlFor={id}>
         {label}
-        {req && <span className="ab-req" aria-hidden>*</span>}
+        {req && <><span className="ab-req" aria-hidden>*</span><span className="sr-only"> (обов'язково)</span></>}
         {opt && <span className="ab-opt"> · необов'язково</span>}
       </label>
       {children(id)}
-      {error ? <span className="ab-error"><Icon name="x-circle" size="sm" />{error}</span> : hint ? <span className="ab-hint">{hint}</span> : null}
+      {error ? <span className="ab-error" id={noteId}><Icon name="x-circle" size="sm" />{error}</span> : hint ? <span className="ab-hint" id={noteId}>{hint}</span> : null}
     </div>
   );
 }
@@ -134,16 +170,48 @@ export function Seg<T extends string>({ value, options, onChange, label }: { val
   );
 }
 
-export function Tabs<T extends string>({ value, tabs, onChange }: { value: T; tabs: { value: T; label: string; count?: number }[]; onChange: (v: T) => void }) {
+/** Після невдалого «Далі» / «Зберегти»: фокус і прокрутка до першого поля з помилкою. Викликати після рендеру помилок. */
+export function focusFirstInvalid(root: ParentNode = document) {
+  requestAnimationFrame(() => {
+    const el = root.querySelector<HTMLElement>('[aria-invalid="true"]');
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    el.scrollIntoView({ block: 'center' });
+  });
+}
+
+/**
+ * Вкладки за шаблоном ARIA: Tab заходить лише на вибрану, стрілки, Home і End перемикають.
+ * Якщо передати `id`, вкладки посилаються на <TabPanel tabsId={id}> через aria-controls.
+ */
+export function Tabs<T extends string>({ value, tabs, onChange, id, label }: { value: T; tabs: { value: T; label: string; count?: number }[]; onChange: (v: T) => void; id?: string; label?: string }) {
+  const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  const cur = Math.max(0, tabs.findIndex((t) => t.value === value));
+  const onKey = (e: KeyboardEvent<HTMLButtonElement>, i: number) => {
+    const n = tabs.length;
+    const j = e.key === 'ArrowRight' ? (i + 1) % n : e.key === 'ArrowLeft' ? (i - 1 + n) % n : e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : -1;
+    if (j < 0) return;
+    e.preventDefault();
+    refs.current[j]?.focus();
+    onChange(tabs[j].value);
+  };
   return (
-    <div className="ab-tabs" role="tablist">
-      {tabs.map((t) => (
-        <button key={t.value} role="tab" className="ab-tab" aria-selected={t.value === value} onClick={() => onChange(t.value)}>
+    <div className="ab-tabs" role="tablist" aria-label={label}>
+      {tabs.map((t, i) => (
+        <button key={t.value} ref={(el) => { refs.current[i] = el; }} type="button" role="tab" className="ab-tab"
+          id={id ? `${id}-tab-${t.value}` : undefined} aria-controls={id ? `${id}-panel` : undefined}
+          aria-selected={t.value === value} tabIndex={i === cur ? 0 : -1}
+          onKeyDown={(e) => onKey(e, i)} onClick={() => onChange(t.value)}>
           {t.label}{t.count != null && <span className="ab-num">{t.count}</span>}
         </button>
       ))}
     </div>
   );
+}
+
+/** Вміст вибраної вкладки; `tabsId` — той самий `id`, що в <Tabs>. */
+export function TabPanel({ tabsId, value, children, className }: { tabsId: string; value: string; children: ReactNode; className?: string }) {
+  return <div role="tabpanel" id={`${tabsId}-panel`} aria-labelledby={`${tabsId}-tab-${value}`} className={cx('stack', className)}>{children}</div>;
 }
 
 export function Stepper({ value, onChange, min = 0, max = 9999, label }: { value: number; onChange: (n: number) => void; min?: number; max?: number; label: string }) {
@@ -159,6 +227,7 @@ export function Stepper({ value, onChange, min = 0, max = 9999, label }: { value
 /** Діалог лише для рішень, які треба захистити (скасувати, відхилити, очистити дані). Нативний <dialog>: фокус і Esc працюють самі. */
 export function Dialog({ open, title, children, footer, onClose }: { open: boolean; title: string; children: ReactNode; footer: ReactNode; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const hid = useId();
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
@@ -166,10 +235,10 @@ export function Dialog({ open, title, children, footer, onClose }: { open: boole
     if (!open && d.open) d.close();
   }, [open]);
   return (
-    <dialog ref={ref} className="ab-dialog" onClose={onClose} aria-labelledby={`${title}-h`}>
+    <dialog ref={ref} className="ab-dialog" onClose={onClose} aria-labelledby={hid}>
       {open && (
         <>
-          <div className="ab-dialog__head"><h3 id={`${title}-h`}>{title}</h3></div>
+          <div className="ab-dialog__head"><h2 id={hid}>{title}</h2></div>
           <div className="ab-dialog__body">{children}</div>
           <div className="ab-dialog__foot">{footer}</div>
         </>

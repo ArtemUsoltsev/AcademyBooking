@@ -17,6 +17,8 @@
 - `Dockerfile`, `docker-compose.yml`, `deploy/` — викладка стенду (`sh deploy/deploy.sh`), копії бази, блок nginx; як і що — `docs/31-deploy.md`
 - `docs/30-demo-stand.md` — демо-стенд на Games: сесія, особисті посилання з роллю, листи Brevo без ознак фішингу
 - `docs/report.html` — підсумковий звіт для власника (архітектура, процеси, етапи, функції, наступні кроки, критичні питання); оновлювати після кожного етапу
+- `docs/audit/2026-12-21/` — аудит інтерфейсу: `REPORT.md` (підсумок і що лишилося), `parts/` (знахідки), `tools/` (скрипти Playwright; `final*.mjs` — наскрізна перевірка, сервер на :8810)
+- `docs/presentation/` — презентація для директорів (HTML і PPTX), збірка `build.py`
 - `docs/14-benchmark.md` — що запозичити у схожих сервісів, по екранах з пріоритетами P1–P3; сирі дослідження з посиланнями — `docs/research/`
 - `docs/source/` — ТЗ v1 (docx і текст)
 - `brand/` — брендбук ДТЕК (PDF), логотипи, `BRAND.md` — як застосовувати кольори в інтерфейсі
@@ -41,6 +43,7 @@
 - Нова операція API: спершу в `api/openapi.yaml`, потім обробник з тим самим `operationId` у `server/src/http/handlers.ts` — тест падає, якщо одного з двох бракує. Потім `npm run gen:api -w web`.
 - Викладка: лише закомічене (`git archive HEAD`); контейнер `academybooking-web` на 127.0.0.1:8190, база в `/srv/academybooking-data`. Імена й пошти учасників — лише в базі на сервері й `/srv/academybooking-data/people.json`.
 - Git Bash перетворює `BASE_PATH=/booking` на шлях Windows — для локальних запусків з такими змінними `MSYS_NO_PATHCONV=1`.
+- Фронт: незворотна дія — `await confirmAction()`, результат — `announce()` (`web/src/ui/feedback.tsx`); назви заходів у лапках — `quote()`, числа — `people()`/`plural()` (на сервері те саме в `domain/text.ts`).
 - Фронт: одна жовта (primary) кнопка на екран; кольори лише змінними з `design/tokens.css`; події «зайнято» в календарі приходять без `booking_id`.
 - Час у сервері — лише через `clock`/`nowIso()` з `domain/time.ts` (тести й генератор підміняють годинник); дати-час в UTC ISO, показ — Europe/Kyiv.
 - TypeScript лише зі стираним синтаксисом (`erasableSyntaxOnly`): без enum, namespace і параметрів-властивостей у конструкторі; імпорти з `.ts`.

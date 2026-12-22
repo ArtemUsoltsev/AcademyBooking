@@ -27,6 +27,10 @@ export function createApp(db: Db, cfg: AppConfig, webDir?: string) {
   app.onError((err, c) => {
     if (err instanceof ApiError) return c.json({ code: err.code, message: err.message, details: err.details }, err.status as any);
     if (err instanceof SyntaxError) return c.json({ code: 'bad_json', message: 'Тіло запиту — некоректний JSON' }, 400);
+    // запасна сітка: посилання на неіснуючий запис чи порушене обмеження бази — це помилка запиту, а не сервера
+    const msg = String((err as Error)?.message ?? '');
+    if ((err as { code?: string })?.code === 'ERR_SQLITE_ERROR' && /FOREIGN KEY|CHECK constraint|UNIQUE constraint/.test(msg))
+      return c.json({ code: 'bad_reference', message: /UNIQUE/.test(msg) ? 'Такий запис уже є' : 'Дані запиту посилаються на запис, якого немає, або мають неприпустиме значення' }, 400);
     console.error(err);
     return c.json({ code: 'internal', message: 'Внутрішня помилка сервера' }, 500);
   });

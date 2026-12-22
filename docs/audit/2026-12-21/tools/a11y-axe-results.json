@@ -1,0 +1,1166 @@
+[
+ {
+  "who": "anon",
+  "vp": "1366x768",
+  "path": "/vhid",
+  "title": "Бронювання · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": []
+ },
+ {
+  "who": "anon",
+  "vp": "1366x768",
+  "path": "/display/218",
+  "title": "Табло · Big Idea",
+  "lang": "uk",
+  "v": [
+   {
+    "id": "landmark-one-main",
+    "impact": "moderate",
+    "tags": [],
+    "help": "Document should have one main landmark",
+    "n": 1,
+    "nodes": [
+     {
+      "t": "html",
+      "html": "<html lang=\"uk\">",
+      "msg": "Document does not have a main landmark"
+     }
+    ]
+   },
+   {
+    "id": "page-has-heading-one",
+    "impact": "moderate",
+    "tags": [],
+    "help": "Page should contain a level-one heading",
+    "n": 1,
+    "nodes": [
+     {
+      "t": "html",
+      "html": "<html lang=\"uk\">",
+      "msg": "Page must have a level-one heading"
+     }
+    ]
+   },
+   {
+    "id": "region",
+    "impact": "moderate",
+    "tags": [],
+    "help": "All page content should be contained by landmarks",
+    "n": 2,
+    "nodes": [
+     {
+      "t": "section",
+      "html": "<section class=\"ab-sign\">",
+      "msg": "Some page content is not contained by landmarks"
+     },
+     {
+      "t": ".sign-foot > .muted",
+      "html": "<span class=\"muted\">понеділок, 21 грудня · Академія ДТЕК</span>",
+      "msg": "Some page content is not contained by landmarks"
+     }
+    ]
+   }
+  ],
+  "inc": []
+ },
+ {
+  "who": "u-admin",
+  "vp": "1366x768",
+  "path": "/today",
+  "title": "Бронювання · Академія ДТЕК",
+  "lang": "uk",
+  "v": [
+   {
+    "id": "heading-order",
+    "impact": "moderate",
+    "tags": [],
+    "help": "Heading levels should only increase by one",
+    "n": 1,
+    "nodes": [
+     {
+      "t": ".today-grid > .ab-panel > .ab-panel__head > h3",
+      "html": "<h3>Чекають вашої дії</h3>",
+      "msg": "Heading order invalid"
+     }
+    ]
+   }
+  ],
+  "inc": [
+   {
+    "id": "color-contrast",
+    "impact": "serious",
+    "tags": [
+     "wcag2aa",
+     "wcag143"
+    ],
+    "help": "Elements must meet minimum color contrast ratio thresholds",
+    "n": 1,
+    "nodes": [
+     {
+      "t": ".ab-badge--tentative",
+      "html": "<span class=\"ab-badge ab-badge--tentative\">Резерв до 22.12</span>",
+      "msg": "Element's background color could not be determined due to a background gradient"
+     }
+    ]
+   },
+   {
+    "id": "link-in-text-block",
+    "impact": "serious",
+    "tags": [
+     "wcag2a",
+     "wcag141"
+    ],
+    "help": "Links must be distinguishable without relying on color",
+    "n": 23,
+    "nodes": [
+     {
+      "t": ".ab-panel:nth-child(1) > .ab-panel__body > .mini-list > li:nth-child(1) > div > a",
+      "html": "<a href=\"/booking/bookings/2fa3fe5b-6086-4ea2-840f-aff62c1364d8\" data-discover=\"true\"><b>Кейтеринг</b> · Нарада: кібергігієна</a>",
+      "msg": "Element's contrast ratio could not be determined because of element overlap"
+     },
+     {
+      "t": ".ab-panel:nth-child(1) > .ab-panel__body > .mini-list > li:nth-child(3) > div > a",
+      "html": "<a href=\"/booking/bookings/ec8724f9-a5d8-4b47-a38b-35661ac59a2a\" data-discover=\"true\"><b>Клінінг</b> · Співбесіди з кандидатами</a>",
+      "msg": "Element's contrast ratio could not be determined because of element overlap"
+     },
+     {
+      "t": ".mini-list > li:nth-child(8) > div > a",
+      "html": "<a href=\"/booking/bookings/027813ab-2864-4a8c-b731-8d1dd51e5f08\" data-discover=\"true\"><b>Техпідтримка</b> · Нарада: клієнтський сервіс</a>",
+      "msg": "Element's contrast ratio could not be determined because of element overlap"
+     },
+     {
+      "t": "li:nth-child(12) > div > a",
+      "html": "<a href=\"/booking/bookings/40337d99-8b31-453c-8f90-683dd8ad2302\" data-discover=\"true\"><b>Кейтеринг</b> · Співбесіди з кандидатами</a>",
+      "msg": "Element's contrast ratio could not be determined because of element overlap"
+     },
+     {
+      "t": "li:nth-child(13) > div > a",
+      "html": "<a href=\"/booking/bookings/9b428d70-d1e5-4735-9723-2eeeb3466773\" data-discover=\"true\"><b>Клінінг</b> · Тренінг «Управління проєктами»</a>",
+      "msg": "Element's contrast ratio could not be determined because of element overlap"
+     },
+     {
+      "t": "li:nth-child(15) > div > a",
+      "html": "<a href=\"/booking/bookings/95f46a23-d2e6-4767-bad8-6fba05ee9b3c\" data-discover=\"true\"><b>Техпідтримка</b> · Воркшоп «Безпека праці»</a>",
+      "msg": "Element's contrast ratio could not be determined because of element overlap"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "who": "u-admin",
+  "vp": "1366x768",
+  "path": "/calendar?date=2026-12-24",
+  "title": "Бронювання · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": [
+   {
+    "id": "aria-prohibited-attr",
+    "impact": "serious",
+    "tags": [
+     "wcag2a",
+     "wcag412"
+    ],
+    "help": "Elements must only use permitted ARIA attributes",
+    "n": 1,
+    "nodes": [
+     {
+      "t": ".ab-legend",
+      "html": "<div class=\"ab-legend cal-legend\" aria-label=\"Позначення\">",
+      "msg": "aria-label attribute is not well supported on a div with no valid role attribute."
+     }
+    ]
+   },
+   {
+    "id": "color-contrast",
+    "impact": "serious",
+    "tags": [
+     "wcag2aa",
+     "wcag143"
+    ],
+    "help": "Elements must meet minimum color contrast ratio thresholds",
+    "n": 12,
+    "nodes": [
+     {
+      "t": ".cal-row[role=\"row\"]:nth-child(4) > .is-pickable.ab-cal__lane[role=\"gridcell\"] > .ab-ev--tentative.is-review > b",
+      "html": "<b>Конференція «Lean-виробництво»</b>",
+      "msg": "Element's background color could not be determined due to a background gradient"
+     },
+     {
+      "t": ".cal-row[role=\"row\"]:nth-child(4) > .is-pickable.ab-cal__lane[role=\"gridcell\"] > .ab-ev--tentative.is-review > span",
+      "html": "<span>Модус X · Олександр Мельник · 169 ос.</span>",
+      "msg": "Element's background color could not be determined due to a background gradient"
+     },
+     {
+      "t": ".cal-row[role=\"row\"]:nth-child(4) > .is-pickable.ab-cal__lane[role=\"gridcell\"] > .cal-tight > span",
+      "html": "<span>60 хв</span>",
+      "msg": "Element's background color could not be determined because it partially overlaps other elements"
+     },
+     {
+      "t": ".cal-row[role=\"row\"]:nth-child(5) > .is-pickable.ab-cal__lane[role=\"gridcell\"] > .ab-ev--via.ab-ev[title=\"Зайнято через Big Idea\"]:nth-child(1) > span",
+      "html": "<span>через Big Idea</span>",
+      "msg": "Element's background color could not be determined due to a background gradient"
+     },
+     {
+      "t": ".cal-row[role=\"row\"]:nth-child(5) > .is-pickable.ab-cal__lane[role=\"gridcell\"] > .ab-ev--via.ab-ev[title=\"Зайнято через Big Idea\"]:nth-child(2) > span",
+      "html": "<span>через Big Idea</span>",
+      "msg": "Element's background color could not be determined due to a background gradient"
+     },
+     {
+      "t": ".cal-row[role=\"row\"]:nth-child(6) > .is-pickable.ab-cal__lane[role=\"gridcell\"] > .ab-ev--via.ab-ev[title=\"Зайнято через Big Idea\"]:nth-child(1) > span",
+      "html": "<span>через Big Idea</span>",
+      "msg": "Element's background color could not be determined due to a background gradient"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "who": "u-admin",
+  "vp": "1366x768",
+  "path": "/placement?date=2026-12-24",
+  "title": "Бронювання · Академія ДТЕК",
+  "lang": "uk",
+  "v": [
+   {
+    "id": "empty-table-header",
+    "impact": "minor",
+    "tags": [],
+    "help": "Table header text should not be empty",
+    "n": 1,
+    "nodes": [
+     {
+      "t": "th[aria-label=\"Перенести\"]",
+      "html": "<th aria-label=\"Перенести\"></th>",
+      "msg": "Element does not have text that is visible to screen readers"
+     }
+    ]
+   }
+  ],
+  "inc": [
+   {
+    "id": "color-contrast",
+    "impact": "serious",
+    "tags": [
+     "wcag2aa",
+     "wcag143"
+    ],
+    "help": "Elements must meet minimum color contrast ratio thresholds",
+    "n": 7,
+    "nodes": [
+     {
+      "t": ".cal-row[role=\"row\"]:nth-child(3) > .ab-cal__lane[role=\"gridcell\"] > .ab-ev--tentative.is-review.ab-ev > b",
+      "html": "<b>Конференція «Lean-виробництво»</b>",
+      "msg": "Element's background color could not be determined due to a background gradient"
+     },
+     {
+      "t": ".cal-row[role=\"row\"]:nth-child(3) > .ab-cal__lane[role=\"gridcell\"] > .ab-ev--tentative.is-review.ab-ev > span",
+      "html": "<span>Модус X · Олександр Мельник · 169 ос.</span>",
+      "msg": "Element's background color could not be determined due to a background gradient"
+     },
+     {
+      "t": ".cal-row[role=\"row\"]:nth-child(3) > .ab-cal__lane[role=\"gridcell\"] > .cal-tight > span",
+      "html": "<span>60 хв</span>",
+      "msg": "Element's background color could not be determined because it partially overlaps other elements"
+     },
+     {
+      "t": ".cal-row[role=\"row\"]:nth-child(9) > .ab-cal__lane[role=\"gridcell\"] > .cal-tight > span",
+      "html": "<span>60 хв</span>",
+      "msg": "Element's background color could not be determined because it partially overlaps other elements"
+     },
+     {
+      "t": ".cal-row[role=\"row\"]:nth-child(10) > .ab-cal__lane[role=\"gridcell\"] > .ab-ev--tentative.is-review.ab-ev > b",
+      "html": "<b>Тренінг «Безпека праці»</b>",
+      "msg": "Element's background color could not be determined due to a background gradient"
+     },
+     {
+      "t": ".cal-row[role=\"row\"]:nth-child(10) > .ab-cal__lane[role=\"gridcell\"] > .ab-ev--tentative.is-review.ab-ev > span",
+      "html": "<span>Академія · Ігор Сидоренко · 18 ос.</span>",
+      "msg": "Element's background color could not be determined due to a background gradient"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "who": "u-admin",
+  "vp": "1366x768",
+  "path": "/bookings",
+  "title": "Бронювання · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": []
+ },
+ {
+  "who": "u-admin",
+  "vp": "1366x768",
+  "path": "/bookings/9c9f38f7-de2c-45a5-9fe3-072a685ff371",
+  "title": "Бронювання · Академія ДТЕК",
+  "lang": "uk",
+  "v": [
+   {
+    "id": "heading-order",
+    "impact": "moderate",
+    "tags": [],
+    "help": "Heading levels should only increase by one",
+    "n": 1,
+    "nodes": [
+     {
+      "t": "section:nth-child(3) > .ab-panel__head > h3",
+      "html": "<h3>Час і зал</h3>",
+      "msg": "Heading order invalid"
+     }
+    ]
+   },
+   {
+    "id": "target-size",
+    "impact": "serious",
+    "tags": [
+     "wcag22aa",
+     "wcag258"
+    ],
+    "help": "All touch targets must be 24px large, or leave sufficient space",
+    "n": 2,
+    "nodes": [
+     {
+      "t": "a[href=\"tel:+380 50 000 03 10\"]",
+      "html": "<a href=\"tel:+380 50 000 03 10\">+380 50 000 03 10</a>",
+      "msg": "Target has insufficient size (117.6px by 16px, should be at least 24px by 24px)"
+     },
+     {
+      "t": "dd > a:nth-child(4)",
+      "html": "<a href=\"mailto:oleksandr.melnyk@example.com\">oleksandr.melnyk@example.com</a>",
+      "msg": "Target has insufficient size (202.1px by 16px, should be at least 24px by 24px)"
+     }
+    ]
+   }
+  ],
+  "inc": []
+ },
+ {
+  "who": "u-admin",
+  "vp": "1366x768",
+  "path": "/new",
+  "title": "Бронювання · Академія ДТЕК",
+  "lang": "uk",
+  "v": [
+   {
+    "id": "heading-order",
+    "impact": "moderate",
+    "tags": [],
+    "help": "Heading levels should only increase by one",
+    "n": 1,
+    "nodes": [
+     {
+      "t": "section:nth-child(1) > .ab-panel__head > h3",
+      "html": "<h3>Захід</h3>",
+      "msg": "Heading order invalid"
+     }
+    ]
+   }
+  ],
+  "inc": []
+ },
+ {
+  "who": "u-admin",
+  "vp": "1366x768",
+  "path": "/rooms",
+  "title": "Бронювання · Академія ДТЕК",
+  "lang": "uk",
+  "v": [
+   {
+    "id": "heading-order",
+    "impact": "moderate",
+    "tags": [],
+    "help": "Heading levels should only increase by one",
+    "n": 1,
+    "nodes": [
+     {
+      "t": "a[href$=\"room-218\"] > .room-card__body > h3",
+      "html": "<h3>Big Idea</h3>",
+      "msg": "Heading order invalid"
+     }
+    ]
+   }
+  ],
+  "inc": []
+ },
+ {
+  "who": "u-admin",
+  "vp": "1366x768",
+  "path": "/rooms/room-218",
+  "title": "Бронювання · Академія ДТЕК",
+  "lang": "uk",
+  "v": [
+   {
+    "id": "heading-order",
+    "impact": "moderate",
+    "tags": [],
+    "help": "Heading levels should only increase by one",
+    "n": 1,
+    "nodes": [
+     {
+      "t": ".stack:nth-child(1) > section:nth-child(2) > .ab-panel__head > h3",
+      "html": "<h3>Про зал</h3>",
+      "msg": "Heading order invalid"
+     }
+    ]
+   }
+  ],
+  "inc": []
+ },
+ {
+  "who": "u-admin",
+  "vp": "1366x768",
+  "path": "/reports",
+  "title": "Бронювання · Академія ДТЕК",
+  "lang": "uk",
+  "v": [
+   {
+    "id": "empty-table-header",
+    "impact": "minor",
+    "tags": [],
+    "help": "Table header text should not be empty",
+    "n": 1,
+    "nodes": [
+     {
+      "t": ".heat > thead > tr > th:nth-child(1)",
+      "html": "<th></th>",
+      "msg": "Element does not have text that is visible to screen readers"
+     }
+    ]
+   },
+   {
+    "id": "heading-order",
+    "impact": "moderate",
+    "tags": [],
+    "help": "Heading levels should only increase by one",
+    "n": 1,
+    "nodes": [
+     {
+      "t": "section:nth-child(1) > .ab-panel__head > h3",
+      "html": "<h3>Завантаження залів</h3>",
+      "msg": "Heading order invalid"
+     }
+    ]
+   }
+  ],
+  "inc": []
+ },
+ {
+  "who": "u-admin",
+  "vp": "1366x768",
+  "path": "/settings",
+  "title": "Бронювання · Академія ДТЕК",
+  "lang": "uk",
+  "v": [
+   {
+    "id": "empty-table-header",
+    "impact": "minor",
+    "tags": [],
+    "help": "Table header text should not be empty",
+    "n": 1,
+    "nodes": [
+     {
+      "t": "th:nth-child(5)",
+      "html": "<th></th>",
+      "msg": "Element does not have text that is visible to screen readers"
+     }
+    ]
+   },
+   {
+    "id": "heading-order",
+    "impact": "moderate",
+    "tags": [],
+    "help": "Heading levels should only increase by one",
+    "n": 1,
+    "nodes": [
+     {
+      "t": "section:nth-child(2) > .ab-panel__head > h3",
+      "html": "<h3>Діючі правила</h3>",
+      "msg": "Heading order invalid"
+     }
+    ]
+   }
+  ],
+  "inc": []
+ },
+ {
+  "who": "u-admin",
+  "vp": "1366x768",
+  "path": "/mailbox",
+  "title": "Бронювання · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": [
+   {
+    "id": "frame-tested",
+    "impact": "critical",
+    "tags": [],
+    "help": "Frames should be tested with axe-core",
+    "n": 1,
+    "nodes": [
+     {
+      "t": "iframe",
+      "html": "<iframe title=\"Нова заявка: Тренінг «Безпека на підстанціях», 24.12 09:30–16:30\" srcdoc=\"&lt;!DOCTYPE html&gt;&lt;html lang=&quot;uk&quot;&gt;&lt;head&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;titl",
+      "msg": "The iframe still has to be tested with axe-core"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "who": "u-admin",
+  "vp": "1366x768",
+  "path": "/stand",
+  "title": "Бронювання · Академія ДТЕК",
+  "lang": "uk",
+  "v": [
+   {
+    "id": "heading-order",
+    "impact": "moderate",
+    "tags": [],
+    "help": "Heading levels should only increase by one",
+    "n": 1,
+    "nodes": [
+     {
+      "t": "section:nth-child(2) > .ab-panel__head > h3",
+      "html": "<h3>Листи</h3>",
+      "msg": "Heading order invalid"
+     }
+    ]
+   }
+  ],
+  "inc": []
+ },
+ {
+  "who": "u-admin",
+  "vp": "1366x768",
+  "path": "/tasks",
+  "title": "Бронювання · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": []
+ },
+ {
+  "who": "u-deputy",
+  "vp": "1366x768",
+  "path": "/today",
+  "title": "Бронювання · Академія ДТЕК",
+  "lang": "uk",
+  "v": [
+   {
+    "id": "heading-order",
+    "impact": "moderate",
+    "tags": [],
+    "help": "Heading levels should only increase by one",
+    "n": 1,
+    "nodes": [
+     {
+      "t": ".today-grid > .ab-panel > .ab-panel__head > h3",
+      "html": "<h3>Чекають вашої дії</h3>",
+      "msg": "Heading order invalid"
+     }
+    ]
+   }
+  ],
+  "inc": [
+   {
+    "id": "color-contrast",
+    "impact": "serious",
+    "tags": [
+     "wcag2aa",
+     "wcag143"
+    ],
+    "help": "Elements must meet minimum color contrast ratio thresholds",
+    "n": 1,
+    "nodes": [
+     {
+      "t": ".ab-badge--tentative",
+      "html": "<span class=\"ab-badge ab-badge--tentative\">Резерв до 22.12</span>",
+      "msg": "Element's background color could not be determined due to a background gradient"
+     }
+    ]
+   },
+   {
+    "id": "link-in-text-block",
+    "impact": "serious",
+    "tags": [
+     "wcag2a",
+     "wcag141"
+    ],
+    "help": "Links must be distinguishable without relying on color",
+    "n": 24,
+    "nodes": [
+     {
+      "t": ".ab-panel:nth-child(1) > .ab-panel__body > .mini-list > li:nth-child(1) > div > a",
+      "html": "<a href=\"/booking/bookings/2fa3fe5b-6086-4ea2-840f-aff62c1364d8\" data-discover=\"true\"><b>Кейтеринг</b> · Нарада: кібергігієна</a>",
+      "msg": "Element's contrast ratio could not be determined because of element overlap"
+     },
+     {
+      "t": ".ab-panel:nth-child(1) > .ab-panel__body > .mini-list > li:nth-child(3) > div > a",
+      "html": "<a href=\"/booking/bookings/ec8724f9-a5d8-4b47-a38b-35661ac59a2a\" data-discover=\"true\"><b>Клінінг</b> · Співбесіди з кандидатами</a>",
+      "msg": "Element's contrast ratio could not be determined because of element overlap"
+     },
+     {
+      "t": ".mini-list > li:nth-child(8) > div > a",
+      "html": "<a href=\"/booking/bookings/027813ab-2864-4a8c-b731-8d1dd51e5f08\" data-discover=\"true\"><b>Техпідтримка</b> · Нарада: клієнтський сервіс</a>",
+      "msg": "Element's contrast ratio could not be determined because of element overlap"
+     },
+     {
+      "t": "li:nth-child(12) > div > a",
+      "html": "<a href=\"/booking/bookings/40337d99-8b31-453c-8f90-683dd8ad2302\" data-discover=\"true\"><b>Кейтеринг</b> · Співбесіди з кандидатами</a>",
+      "msg": "Element's contrast ratio could not be determined because of element overlap"
+     },
+     {
+      "t": "li:nth-child(13) > div > a",
+      "html": "<a href=\"/booking/bookings/9b428d70-d1e5-4735-9723-2eeeb3466773\" data-discover=\"true\"><b>Клінінг</b> · Тренінг «Управління проєктами»</a>",
+      "msg": "Element's contrast ratio could not be determined because of element overlap"
+     },
+     {
+      "t": "li:nth-child(15) > div > a",
+      "html": "<a href=\"/booking/bookings/95f46a23-d2e6-4767-bad8-6fba05ee9b3c\" data-discover=\"true\"><b>Техпідтримка</b> · Воркшоп «Безпека праці»</a>",
+      "msg": "Element's contrast ratio could not be determined because of element overlap"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "who": "u-deputy",
+  "vp": "1366x768",
+  "path": "/settings",
+  "title": "Бронювання · Академія ДТЕК",
+  "lang": "uk",
+  "v": [
+   {
+    "id": "heading-order",
+    "impact": "moderate",
+    "tags": [],
+    "help": "Heading levels should only increase by one",
+    "n": 1,
+    "nodes": [
+     {
+      "t": "section:nth-child(2) > .ab-panel__head > h3",
+      "html": "<h3>Діючі правила</h3>",
+      "msg": "Heading order invalid"
+     }
+    ]
+   }
+  ],
+  "inc": []
+ },
+ {
+  "who": "u-staff-1",
+  "vp": "1366x768",
+  "path": "/today",
+  "title": "Бронювання · Академія ДТЕК",
+  "lang": "uk",
+  "v": [
+   {
+    "id": "heading-order",
+    "impact": "moderate",
+    "tags": [],
+    "help": "Heading levels should only increase by one",
+    "n": 1,
+    "nodes": [
+     {
+      "t": ".today-grid > .ab-panel > .ab-panel__head > h3",
+      "html": "<h3>Чекають вашої дії</h3>",
+      "msg": "Heading order invalid"
+     }
+    ]
+   }
+  ],
+  "inc": [
+   {
+    "id": "link-in-text-block",
+    "impact": "serious",
+    "tags": [
+     "wcag2a",
+     "wcag141"
+    ],
+    "help": "Links must be distinguishable without relying on color",
+    "n": 17,
+    "nodes": [
+     {
+      "t": ".mini-list > li:nth-child(1) > div > a",
+      "html": "<a href=\"/booking/bookings/2fa3fe5b-6086-4ea2-840f-aff62c1364d8\" data-discover=\"true\"><b>Кейтеринг</b> · Нарада: кібергігієна</a>",
+      "msg": "Element's contrast ratio could not be determined because of element overlap"
+     },
+     {
+      "t": ".mini-list > li:nth-child(3) > div > a",
+      "html": "<a href=\"/booking/bookings/ec8724f9-a5d8-4b47-a38b-35661ac59a2a\" data-discover=\"true\"><b>Клінінг</b> · Співбесіди з кандидатами</a>",
+      "msg": "Element's contrast ratio could not be determined because of element overlap"
+     },
+     {
+      "t": ".mini-list > li:nth-child(8) > div > a",
+      "html": "<a href=\"/booking/bookings/027813ab-2864-4a8c-b731-8d1dd51e5f08\" data-discover=\"true\"><b>Техпідтримка</b> · Нарада: клієнтський сервіс</a>",
+      "msg": "Element's contrast ratio could not be determined because of element overlap"
+     },
+     {
+      "t": "li:nth-child(12) > div > a",
+      "html": "<a href=\"/booking/bookings/40337d99-8b31-453c-8f90-683dd8ad2302\" data-discover=\"true\"><b>Кейтеринг</b> · Співбесіди з кандидатами</a>",
+      "msg": "Element's contrast ratio could not be determined because of element overlap"
+     },
+     {
+      "t": "li:nth-child(13) > div > a",
+      "html": "<a href=\"/booking/bookings/9b428d70-d1e5-4735-9723-2eeeb3466773\" data-discover=\"true\"><b>Клінінг</b> · Тренінг «Управління проєктами»</a>",
+      "msg": "Element's contrast ratio could not be determined because of element overlap"
+     },
+     {
+      "t": "li:nth-child(15) > div > a",
+      "html": "<a href=\"/booking/bookings/95f46a23-d2e6-4767-bad8-6fba05ee9b3c\" data-discover=\"true\"><b>Техпідтримка</b> · Воркшоп «Безпека праці»</a>",
+      "msg": "Element's contrast ratio could not be determined because of element overlap"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "who": "u-staff-1",
+  "vp": "1366x768",
+  "path": "/bookings",
+  "title": "Бронювання · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": [
+   {
+    "id": "color-contrast",
+    "impact": "serious",
+    "tags": [
+     "wcag2aa",
+     "wcag143"
+    ],
+    "help": "Elements must meet minimum color contrast ratio thresholds",
+    "n": 1,
+    "nodes": [
+     {
+      "t": ".ab-badge--tentative",
+      "html": "<span class=\"ab-badge ab-badge--tentative\">Резерв до 22.12</span>",
+      "msg": "Element's background color could not be determined due to a background gradient"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "who": "u-hr-energo",
+  "vp": "1280x720",
+  "path": "/calendar",
+  "title": "Бронювання · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": [
+   {
+    "id": "aria-prohibited-attr",
+    "impact": "serious",
+    "tags": [
+     "wcag2a",
+     "wcag412"
+    ],
+    "help": "Elements must only use permitted ARIA attributes",
+    "n": 1,
+    "nodes": [
+     {
+      "t": ".ab-legend",
+      "html": "<div class=\"ab-legend cal-legend\" aria-label=\"Позначення\">",
+      "msg": "aria-label attribute is not well supported on a div with no valid role attribute."
+     }
+    ]
+   },
+   {
+    "id": "color-contrast",
+    "impact": "serious",
+    "tags": [
+     "wcag2aa",
+     "wcag143"
+    ],
+    "help": "Elements must meet minimum color contrast ratio thresholds",
+    "n": 6,
+    "nodes": [
+     {
+      "t": ".cal-row[role=\"row\"]:nth-child(4) > .ab-cal__lane.is-pickable[role=\"gridcell\"] > .ab-ev--via.ab-ev[title=\"Зайнято через Big Idea\"] > span",
+      "html": "<span>через Big Idea</span>",
+      "msg": "Element's background color could not be determined due to a background gradient"
+     },
+     {
+      "t": ".cal-row[role=\"row\"]:nth-child(5) > .ab-cal__lane.is-pickable[role=\"gridcell\"] > .ab-ev--via.ab-ev[title=\"Зайнято через Big Idea\"] > span",
+      "html": "<span>через Big Idea</span>",
+      "msg": "Element's background color could not be determined due to a background gradient"
+     },
+     {
+      "t": ".cal-row[role=\"row\"]:nth-child(6) > .ab-cal__lane.is-pickable[role=\"gridcell\"] > .ab-ev--via.ab-ev[title=\"Зайнято через Big Idea\"] > span",
+      "html": "<span>через Big Idea</span>",
+      "msg": "Element's background color could not be determined due to a background gradient"
+     },
+     {
+      "t": "div[title=\"Зайнято через Unity 1\"] > span",
+      "html": "<span>через Unity 1</span>",
+      "msg": "Element's background color could not be determined because it is overlapped by another element"
+     },
+     {
+      "t": "div[title=\"Зайнято через Unity 2\"] > span",
+      "html": "<span>через Unity 2</span>",
+      "msg": "Element's background color could not be determined due to a background gradient"
+     },
+     {
+      "t": ".cal-tight > span",
+      "html": "<span>90 хв</span>",
+      "msg": "Element's background color could not be determined because it partially overlaps other elements"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "who": "u-hr-energo",
+  "vp": "1280x720",
+  "path": "/bookings",
+  "title": "Бронювання · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": []
+ },
+ {
+  "who": "u-hr-energo",
+  "vp": "1280x720",
+  "path": "/new",
+  "title": "Бронювання · Академія ДТЕК",
+  "lang": "uk",
+  "v": [
+   {
+    "id": "heading-order",
+    "impact": "moderate",
+    "tags": [],
+    "help": "Heading levels should only increase by one",
+    "n": 1,
+    "nodes": [
+     {
+      "t": "section:nth-child(1) > .ab-panel__head > h3",
+      "html": "<h3>Захід</h3>",
+      "msg": "Heading order invalid"
+     }
+    ]
+   }
+  ],
+  "inc": []
+ },
+ {
+  "who": "u-hr-energo",
+  "vp": "1280x720",
+  "path": "/rooms",
+  "title": "Бронювання · Академія ДТЕК",
+  "lang": "uk",
+  "v": [
+   {
+    "id": "heading-order",
+    "impact": "moderate",
+    "tags": [],
+    "help": "Heading levels should only increase by one",
+    "n": 1,
+    "nodes": [
+     {
+      "t": "a[href$=\"room-218\"] > .room-card__body > h3",
+      "html": "<h3>Big Idea</h3>",
+      "msg": "Heading order invalid"
+     }
+    ]
+   }
+  ],
+  "inc": []
+ },
+ {
+  "who": "u-hr-energo",
+  "vp": "375x812",
+  "path": "/calendar",
+  "title": "Бронювання · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": [
+   {
+    "id": "aria-prohibited-attr",
+    "impact": "serious",
+    "tags": [
+     "wcag2a",
+     "wcag412"
+    ],
+    "help": "Elements must only use permitted ARIA attributes",
+    "n": 1,
+    "nodes": [
+     {
+      "t": ".ab-legend",
+      "html": "<div class=\"ab-legend cal-legend\" aria-label=\"Позначення\">",
+      "msg": "aria-label attribute is not well supported on a div with no valid role attribute."
+     }
+    ]
+   },
+   {
+    "id": "color-contrast",
+    "impact": "serious",
+    "tags": [
+     "wcag2aa",
+     "wcag143"
+    ],
+    "help": "Elements must meet minimum color contrast ratio thresholds",
+    "n": 6,
+    "nodes": [
+     {
+      "t": ".cal-row[role=\"row\"]:nth-child(4) > .ab-cal__lane.is-pickable[role=\"gridcell\"] > .ab-ev--via.ab-ev[title=\"Зайнято через Big Idea\"] > span",
+      "html": "<span>через Big Idea</span>",
+      "msg": "Element's background color could not be determined due to a background gradient"
+     },
+     {
+      "t": ".cal-row[role=\"row\"]:nth-child(5) > .ab-cal__lane.is-pickable[role=\"gridcell\"] > .ab-ev--via.ab-ev[title=\"Зайнято через Big Idea\"] > span",
+      "html": "<span>через Big Idea</span>",
+      "msg": "Element's background color could not be determined due to a background gradient"
+     },
+     {
+      "t": ".cal-row[role=\"row\"]:nth-child(6) > .ab-cal__lane.is-pickable[role=\"gridcell\"] > .ab-ev--via.ab-ev[title=\"Зайнято через Big Idea\"] > span",
+      "html": "<span>через Big Idea</span>",
+      "msg": "Element's background color could not be determined due to a background gradient"
+     },
+     {
+      "t": "div[title=\"Зайнято через Unity 1\"] > span",
+      "html": "<span>через Unity 1</span>",
+      "msg": "Element's background color could not be determined because it is overlapped by another element"
+     },
+     {
+      "t": "div[title=\"Зайнято через Unity 2\"] > span",
+      "html": "<span>через Unity 2</span>",
+      "msg": "Element's background color could not be determined due to a background gradient"
+     },
+     {
+      "t": ".cal-tight > span",
+      "html": "<span>90 хв</span>",
+      "msg": "Element's background color could not be determined because it partially overlaps other elements"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "who": "u-hr-energo",
+  "vp": "375x812",
+  "path": "/bookings",
+  "title": "Бронювання · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": []
+ },
+ {
+  "who": "u-hr-energo",
+  "vp": "375x812",
+  "path": "/new",
+  "title": "Бронювання · Академія ДТЕК",
+  "lang": "uk",
+  "v": [
+   {
+    "id": "heading-order",
+    "impact": "moderate",
+    "tags": [],
+    "help": "Heading levels should only increase by one",
+    "n": 1,
+    "nodes": [
+     {
+      "t": "section:nth-child(1) > .ab-panel__head > h3",
+      "html": "<h3>Захід</h3>",
+      "msg": "Heading order invalid"
+     }
+    ]
+   }
+  ],
+  "inc": []
+ },
+ {
+  "who": "u-hr-energo",
+  "vp": "375x812",
+  "path": "/rooms/room-218",
+  "title": "Бронювання · Академія ДТЕК",
+  "lang": "uk",
+  "v": [
+   {
+    "id": "heading-order",
+    "impact": "moderate",
+    "tags": [],
+    "help": "Heading levels should only increase by one",
+    "n": 1,
+    "nodes": [
+     {
+      "t": ".stack:nth-child(1) > section:nth-child(2) > .ab-panel__head > h3",
+      "html": "<h3>Про зал</h3>",
+      "msg": "Heading order invalid"
+     }
+    ]
+   }
+  ],
+  "inc": []
+ },
+ {
+  "who": "u-catering",
+  "vp": "375x812",
+  "path": "/tasks",
+  "title": "Бронювання · Академія ДТЕК",
+  "lang": "uk",
+  "v": [
+   {
+    "id": "heading-order",
+    "impact": "moderate",
+    "tags": [],
+    "help": "Heading levels should only increase by one",
+    "n": 1,
+    "nodes": [
+     {
+      "t": "h3",
+      "html": "<h3>Харчування груп</h3>",
+      "msg": "Heading order invalid"
+     }
+    ]
+   }
+  ],
+  "inc": []
+ },
+ {
+  "who": "u-catering",
+  "vp": "375x812",
+  "path": "/mailbox",
+  "title": "Бронювання · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": [
+   {
+    "id": "frame-tested",
+    "impact": "critical",
+    "tags": [],
+    "help": "Frames should be tested with axe-core",
+    "n": 1,
+    "nodes": [
+     {
+      "t": "iframe",
+      "html": "<iframe title=\"Терміново: Кейтеринг — Воркшоп «Цифрові навички», 24.12 11:00–14:30\" srcdoc=\"&lt;!DOCTYPE html&gt;&lt;html lang=&quot;uk&quot;&gt;&lt;head&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;t",
+      "msg": "The iframe still has to be tested with axe-core"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "who": "u-tech",
+  "vp": "375x812",
+  "path": "/tasks",
+  "title": "Бронювання · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": []
+ },
+ {
+  "who": "u-viewer",
+  "vp": "1366x768",
+  "path": "/reports",
+  "title": "Бронювання · Академія ДТЕК",
+  "lang": "uk",
+  "v": [
+   {
+    "id": "empty-table-header",
+    "impact": "minor",
+    "tags": [],
+    "help": "Table header text should not be empty",
+    "n": 1,
+    "nodes": [
+     {
+      "t": ".heat > thead > tr > th:nth-child(1)",
+      "html": "<th></th>",
+      "msg": "Element does not have text that is visible to screen readers"
+     }
+    ]
+   },
+   {
+    "id": "heading-order",
+    "impact": "moderate",
+    "tags": [],
+    "help": "Heading levels should only increase by one",
+    "n": 1,
+    "nodes": [
+     {
+      "t": "section:nth-child(1) > .ab-panel__head > h3",
+      "html": "<h3>Завантаження залів</h3>",
+      "msg": "Heading order invalid"
+     }
+    ]
+   }
+  ],
+  "inc": []
+ },
+ {
+  "who": "u-viewer",
+  "vp": "1366x768",
+  "path": "/calendar",
+  "title": "Бронювання · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": [
+   {
+    "id": "aria-prohibited-attr",
+    "impact": "serious",
+    "tags": [
+     "wcag2a",
+     "wcag412"
+    ],
+    "help": "Elements must only use permitted ARIA attributes",
+    "n": 1,
+    "nodes": [
+     {
+      "t": ".ab-legend",
+      "html": "<div class=\"ab-legend cal-legend\" aria-label=\"Позначення\">",
+      "msg": "aria-label attribute is not well supported on a div with no valid role attribute."
+     }
+    ]
+   },
+   {
+    "id": "color-contrast",
+    "impact": "serious",
+    "tags": [
+     "wcag2aa",
+     "wcag143"
+    ],
+    "help": "Elements must meet minimum color contrast ratio thresholds",
+    "n": 6,
+    "nodes": [
+     {
+      "t": ".cal-row[role=\"row\"]:nth-child(4) > .ab-cal__lane[role=\"gridcell\"] > .ab-ev--via.ab-ev[title=\"Зайнято через Big Idea\"] > span",
+      "html": "<span>через Big Idea</span>",
+      "msg": "Element's background color could not be determined due to a background gradient"
+     },
+     {
+      "t": ".cal-row[role=\"row\"]:nth-child(5) > .ab-cal__lane[role=\"gridcell\"] > .ab-ev--via.ab-ev[title=\"Зайнято через Big Idea\"] > span",
+      "html": "<span>через Big Idea</span>",
+      "msg": "Element's background color could not be determined due to a background gradient"
+     },
+     {
+      "t": ".cal-row[role=\"row\"]:nth-child(6) > .ab-cal__lane[role=\"gridcell\"] > .ab-ev--via.ab-ev[title=\"Зайнято через Big Idea\"] > span",
+      "html": "<span>через Big Idea</span>",
+      "msg": "Element's background color could not be determined due to a background gradient"
+     },
+     {
+      "t": "div[title=\"Зайнято через Unity 1\"] > span",
+      "html": "<span>через Unity 1</span>",
+      "msg": "Element's background color could not be determined because it is overlapped by another element"
+     },
+     {
+      "t": "div[title=\"Зайнято через Unity 2\"] > span",
+      "html": "<span>через Unity 2</span>",
+      "msg": "Element's background color could not be determined due to a background gradient"
+     },
+     {
+      "t": ".cal-tight > span",
+      "html": "<span>90 хв</span>",
+      "msg": "Element's background color could not be determined because it partially overlaps other elements"
+     }
+    ]
+   }
+  ]
+ }
+]

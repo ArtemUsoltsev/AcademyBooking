@@ -7,6 +7,7 @@ import { adminIds, notifyUsers, providerIds, realMailEnabled } from './notify.ts
 import { getSettings } from './settings.ts';
 import { atKyiv, kyiv, kyivDate, nowIso, WorkCalendar } from './time.ts';
 import { ApiError, badState, notFound } from './errors.ts';
+import { count, participantsText, quantityText, quote, REQUEST_STATE_WHY, seatsText } from './text.ts';
 
 export interface RequestItem { name: string; quantity: number | null; serve_at?: string | null; until?: string | null; place?: string | null; note?: string | null; service_item_id?: string | null }
 interface BookingLike {
@@ -77,15 +78,25 @@ function payload(db: Db, b: BookingLike, slots: SlotLike[], items: RequestItem[]
     dietary_notes: b.dietary_notes,
     notes: b.notes,
     responsible: { name: b.responsible_name, phone: b.responsible_phone },
-    slots: slots.map((s) => ({ room: s.room_id ? db.get<{ name: string }>('SELECT name FROM rooms WHERE id = $id', { id: s.room_id })?.name : 'зал уточнюється', start_at: s.start_at, end_at: s.end_at })),
+    slots: slots.map((s) => ({ room: s.room_id ? db.get<{ name: string }>('SELECT name FROM rooms WHERE id = $id', { id: s.room_id })?.name : 'зал підбере адміністратор', start_at: s.start_at, end_at: s.end_at })),
     items,
   };
 }
 
-const describe = (items: RequestItem[]) => items.map((i) => `${i.name}${i.quantity ? ` × ${i.quantity}` : ''}`).join(', ');
+/** Позиція запиту словами: «Кава-пауза стандарт: 53 порції», «Ноутбук: 1 шт.», «Розстановка «Клас»: на 30 осіб». */
+export function itemText(db: Db, code: string | null, i: RequestItem) {
+  if (!i.quantity) return i.name;
+  const unit = i.service_item_id ? db.get<{ unit: string }>('SELECT unit FROM service_items WHERE id = $id', { id: i.service_item_id })?.unit ?? null : null;
+  const q = !i.service_item_id && code === 'furniture' ? `на ${seatsText(i.quantity)}`
+    : !i.service_item_id && code === 'security' ? count(i.quantity, 'пропуск', 'пропуски', 'пропусків')
+    : quantityText(unit, i.quantity);
+  return q ? `${i.name}: ${q}` : i.name;
+}
+export const describeItems = (db: Db, code: string | null, items: RequestItem[]) => items.map((i) => itemText(db, code, i)).join('; ');
+const hm = (iso: string) => kyiv(iso).toFormat('HH:mm');
 const when = (slots: SlotLike[]) => {
   const s = [...slots].sort((a, b) => a.start_at.localeCompare(b.start_at))[0];
-  return s ? `${kyiv(s.start_at).toFormat('dd.MM HH:mm')}–${kyiv(s.end_at).toFormat('HH:mm')}` : '';
+  return s ? `${kyiv(s.start_at).toFormat('dd.MM')} з ${hm(s.start_at)} до ${hm(s.end_at)}` : '';
 };
 
 /** Узгодити запити з бронюванням після підтвердження або зміни. */
@@ -117,7 +128,7 @@ export function syncRequests(db: Db, actor: Actor, b: BookingLike, slots: SlotLi
       db.update('service_requests', cur.id, { items_json: json(items), scheduled_send_at: send, change_deadline: changeDeadline, payload_json: json(p) });
       if (send <= now) sendRequest(db, actor, cur.id, true);
     } else if (['sent', 'accepted', 'problem'].includes(cur.status)) {
-      const change = { at: now, summary: changeSummary(before, items, oldPayload, p) };
+      const change = { at: now, summary: changeSummary(db, code, before, items, oldPayload, p) };
       db.update('service_requests', cur.id, {
         items_json: json(items), payload_json: json(p), change_deadline: changeDeadline, status: 'sent', accepted_at: null,
         changed_since_sent: 1, changes_json: json([...parse<unknown[]>(cur.changes_json, []), change]),
@@ -125,8 +136,8 @@ export function syncRequests(db: Db, actor: Actor, b: BookingLike, slots: SlotLi
       });
       notifyUsers(db, providerIds(db, code), {
         template: 'service_request_changed', subject: `Змінено запит: ${b.title}`,
-        lines: [`Запит змінено: ${b.title} (${b.number}).`, change.summary, `Коли: ${when(slots)}.`, 'Прийміть зміни в «Моїх завданнях».'],
-        button: { label: 'Відкрити мої завдання', path: `/tasks?request=${cur.id}`, kind: 'provider' }, entity: { type: 'service_request', id: cur.id },
+        lines: [`Запит змінено: ${quote(b.title)} (${b.number}).`, change.summary, `Коли: ${when(slots)}.`, 'Прийміть зміни в «Моїх завданнях».'],
+        button: { label: 'Відкрити «Мої завдання»', path: `/tasks?request=${cur.id}`, kind: 'provider' }, entity: { type: 'service_request', id: cur.id },
       });
     }
   }
@@ -139,12 +150,12 @@ export function syncRequests(db: Db, actor: Actor, b: BookingLike, slots: SlotLi
 
 const st_sla = (db: Db, code: string) => db.get<{ accept_sla_working_hours: number }>('SELECT accept_sla_working_hours FROM service_types WHERE code = $c', { c: code })?.accept_sla_working_hours ?? 8;
 
-function changeSummary(before: RequestItem[], after: RequestItem[], oldP: any, newP: any) {
+function changeSummary(db: Db, code: string, before: RequestItem[], after: RequestItem[], oldP: any, newP: any) {
   const parts: string[] = [];
-  if (json(oldP.slots) !== json(newP.slots)) parts.push(`час або зал: ${(newP.slots ?? []).map((s: any) => `${s.room} ${kyiv(s.start_at).toFormat('dd.MM HH:mm')}`).join(', ')}`);
-  if (oldP.participants !== newP.participants) parts.push(`учасників: ${oldP.participants} → ${newP.participants}`);
-  if (json(before) !== json(after)) parts.push(`позиції: ${describe(after) || 'немає'}`);
-  return 'Що змінилось: ' + (parts.join('; ') || 'деталі');
+  if (json(oldP.slots) !== json(newP.slots)) parts.push(`зал і час тепер: ${(newP.slots ?? []).map((s: any) => `${s.room}, ${kyiv(s.start_at).toFormat('dd.MM')} о ${hm(s.start_at)}`).join('; ')}`);
+  if (oldP.participants !== newP.participants) parts.push(`учасників було ${oldP.participants}, стало ${newP.participants}`);
+  if (json(before) !== json(after)) parts.push(`послуги тепер: ${describeItems(db, code, after) || 'немає'}`);
+  return 'Що змінилось: ' + (parts.join('; ') || 'деталі заходу');
 }
 
 export function sendRequest(db: Db, actor: Actor, id: string, urgent = false) {
@@ -166,15 +177,15 @@ export function sendRequest(db: Db, actor: Actor, id: string, urgent = false) {
     template: 'service_request_new',
     subject: `${isUrgent ? 'Терміново: ' : ''}${r.type_name} — ${b.title}, ${when(slots)}`,
     lines: [
-      `Новий запит для служби «${r.type_name}»${isUrgent ? ' (терміново: заявку підтверджено пізно)' : ''}.`,
-      `Захід: ${b.title} (${b.number}), ${b.participants} учасників.`,
-      `Де і коли: ${(p.slots ?? []).map((s: any) => `${s.room}, ${kyiv(s.start_at).toFormat('dd.MM HH:mm')}–${kyiv(s.end_at).toFormat('HH:mm')}`).join('; ') || when(slots)}.`,
-      `Що потрібно: ${describe(items)}.`,
-      ...(b.dietary_notes && r.code === 'catering' ? [`Дієтичні потреби: ${b.dietary_notes}.`] : []),
+      `Новий запит для служби «${r.type_name}»${isUrgent ? ' (терміново: заявку погоджено пізно)' : ''}.`,
+      `Захід: ${quote(b.title)} (${b.number}), ${participantsText(b.participants)}.`,
+      `Де і коли: ${(p.slots ?? []).map((s: any) => `${s.room}, ${kyiv(s.start_at).toFormat('dd.MM')} з ${hm(s.start_at)} до ${hm(s.end_at)}`).join('; ') || when(slots)}.`,
+      `Що потрібно: ${describeItems(db, r.code, items)}.`,
+      ...(b.dietary_notes && r.code === 'catering' ? [`Харчові обмеження: ${b.dietary_notes}.`] : []),
       `Відповідальна особа: ${b.responsible_name}${b.responsible_phone ? ', ' + b.responsible_phone : ''}.`,
       'Прийміть запит у «Моїх завданнях» — вхід за кнопкою, без пароля.',
     ],
-    button: { label: 'Відкрити мої завдання', path: `/tasks?request=${id}`, kind: 'provider' },
+    button: { label: 'Відкрити «Мої завдання»', path: `/tasks?request=${id}`, kind: 'provider' },
     entity: { type: 'service_request', id },
   });
   audit(db, actor, { category: 'services', action: 'sent', entityType: 'service_request', entityId: id, summary: `Запит «${r.type_name}» надіслано службі${isUrgent ? ' (терміново)' : ''}` });
@@ -189,11 +200,17 @@ export function cancelRequest(db: Db, actor: Actor, id: string, why: string) {
     const b = db.get<any>('SELECT title, number FROM bookings WHERE id = $id', { id: r.booking_id });
     notifyUsers(db, providerIds(db, r.code), {
       template: 'service_request_cancelled', subject: `Скасовано: ${r.type_name} — ${b.title}`,
-      lines: [`Запит служби «${r.type_name}» для заходу ${b.title} (${b.number}) скасовано.`, why],
-      button: { label: 'Відкрити мої завдання', path: '/tasks', kind: 'provider' }, entity: { type: 'service_request', id },
+      lines: [`Запит служби «${r.type_name}» для заходу ${quote(b.title)} (${b.number}) скасовано.`, why],
+      button: { label: 'Відкрити «Мої завдання»', path: '/tasks', kind: 'provider' }, entity: { type: 'service_request', id },
     });
   }
   audit(db, actor, { category: 'services', action: 'cancelled', entityType: 'service_request', entityId: id, summary: `Запит «${r.type_name}» скасовано: ${why}` });
+}
+
+/** «Виконано» — з дня заходу (за Києвом) і пізніше: завтрашню воду не позначити виконаною сьогодні. */
+export function canMarkDone(db: Db, bookingId: string, now = nowIso()) {
+  const first = db.get<{ s: string | null }>('SELECT MIN(start_at) AS s FROM booking_slots WHERE booking_id = $b', { b: bookingId })?.s;
+  return !first || kyivDate(now) >= kyivDate(first);
 }
 
 /** Дії виконавця: прийняти, виконано, проблема. */
@@ -204,7 +221,8 @@ export function providerAction(db: Db, actor: Actor, id: string, action: 'accept
   if (!(actor.perms.has('service.manage') || (actor.perms.has('service.update.own_type') && own))) throw new ApiError(403, 'forbidden', 'Це завдання іншої служби');
   const now = nowIso();
   const allowed: Record<string, string[]> = { accept: ['sent', 'problem'], done: ['sent', 'accepted', 'problem'], problem: ['sent', 'accepted'] };
-  if (!allowed[action].includes(r.status)) throw badState(`Із стану «${r.status}» ця дія недоступна`);
+  if (!allowed[action].includes(r.status)) throw badState(`${REQUEST_STATE_WHY[r.status] ?? 'Стан запиту змінився'}, тому цю дію виконати не можна. Оновіть сторінку`);
+  if (action === 'done' && !canMarkDone(db, r.booking_id, now)) throw badState('Позначити виконаним можна в день заходу або пізніше');
   if (action === 'accept') db.update('service_requests', id, { status: 'accepted', accepted_at: now, assignee_id: actor.userId, changed_since_sent: 0 });
   if (action === 'done') db.update('service_requests', id, { status: 'done', done_at: now, accepted_at: r.accepted_at ?? now, assignee_id: r.assignee_id ?? actor.userId });
   if (action === 'problem') {
@@ -213,7 +231,7 @@ export function providerAction(db: Db, actor: Actor, id: string, action: 'accept
     const b = db.get<any>('SELECT id, title, number FROM bookings WHERE id = $id', { id: r.booking_id });
     notifyUsers(db, adminIds(db), {
       template: 'service_problem', subject: `Проблема від служби «${r.type_name}»: ${b.title}`,
-      lines: [`Служба «${r.type_name}» повідомила про проблему із заходом ${b.title} (${b.number}).`, `Коментар: ${comment}`],
+      lines: [`Служба «${r.type_name}» повідомила про проблему із заходом ${quote(b.title)} (${b.number}).`, `Коментар: ${comment}`],
       button: { label: 'Відкрити заявку', path: `/bookings/${b.id}` }, entity: { type: 'booking', id: b.id },
     });
   }
@@ -224,8 +242,8 @@ export function providerAction(db: Db, actor: Actor, id: string, action: 'accept
 /** Ручний запит адміна (позаробочий персонал або будь-яка служба). */
 export function createManualRequest(db: Db, actor: Actor, bookingId: string, code: string, items: RequestItem[], sendNow: boolean) {
   const b = db.get<any>('SELECT * FROM bookings WHERE id = $id', { id: bookingId });
-  if (!b) throw notFound('Бронювання');
-  if (!['confirmed', 'tentative'].includes(b.status)) throw badState('Запити створюються для підтверджених бронювань і резервів');
+  if (!b) throw notFound('Заявку');
+  if (!['confirmed', 'tentative'].includes(b.status)) throw badState('Запит службі можна створити лише для погодженої заявки або резерву');
   const slots = db.all<SlotLike>('SELECT room_id, start_at, end_at FROM booking_slots WHERE booking_id = $b ORDER BY start_at', { b: bookingId });
   const { st, send, changeDeadline } = schedule(db, code, slots, items);
   const id = newId();
@@ -264,19 +282,21 @@ export function supplierLetter(db: Db, actor: Actor, requestId: string, supplier
   const date = first ? kyiv(first.start_at).toFormat('dd.MM.yyyy') : '';
   const people = b.participants;
   const line = (i: RequestItem) => {
-    const time = i.serve_at ? `, подача о ${kyiv(i.serve_at).toFormat('HH:mm')}${i.until ? `–${kyiv(i.until).toFormat('HH:mm')}` : ''}` : '';
-    return `— ${i.name}${i.quantity ? `: ${i.quantity}` : ''}${time}${i.place ? `, ${i.place}` : ''}`;
+    const time = i.serve_at ? (i.until ? `, подати з ${hm(i.serve_at)} до ${hm(i.until)}` : `, подати о ${hm(i.serve_at)}`) : '';
+    return `— ${itemText(db, r.code, i)}${time}${i.place ? `, місце: ${i.place}` : ''}`;
   };
-  const subject = `Замовлення: ${r.type_name.toLowerCase()} на ${date}, ${people} осіб — Академія ДТЕК`;
+  const subject = `Замовлення: ${r.type_name.toLowerCase()} на ${date}, ${participantsText(people)} — Академія ДТЕК`;
   const lines = [
     `Добрий день${sup.contact_name ? ', ' + sup.contact_name : ''}!`,
-    `Академія ДТЕК замовляє ${r.type_name.toLowerCase()} для заходу «${b.title}» (${b.number}), ${date}, ${people} учасників.`,
+    `Академія ДТЕК замовляє ${r.type_name.toLowerCase()} для заходу ${quote(b.title)}, ${date}, ${participantsText(people)}.`,
+    `Номер замовлення в Академії: ${b.number}.`,
     'Що потрібно:',
     ...items.map(line),
-    ...(b.dietary_notes ? [`Дієтичні потреби: ${b.dietary_notes}.`] : []),
+    ...(b.dietary_notes ? [`Харчові обмеження: ${b.dietary_notes}.`] : []),
     ...(note?.trim() ? [note.trim()] : []),
     `Контакт на місці: ${b.responsible_name}${b.responsible_phone ? ', ' + b.responsible_phone : ''}.`,
     'Будь ласка, підтвердьте замовлення і вартість відповіддю на цей лист.',
+    'З повагою,',
     `${actor.name}, Академія ДТЕК${actor.email ? ', ' + actor.email : ''}`,
   ];
   return { r, sup, b, slots, items, to: sup.email as string, to_name: sup.name as string, subject, text: lines.join('\n'), lines };
@@ -286,7 +306,7 @@ export function orderRequest(db: Db, actor: Actor, id: string, input: OrderInput
   const r = db.get<any>(`SELECT r.*, t.code, t.name AS type_name FROM service_requests r JOIN service_types t ON t.id = r.service_type_id WHERE r.id = $id`, { id });
   if (!r) throw notFound('Запит');
   const own = actor.serviceTypeCodes.includes(r.code);
-  if (!(actor.perms.has('service.manage') || (actor.perms.has('service.update.own_type') && own))) throw new ApiError(403, 'forbidden', 'Замовляти може адміністратор або координатор цієї служби');
+  if (!(actor.perms.has('service.manage') || (actor.perms.has('service.update.own_type') && own))) throw new ApiError(403, 'forbidden', 'Замовляти може адміністратор або виконавець цієї служби');
   if (['done', 'cancelled'].includes(r.status)) throw badState('Запит уже закрито');
   if (input.channel === 'service') {
     if (input.preview) return { preview: null };

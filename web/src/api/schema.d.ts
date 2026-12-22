@@ -1344,7 +1344,12 @@ export interface components {
                 room_id?: string | null;
                 room_name?: string;
                 room_keep?: boolean;
+                submitted_at?: string | null;
                 proposed_room_id?: string | null;
+                /** @description Лишається на місці за рішенням адміністратора (keep) */
+                kept?: boolean;
+                /** @description Зал обрав адміністратор (pin) */
+                pinned?: boolean;
             }[];
             moves: {
                 slot_id?: string;
@@ -1354,11 +1359,23 @@ export interface components {
                 to_room_id?: string;
                 to_room_name?: string;
                 reason?: string;
+                /** @description Вільні зали, що вміщують групу (для вибору іншого залу) */
+                options?: {
+                    room_id?: string;
+                    room_name?: string;
+                    capacity?: number;
+                }[];
             }[];
             unplaced: {
                 slot_id?: string;
                 booking_id?: string;
                 reason?: string;
+                /** @description Хто займає зали, що вміщують групу */
+                taken_by?: {
+                    room_id?: string;
+                    room_name?: string;
+                    titles?: string[];
+                }[];
                 other_days?: {
                     date?: string;
                     room_id?: string;
@@ -2019,6 +2036,8 @@ export interface components {
             working_days?: number;
             /** @description Норма годин на зал у робочий день; знаменник відсотка завантаження = норма × робочі дні */
             utilization_norm_hours?: number;
+            /** @description Норма: строк відповіді адміністратора на заявку, робочих годин (налаштування) — орієнтир для плитки «Відповідь адміністратора» */
+            admin_response_working_hours?: number;
             totals: {
                 bookings: number;
                 held: number;
@@ -2864,6 +2883,10 @@ export interface operations {
         parameters: {
             query: {
                 date: string;
+                /** @description Через кому slot_id, які лишити на місці (адміністратор зняв позначку); пропозиція перераховується навколо них */
+                keep?: string;
+                /** @description Через кому пари slot_id:room_id — зал, обраний адміністратором замість запропонованого */
+                pin?: string;
             };
             header?: never;
             path?: never;
@@ -2895,7 +2918,14 @@ export interface operations {
                     moves: {
                         slot_id: string;
                         room_id: string;
+                        /**
+                         * Format: date
+                         * @description Перенести на той самий час цього дня (варіант для тих, хто не вміщається)
+                         */
+                        date?: string | null;
                     }[];
+                    /** @description Одразу погодити заявки на погодженні, що після перенесення стали без конфлікту */
+                    approve?: boolean;
                 };
             };
         };
@@ -2909,6 +2939,14 @@ export interface operations {
                     "application/json": {
                         applied?: number;
                         booking_ids?: string[];
+                        /** @description Погоджені одразу (approve = true) */
+                        approved?: string[];
+                        /** @description Лишились на погодженні: конфлікт не зник */
+                        still_pending?: {
+                            booking_id?: string;
+                            title?: string;
+                            reason?: string;
+                        }[];
                     };
                 };
             };
@@ -3205,7 +3243,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    reason_id: string;
+                    reason_id?: string;
                     comment?: string | null;
                 };
             };

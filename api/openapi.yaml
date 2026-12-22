@@ -302,6 +302,8 @@ paths:
       summary: Розміщення дня — усі заходи дня і пропозиція, як розвести їх по залах (за кількістю людей і часом, з поділом великих зал). Право booking.approve
       parameters:
         - { name: date, in: query, required: true, schema: { type: string, format: date } }
+        - { name: keep, in: query, required: false, description: 'Через кому slot_id, які лишити на місці (адміністратор зняв позначку); пропозиція перераховується навколо них', schema: { type: string } }
+        - { name: pin, in: query, required: false, description: 'Через кому пари slot_id:room_id — зал, обраний адміністратором замість запропонованого', schema: { type: string } }
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Placement' } } } }
   /placement/apply:
@@ -317,9 +319,20 @@ paths:
               type: object
               required: [moves]
               properties:
-                moves: { type: array, minItems: 1, items: { type: object, required: [slot_id, room_id], properties: { slot_id: { type: string }, room_id: { type: string } } } }
+                moves: { type: array, minItems: 1, items: { type: object, required: [slot_id, room_id], properties: { slot_id: { type: string }, room_id: { type: string }, date: { type: [string, 'null'], format: date, description: 'Перенести на той самий час цього дня (варіант для тих, хто не вміщається)' } } } }
+                approve: { type: boolean, description: 'Одразу погодити заявки на погодженні, що після перенесення стали без конфлікту' }
       responses:
-        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { applied: { type: integer }, booking_ids: { type: array, items: { type: string } } } } } } }
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  applied: { type: integer }
+                  booking_ids: { type: array, items: { type: string } }
+                  approved: { type: array, items: { type: string }, description: 'Погоджені одразу (approve = true)' }
+                  still_pending: { type: array, description: 'Лишились на погодженні: конфлікт не зник', items: { type: object, properties: { booking_id: { type: string }, title: { type: string }, reason: { type: string } } } }
   /calendar:
     get:
       operationId: getCalendar
@@ -460,7 +473,7 @@ paths:
       x-permission: booking.cancel.any | booking.cancel.own_company
       requestBody:
         required: true
-        content: { application/json: { schema: { type: object, required: [reason_id], properties: { reason_id: { type: string }, comment: { type: [string, 'null'] } } } } }
+        content: { application/json: { schema: { type: object, description: 'reason_id обов''язкова для всіх, крім чернетки: чернетку видаляють без причини', properties: { reason_id: { type: string }, comment: { type: [string, 'null'] } } } } }
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/BookingDetail' } } } }
   /bookings/{id}/copy:
@@ -1059,13 +1072,33 @@ components:
               room_id: { type: [string, 'null'] }
               room_name: { type: string }
               room_keep: { type: boolean }
+              submitted_at: { type: [string, 'null'] }
               proposed_room_id: { type: [string, 'null'] }
+              kept: { type: boolean, description: 'Лишається на місці за рішенням адміністратора (keep)' }
+              pinned: { type: boolean, description: 'Зал обрав адміністратор (pin)' }
         moves:
           type: array
-          items: { type: object, properties: { slot_id: { type: string }, booking_id: { type: string }, from_room_id: { type: [string, 'null'] }, from_room_name: { type: string }, to_room_id: { type: string }, to_room_name: { type: string }, reason: { type: string } } }
+          items:
+            type: object
+            properties:
+              slot_id: { type: string }
+              booking_id: { type: string }
+              from_room_id: { type: [string, 'null'] }
+              from_room_name: { type: string }
+              to_room_id: { type: string }
+              to_room_name: { type: string }
+              reason: { type: string }
+              options: { type: array, description: 'Вільні зали, що вміщують групу (для вибору іншого залу)', items: { type: object, properties: { room_id: { type: string }, room_name: { type: string }, capacity: { type: integer } } } }
         unplaced:
           type: array
-          items: { type: object, properties: { slot_id: { type: string }, booking_id: { type: string }, reason: { type: string }, other_days: { type: array, items: { type: object, properties: { date: { type: string }, room_id: { type: string }, room_name: { type: string } } } } } }
+          items:
+            type: object
+            properties:
+              slot_id: { type: string }
+              booking_id: { type: string }
+              reason: { type: string }
+              taken_by: { type: array, description: 'Хто займає зали, що вміщують групу', items: { type: object, properties: { room_id: { type: string }, room_name: { type: string }, titles: { type: array, items: { type: string } } } } }
+              other_days: { type: array, items: { type: object, properties: { date: { type: string }, room_id: { type: string }, room_name: { type: string } } } }
         tight:
           type: array
           items: { type: object, properties: { room_id: { type: string }, room_name: { type: string }, before_booking_id: { type: string }, after_booking_id: { type: string }, end_at: { type: string }, start_at: { type: string }, gap_min: { type: integer } } }
@@ -1661,6 +1694,7 @@ components:
         filter: { type: object, properties: { from: { type: string, format: date }, to: { type: string, format: date } }, additionalProperties: true }
         working_days: { type: integer }
         utilization_norm_hours: { type: number, description: 'Норма годин на зал у робочий день; знаменник відсотка завантаження = норма × робочі дні' }
+        admin_response_working_hours: { type: number, description: 'Норма: строк відповіді адміністратора на заявку, робочих годин (налаштування) — орієнтир для плитки «Відповідь адміністратора»' }
         totals:
           type: object
           required: [bookings, held, participants, booked_hours, utilization_pct, cancelled_pct, auto_approved_pct]

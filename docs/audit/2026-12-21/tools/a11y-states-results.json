@@ -1,0 +1,296 @@
+[
+ {
+  "label": "settings:deputy",
+  "v": [
+   {
+    "id": "empty-table-header",
+    "impact": "minor",
+    "tags": [],
+    "n": 1,
+    "nodes": [
+     {
+      "t": "th:nth-child(5)",
+      "html": "<th></th>",
+      "msg": "Element does not have text that is visible to screen readers"
+     }
+    ]
+   },
+   {
+    "id": "heading-order",
+    "impact": "moderate",
+    "tags": [],
+    "n": 1,
+    "nodes": [
+     {
+      "t": "section:nth-child(2) > .ab-panel__head > h3",
+      "html": "<h3>Делегування</h3>",
+      "msg": "Heading order invalid"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "label": "settings:settings",
+  "v": [
+   {
+    "id": "heading-order",
+    "impact": "moderate",
+    "tags": [],
+    "n": 1,
+    "nodes": [
+     {
+      "t": "section:nth-child(1) > .ab-panel__head > h3",
+      "html": "<h3>Що HR бачать про чужі заходи</h3>",
+      "msg": "Heading order invalid"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "label": "settings:catalog",
+  "v": [
+   {
+    "id": "heading-order",
+    "impact": "moderate",
+    "tags": [],
+    "n": 1,
+    "nodes": [
+     {
+      "t": "section:nth-child(2) > .ab-panel__head > h3",
+      "html": "<h3>Техпідтримка</h3>",
+      "msg": "Heading order invalid"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "label": "settings:clients",
+  "v": [
+   {
+    "id": "heading-order",
+    "impact": "moderate",
+    "tags": [],
+    "n": 1,
+    "nodes": [
+     {
+      "t": "section:nth-child(1) > .ab-panel__head > h3",
+      "html": "<h3>Бізнеси ДТЕК</h3>",
+      "msg": "Heading order invalid"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "label": "settings:suppliers",
+  "v": [
+   {
+    "id": "heading-order",
+    "impact": "moderate",
+    "tags": [],
+    "n": 1,
+    "nodes": [
+     {
+      "t": "section:nth-child(2) > .ab-panel__head > h3",
+      "html": "<h3>Постачальники кейтерингу</h3>",
+      "msg": "Heading order invalid"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "label": "settings:audit",
+  "v": []
+ },
+ {
+  "label": "reports:Бізнеси й надійність",
+  "v": [
+   {
+    "id": "empty-table-header",
+    "impact": "minor",
+    "tags": [],
+    "n": 2,
+    "nodes": [
+     {
+      "t": "th:nth-child(6)",
+      "html": "<th></th>",
+      "msg": "Element does not have text that is visible to screen readers"
+     },
+     {
+      "t": ".card-grid > section:nth-child(1) > table > thead > tr > th:nth-child(5)",
+      "html": "<th></th>",
+      "msg": "Element does not have text that is visible to screen readers"
+     }
+    ]
+   },
+   {
+    "id": "heading-order",
+    "impact": "moderate",
+    "tags": [],
+    "n": 1,
+    "nodes": [
+     {
+      "t": ".stack > section:nth-child(1) > .ab-panel__head > h3",
+      "html": "<h3>Надійність: люди</h3>",
+      "msg": "Heading order invalid"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "label": "reports:Процес і служби",
+  "v": [
+   {
+    "id": "heading-order",
+    "impact": "moderate",
+    "tags": [],
+    "n": 1,
+    "nodes": [
+     {
+      "t": "section:nth-child(1) > .ab-panel__head > h3",
+      "html": "<h3>Погодження</h3>",
+      "msg": "Heading order invalid"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "label": "rooms:equipment",
+  "v": [
+   {
+    "id": "empty-table-header",
+    "impact": "minor",
+    "tags": [],
+    "n": 1,
+    "nodes": [
+     {
+      "t": "th:nth-child(4)",
+      "html": "<th></th>",
+      "msg": "Element does not have text that is visible to screen readers"
+     }
+    ]
+   },
+   {
+    "id": "heading-order",
+    "impact": "moderate",
+    "tags": [],
+    "n": 1,
+    "nodes": [
+     {
+      "t": "section:nth-child(1) > .ab-panel__head > h3",
+      "html": "<h3>Повідомлення про несправність · 1</h3>",
+      "msg": "Heading order invalid"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "label": "calendar:week",
+  "v": []
+ },
+ {
+  "label": "calendar:filtered",
+  "v": []
+ },
+ {
+  "label": "today:bell-open",
+  "v": [
+   {
+    "id": "heading-order",
+    "impact": "moderate",
+    "tags": [],
+    "n": 1,
+    "nodes": [
+     {
+      "t": ".today-grid > .ab-panel > .ab-panel__head > h3",
+      "html": "<h3>Чекають вашої дії</h3>",
+      "msg": "Heading order invalid"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "label": "card:reject-dialog",
+  "v": []
+ },
+ {
+  "label": "new:step0-errors",
+  "v": [
+   {
+    "id": "heading-order",
+    "impact": "moderate",
+    "tags": [],
+    "n": 1,
+    "nodes": [
+     {
+      "t": "section:nth-child(1) > .ab-panel__head > h3",
+      "html": "<h3>Захід</h3>",
+      "msg": "Heading order invalid"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "label": "new:step1-rooms",
+  "v": [
+   {
+    "id": "aria-allowed-attr",
+    "impact": "critical",
+    "tags": [
+     "wcag2a",
+     "wcag412"
+    ],
+    "n": 16,
+    "nodes": [
+     {
+      "t": ".ab-room--any",
+      "html": "<div class=\"ab-room ab-room--any\" aria-selected=\"false\">",
+      "msg": "ARIA attribute is not allowed: aria-selected=\"false\""
+     },
+     {
+      "t": ".ab-room:nth-child(2)",
+      "html": "<div class=\"ab-room\" aria-selected=\"false\">",
+      "msg": "ARIA attribute is not allowed: aria-selected=\"false\""
+     },
+     {
+      "t": ".ab-room:nth-child(3)",
+      "html": "<div class=\"ab-room\" aria-selected=\"false\">",
+      "msg": "ARIA attribute is not allowed: aria-selected=\"false\""
+     },
+     {
+      "t": ".ab-room:nth-child(4)",
+      "html": "<div class=\"ab-room\" aria-selected=\"false\">",
+      "msg": "ARIA attribute is not allowed: aria-selected=\"false\""
+     },
+     {
+      "t": ".ab-room:nth-child(5)",
+      "html": "<div class=\"ab-room\" aria-selected=\"false\">",
+      "msg": "ARIA attribute is not allowed: aria-selected=\"false\""
+     }
+    ]
+   },
+   {
+    "id": "heading-order",
+    "impact": "moderate",
+    "tags": [],
+    "n": 1,
+    "nodes": [
+     {
+      "t": "section:nth-child(1) > .ab-panel__head > h3",
+      "html": "<h3>Дати і час</h3>",
+      "msg": "Heading order invalid"
+     }
+    ]
+   }
+  ]
+ }
+]

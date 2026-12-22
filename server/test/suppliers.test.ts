@@ -22,8 +22,10 @@ describe('замовлення кейтерингу', () => {
     const r = cateringRequest(db);
     const pv = orderRequest(db, admin(db), r.id, { channel: 'supplier', supplier_id: 'sup-smak', note: 'Подати в кафетерії', preview: true }).preview!;
     expect(pv.to).toBe('events@smak.example.com');
-    expect(pv.text).toContain('подача о 11:30–12:00');
-    expect(pv.text).toContain('Обід бізнес: 20, подача о 13:00–14:00');
+    expect(pv.text).toContain('подати з 11:30 до 12:00');
+    expect(pv.text).toContain('Номер замовлення в Академії: AB-');
+    expect(pv.text).not.toMatch(/[×→]/);
+    expect(pv.text).toContain('Обід бізнес: 20 порцій, подати з 13:00 до 14:00');
     expect(pv.text).toContain('Подати в кафетерії');
     expect(db.get<{ n: number }>("SELECT COUNT(*) n FROM notifications WHERE template = 'supplier_order'")!.n).toBe(0);
 

@@ -1,7 +1,7 @@
 /** Оболонка: біла шапка з жовтою смугою, меню за роллю, сповіщення, перемикач ролі для демо. */
 import { LogoMark } from '../ui/Logo';
-import { useEffect, useRef, useState } from 'react';
-import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router';
+import { useEffect, useRef, useState, type Ref } from 'react';
+import { Link, NavLink, Navigate, Outlet, ScrollRestoration, useLocation, useNavigate } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError, call, type Role, type S } from '../api/client';
 import { can, homeOf, useMe } from '../api/queries';
@@ -15,10 +15,14 @@ export function Shell() {
   const me = useMe();
   const loc = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
+  const burger = useRef<HTMLButtonElement>(null);
+  const side = useRef<HTMLElement>(null);
   useEffect(() => setMenuOpen(false), [loc.pathname]);
   useEffect(() => {
     if (!menuOpen) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenuOpen(false); };
+    // висувне меню: фокус на перший пункт, Esc закриває й повертає фокус на кнопку «Меню»
+    side.current?.querySelector<HTMLElement>('a')?.focus();
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { setMenuOpen(false); burger.current?.focus(); } };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [menuOpen]);
@@ -33,12 +37,14 @@ export function Shell() {
 
   return (
     <div className="app" data-menu={menuOpen ? 'open' : undefined}>
-      <Header me={m} onMenu={() => setMenuOpen((v) => !v)} menuOpen={menuOpen} />
-      <aside className="app__side" aria-label="Розділи">
+      <ScrollRestoration getKey={(l) => l.pathname} />
+      <a className="skip-link" href="#main">Перейти до вмісту</a>
+      <Header me={m} onMenu={() => setMenuOpen((v) => !v)} menuOpen={menuOpen} burgerRef={burger} />
+      <aside className="app__side" id="app-menu" aria-label="Розділи" ref={side}>
         <Nav me={m} />
       </aside>
       {menuOpen && <div className="app__scrim" aria-hidden="true" onClick={() => setMenuOpen(false)} />}
-      <main className="app__main" id="main">
+      <main className="app__main" id="main" tabIndex={-1} inert={menuOpen || undefined}>
         {m.on_behalf_of && (
           <div className="deputy-bar">
             <Icon name="delegate" />
@@ -70,9 +76,9 @@ function Nav({ me }: { me: S['Me'] }) {
     { to: '/placement', label: 'Розміщення дня', icon: 'layout', show: can(me, 'booking.approve') },
     { to: '/new', label: 'Нова заявка', icon: 'plus', show: can(me, 'booking.create.any') || can(me, 'booking.create.own_company') },
     { to: '/bookings', label: 'Заявки', icon: 'list', show: role !== 'provider' },
-    { to: '/rooms', label: 'Аудиторії', icon: 'room', show: role !== 'provider' },
-    { to: '/tasks', label: 'Мої завдання', icon: 'tasks', count: counts.data?.tasks, show: can(me, 'service.update.own_type') || can(me, 'service.manage') },
-    { to: '/reports', label: 'Дешборд і звіти', icon: 'chart', show: can(me, 'reports.view') },
+    { to: '/rooms', label: 'Зали', icon: 'room', show: role !== 'provider' },
+    { to: '/tasks', label: can(me, 'service.manage') ? 'Запити службам' : 'Мої завдання', icon: 'tasks', count: counts.data?.tasks, show: can(me, 'service.update.own_type') || can(me, 'service.manage') },
+    { to: '/reports', label: 'Показники і звіти', icon: 'chart', show: can(me, 'reports.view') },
     { to: '/settings', label: 'Налаштування', icon: 'settings', show: can(me, 'settings.manage') || can(me, 'delegation.manage') },
   ];
   return (
@@ -81,7 +87,7 @@ function Nav({ me }: { me: S['Me'] }) {
         <NavLink key={i.to} to={i.to} className="ab-nav__item">
           <Icon name={i.icon} />
           {i.label}
-          {!!i.count && <span className="ab-nav__count" aria-label={`${i.count} чекають`}>{i.count}</span>}
+          {!!i.count && <span className="ab-nav__count">{i.count}<span className="sr-only"> чекають</span></span>}
         </NavLink>
       ))}
       <div className="ab-nav__group">Демо-стенд</div>
@@ -91,7 +97,7 @@ function Nav({ me }: { me: S['Me'] }) {
   );
 }
 
-function Header({ me, onMenu, menuOpen }: { me: S['Me']; onMenu: () => void; menuOpen: boolean }) {
+function Header({ me, onMenu, menuOpen, burgerRef }: { me: S['Me']; onMenu: () => void; menuOpen: boolean; burgerRef: Ref<HTMLButtonElement> }) {
   const qc = useQueryClient();
   const nav = useNavigate();
   const switchRole = useMutation({
@@ -108,7 +114,7 @@ function Header({ me, onMenu, menuOpen }: { me: S['Me']; onMenu: () => void; men
   });
   return (
     <header className="ab-header app__head">
-      <button className="ab-iconbtn app__burger" aria-label="Меню" aria-expanded={menuOpen} onClick={onMenu}><Icon name="list" /></button>
+      <button ref={burgerRef} className="ab-iconbtn app__burger" aria-label="Меню" aria-expanded={menuOpen} aria-controls="app-menu" onClick={onMenu}><Icon name="list" /></button>
       <Link to="/" className="ab-logo">
         <LogoMark />
       </Link>
@@ -139,7 +145,6 @@ function Header({ me, onMenu, menuOpen }: { me: S['Me']; onMenu: () => void; men
 function Bell() {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  const nav = useNavigate();
   const qc = useQueryClient();
   const q = useQuery({
     queryKey: ['notifications'],
@@ -153,39 +158,46 @@ function Bell() {
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(false); btn.current?.focus(); } };
     document.addEventListener('mousedown', close);
     document.addEventListener('keydown', esc);
     return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc); };
   }, [open]);
   const unread = q.data?.unread ?? 0;
-  const go = (n: S['Notification']) => {
+  const btn = useRef<HTMLButtonElement>(null);
+  const pick = (n: S['Notification']) => {
     if (!n.read) read.mutate({ ids: [n.id] });
     setOpen(false);
-    if (n.link_path) nav(n.link_path);
   };
   return (
     <div className="bell" ref={ref}>
-      <button className="ab-iconbtn" aria-label={`Сповіщення${unread ? `, нових ${unread}` : ''}`} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+      <button ref={btn} className="ab-iconbtn" aria-label={`Сповіщення${unread ? `, нових ${unread}` : ''}`} aria-expanded={open} aria-controls="bell-pop" onClick={() => setOpen((v) => !v)}>
         <Icon name="bell" />
         {unread > 0 && <span className="bell__dot ab-num">{unread > 99 ? '99+' : unread}</span>}
       </button>
       {open && (
-        <div className="ab-menu bell__pop" role="dialog" aria-label="Сповіщення">
+        <div className="ab-menu bell__pop" id="bell-pop">
           <div className="bell__head">
             <b>Сповіщення</b>
             {unread > 0 && <button className="ab-btn ab-btn--ghost ab-btn--sm" onClick={() => read.mutate({ all: true })}>Позначити всі прочитаними</button>}
           </div>
-          {!q.data?.items.length && <p className="muted pad">Нових подій немає.</p>}
-          <ul className="bell__list">
-            {q.data?.items.map((n) => (
-              <li key={n.id}>
-                <button className={cx('bell__item', !n.read && 'is-unread')} onClick={() => go(n)}>
-                  <span className="bell__subj">{n.subject}</span>
+          {!q.data?.items.length && <p className="muted pad">Сповіщень поки немає.</p>}
+          <ul className="bell__list" aria-label="Сповіщення">
+            {q.data?.items.map((n) => {
+              const body = (
+                <>
+                  <span className="bell__subj">{n.subject}{!n.read && <span className="sr-only"> (нове)</span>}</span>
                   <span className="bell__time">{relative(n.created_at)}</span>
-                </button>
-              </li>
-            ))}
+                </>
+              );
+              return (
+                <li key={n.id}>
+                  {n.link_path
+                    ? <Link to={n.link_path} className={cx('bell__item', !n.read && 'is-unread')} onClick={() => pick(n)}>{body}</Link>
+                    : <button type="button" className={cx('bell__item', !n.read && 'is-unread')} onClick={() => pick(n)}>{body}</button>}
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}

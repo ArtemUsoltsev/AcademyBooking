@@ -209,6 +209,7 @@ export function dashboard(db: Db, f: StatsFilter) {
     filter: f,
     working_days: days.length,
     utilization_norm_hours: dayHours,
+    admin_response_working_hours: s.admin_response_working_hours,
     totals: {
       bookings: bookings.length,
       held: heldBookings.length,

@@ -5,6 +5,7 @@ import { audit, bookingEvent } from './journal.ts';
 import { adminIds, notifyUsers } from './notify.ts';
 import { sendRequest } from './services.ts';
 import { getSettings } from './settings.ts';
+import { quote } from './text.ts';
 import { kyiv, nowIso } from './time.ts';
 
 export function tick(db: Db) {
@@ -29,7 +30,7 @@ export function tick(db: Db) {
       db.update('service_requests', r.id, { escalated_at: now });
       notifyUsers(db, adminIds(db), {
         template: 'service_not_accepted', subject: `Служба не відповіла: ${r.type_name} — ${r.title}`,
-        lines: [`Служба «${r.type_name}» вчасно не прийняла запит для заходу ${r.title} (${r.number}).`, 'Зв\'яжіться зі службою або надішліть запит повторно.'],
+        lines: [`Служба «${r.type_name}» вчасно не прийняла запит для заходу ${quote(r.title)} (${r.number}).`, 'Зв\'яжіться зі службою або надішліть запит повторно.'],
         button: { label: 'Відкрити заявку', path: `/bookings/${r.booking_id}` }, entity: { type: 'booking', id: r.booking_id },
       });
       audit(db, SYSTEM_ACTOR, { category: 'services', action: 'escalated', entityType: 'service_request', entityId: r.id, summary: `Запит «${r.type_name}» не прийнято вчасно — повідомлено адміністратора` });
@@ -40,11 +41,11 @@ export function tick(db: Db) {
     for (const b of db.all<any>(`SELECT id, title, number, hold_until FROM bookings WHERE status = 'tentative' AND needs_review = 0 AND hold_until <= $now`, { now })) {
       db.update('bookings', b.id, { needs_review: 1 });
       notifyUsers(db, adminIds(db), {
-        template: 'hold_expired', subject: `Резерв минув: ${b.title}`,
-        lines: [`Резерв «${b.title}» (${b.number}) минув ${kyiv(b.hold_until).toFormat('dd.MM о HH:mm')}.`, 'Підтвердіть, продовжте або скасуйте бронювання.'],
+        template: 'hold_expired', subject: `Резерв сплив: ${b.title}`,
+        lines: [`Резерв заявки ${quote(b.title)} (${b.number}) сплив ${kyiv(b.hold_until).toFormat('dd.MM о HH:mm')}.`, 'Підтвердіть бронювання, продовжте резерв або скасуйте його.'],
         button: { label: 'Відкрити резерв', path: `/bookings/${b.id}` }, entity: { type: 'booking', id: b.id },
       });
-      audit(db, SYSTEM_ACTOR, { category: 'booking', action: 'hold_expired', entityType: 'booking', entityId: b.id, summary: 'Термін резерву минув — потребує перевірки' });
+      audit(db, SYSTEM_ACTOR, { category: 'booking', action: 'hold_expired', entityType: 'booking', entityId: b.id, summary: 'Резерв сплив, чекає рішення адміністратора' });
       out.holds_expired++;
     }
     const remindBefore = new Date(new Date(now).getTime() + s.hold_reminder_days_before * 86400000).toISOString();
@@ -54,7 +55,7 @@ export function tick(db: Db) {
       { now, soon: remindBefore, since: new Date(new Date(now).getTime() - 2 * 86400000).toISOString() })) {
       notifyUsers(db, adminIds(db), {
         template: 'hold_expiring', subject: `Резерв спливає ${kyiv(b.hold_until).toFormat('dd.MM')}: ${b.title}`,
-        lines: [`Резерв «${b.title}» (${b.number}) спливає ${kyiv(b.hold_until).toFormat('HH:mm, dd.MM')}.`],
+        lines: [`Резерв заявки ${quote(b.title)} (${b.number}) спливає ${kyiv(b.hold_until).toFormat('dd.MM о HH:mm')}.`, 'Підтвердіть бронювання, продовжте резерв або скасуйте його.'],
         button: { label: 'Відкрити резерв', path: `/bookings/${b.id}` }, entity: { type: 'booking', id: b.id },
       });
       out.holds_reminded++;
@@ -65,7 +66,7 @@ export function tick(db: Db) {
       db.update('bookings', b.id, { respond_overdue_notified: 1 });
       notifyUsers(db, adminIds(db), {
         template: 'respond_overdue', subject: `Прострочено відповідь: ${b.title}`,
-        lines: [`Заявка «${b.title}» (${b.number}) чекає відповіді довше обіцяного строку.`],
+        lines: [`Заявка ${quote(b.title)} (${b.number}) чекає відповіді довше обіцяного строку.`],
         button: { label: 'Переглянути заявку', path: `/bookings/${b.id}` }, entity: { type: 'booking', id: b.id },
       });
       out.respond_overdue++;
@@ -83,7 +84,7 @@ export function tick(db: Db) {
     // 6. Запит на зміну до заходу, який уже закрито, — знімається
     for (const cr of db.all<{ id: string; booking_id: string }>(
       `SELECT cr.id, cr.booking_id FROM change_requests cr JOIN bookings b ON b.id = cr.booking_id WHERE cr.status = 'pending' AND b.status NOT IN ('confirmed','tentative')`)) {
-      db.update('change_requests', cr.id, { status: 'rejected', decided_at: now, decision_note: 'Захід уже відбувся або закритий' });
+      db.update('change_requests', cr.id, { status: 'rejected', decided_at: now, decision_note: 'Захід уже відбувся або заявку закрито' });
       out.change_requests_closed++;
     }
   });

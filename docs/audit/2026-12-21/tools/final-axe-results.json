@@ -1,0 +1,592 @@
+[
+ {
+  "who": "anon",
+  "vp": "1366x768",
+  "path": "/vhid",
+  "title": "Вхід · Бронювання залів · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": []
+ },
+ {
+  "who": "anon",
+  "vp": "1366x768",
+  "path": "/display/218",
+  "title": "Табло · Big Idea",
+  "lang": "uk",
+  "v": [],
+  "inc": []
+ },
+ {
+  "who": "u-admin",
+  "vp": "1366x768",
+  "path": "/today",
+  "title": "Сьогодні · Бронювання залів · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": [
+   {
+    "id": "link-in-text-block",
+    "impact": "serious",
+    "tags": [
+     "wcag2a",
+     "wcag141"
+    ],
+    "help": "Links must be distinguishable without relying on color",
+    "n": 8,
+    "nodes": [
+     {
+      "t": "li[data-state=\"done\"]:nth-child(1) > div > a[data-discover=\"true\"]",
+      "html": "<a href=\"/booking/bookings/ffe191ab-e340-4375-83c5-f2a30cfdba6e\" data-discover=\"true\">Співбесіди з кандидатами</a>",
+      "msg": "Element's contrast ratio could not be determined because of element overlap"
+     },
+     {
+      "t": "li[data-state=\"done\"]:nth-child(9) > div > a[data-discover=\"true\"]",
+      "html": "<a href=\"/booking/bookings/b95590cc-4b74-4fbe-a593-41663e97b3c1\" data-discover=\"true\">Нарада: командна взаємодія</a>",
+      "msg": "Element's contrast ratio could not be determined because of element overlap"
+     },
+     {
+      "t": ".ab-panel__body > .mini-list > li:nth-child(1) > div > a[data-discover=\"true\"]",
+      "html": "<a href=\"/booking/bookings/db0d05d3-4a8c-41fc-9965-c4b86e48c84f\" data-discover=\"true\"><b>Тренінг «Безпека праці»</b></a>",
+      "msg": "Element's contrast ratio could not be determined because of element overlap"
+     },
+     {
+      "t": ".mini-list > li:nth-child(2) > div > a[data-discover=\"true\"]",
+      "html": "<a href=\"/booking/bookings/3af0c850-ec6b-459d-91af-16a57431320b\" data-discover=\"true\"><b>Воркшоп «Зворотний звʼязок»</b></a>",
+      "msg": "Element's contrast ratio could not be determined because of element overlap"
+     },
+     {
+      "t": ".mini-list > li:nth-child(3) > div > a[data-discover=\"true\"]",
+      "html": "<a href=\"/booking/bookings/53e10d92-a2f2-40d0-ad63-a19ca7a4bfc4\" data-discover=\"true\"><b>Лекція «Управління проєктами»</b></a>",
+      "msg": "Element's contrast ratio could not be determined because of element overlap"
+     },
+     {
+      "t": ".mini-list > li:nth-child(5) > div > a[data-discover=\"true\"]",
+      "html": "<a href=\"/booking/bookings/7d53177c-3a06-4dd3-a013-d9517297f716\" data-discover=\"true\"><b>Лекція «Кібергігієна»</b></a>",
+      "msg": "Element's contrast ratio could not be determined because of element overlap"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "who": "u-admin",
+  "vp": "1366x768",
+  "path": "/calendar?date=2026-12-25",
+  "title": "Календар · Бронювання залів · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": [
+   {
+    "id": "color-contrast",
+    "impact": "serious",
+    "tags": [
+     "wcag2aa",
+     "wcag143"
+    ],
+    "help": "Elements must meet minimum color contrast ratio thresholds",
+    "n": 6,
+    "nodes": [
+     {
+      "t": "section[aria-label=\"Big Idea\"] > .is-pickable.ab-cal__lane > .ab-ev--via.ab-ev:nth-child(1) > span",
+      "html": "<span><span class=\"sr-only\">08:00–11:30, зайнято: заброньовано суміжний зал </span><span aria-hidden=\"true\">суміжний: </span>218.1</span>",
+      "msg": "Element's background color could not be determined because it is overlapped by another element"
+     },
+     {
+      "t": "section[aria-label=\"Big Idea\"] > .is-pickable.ab-cal__lane > .ab-ev--via.ab-ev:nth-child(1) > span > span[aria-hidden=\"true\"]",
+      "html": "<span aria-hidden=\"true\">суміжний: </span>",
+      "msg": "Element's background color could not be determined because it is overlapped by another element"
+     },
+     {
+      "t": ".ab-ev--via.ab-ev:nth-child(4) > span",
+      "html": "<span><span class=\"sr-only\">14:30–19:30, зайнято: заброньовано суміжний зал </span><span aria-hidden=\"true\">суміжний: </span>218.2</span>",
+      "msg": "Element's background color could not be determined because it is overlapped by another element"
+     },
+     {
+      "t": ".ab-ev--via.ab-ev:nth-child(4) > span > span[aria-hidden=\"true\"]",
+      "html": "<span aria-hidden=\"true\">суміжний: </span>",
+      "msg": "Element's background color could not be determined because it is overlapped by another element"
+     },
+     {
+      "t": "section[aria-label=\"218.1\"] > .is-pickable.ab-cal__lane > .cal-tight > span",
+      "html": "<span><span class=\"sr-only\">Щільна зміна з 11:00 до 12:00: між заходами </span>60 хв</span>",
+      "msg": "Element's background color could not be determined because it partially overlaps other elements"
+     },
+     {
+      "t": "section[aria-label=\"Openness\"] > .is-pickable.ab-cal__lane > .cal-tight > span",
+      "html": "<span><span class=\"sr-only\">Щільна зміна з 15:00 до 16:00: між заходами </span>60 хв</span>",
+      "msg": "Element's background color could not be determined because it partially overlaps other elements"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "who": "u-admin",
+  "vp": "1366x768",
+  "path": "/placement?date=2026-12-25",
+  "title": "Розміщення дня · Бронювання залів · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": [
+   {
+    "id": "color-contrast",
+    "impact": "serious",
+    "tags": [
+     "wcag2aa",
+     "wcag143"
+    ],
+    "help": "Elements must meet minimum color contrast ratio thresholds",
+    "n": 2,
+    "nodes": [
+     {
+      "t": "section[aria-label=\"218.1\"] > .ab-cal__lane > .cal-tight > span",
+      "html": "<span><span class=\"sr-only\">Щільна зміна з 11:00 до 12:00: між заходами </span>60 хв</span>",
+      "msg": "Element's background color could not be determined because it partially overlaps other elements"
+     },
+     {
+      "t": "section[aria-label=\"Openness\"] > .ab-cal__lane > .cal-tight > span",
+      "html": "<span><span class=\"sr-only\">Щільна зміна з 15:00 до 16:00: між заходами </span>60 хв</span>",
+      "msg": "Element's background color could not be determined because it partially overlaps other elements"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "who": "u-admin",
+  "vp": "1366x768",
+  "path": "/bookings",
+  "title": "Заявки · Бронювання залів · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": []
+ },
+ {
+  "who": "u-admin",
+  "vp": "1366x768",
+  "path": "/bookings/30093776-ab28-4906-9c64-0238c4c029da",
+  "title": "Бронювання залів · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": [
+   {
+    "id": "aria-prohibited-attr",
+    "impact": "serious",
+    "tags": [
+     "wcag2a",
+     "wcag412"
+    ],
+    "help": "Elements must only use permitted ARIA attributes",
+    "n": 1,
+    "nodes": [
+     {
+      "t": ".card-status",
+      "html": "<div tabindex=\"-1\" class=\"card-status\" aria-label=\"Стан заявки\">",
+      "msg": "aria-label attribute is not well supported on a div with no valid role attribute."
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "who": "u-admin",
+  "vp": "1366x768",
+  "path": "/new",
+  "title": "Нова заявка · Бронювання залів · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": [
+   {
+    "id": "color-contrast",
+    "impact": "serious",
+    "tags": [
+     "wcag2aa",
+     "wcag143"
+    ],
+    "help": "Elements must meet minimum color contrast ratio thresholds",
+    "n": 1,
+    "nodes": [
+     {
+      "t": ".wizard-foot__draft",
+      "html": "<button type=\"button\" class=\"ab-btn ab-btn--ghost wizard-foot__draft\">Зберегти чернетку</button>",
+      "msg": "Element's background color could not be determined due to a background gradient"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "who": "u-admin",
+  "vp": "1366x768",
+  "path": "/rooms",
+  "title": "Зали · Бронювання залів · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": []
+ },
+ {
+  "who": "u-admin",
+  "vp": "1366x768",
+  "path": "/rooms/room-218",
+  "title": "Big Idea · Бронювання залів · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": []
+ },
+ {
+  "who": "u-admin",
+  "vp": "1366x768",
+  "path": "/reports",
+  "title": "Показники і звіти · Бронювання залів · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": []
+ },
+ {
+  "who": "u-admin",
+  "vp": "1366x768",
+  "path": "/settings",
+  "title": "Налаштування · Бронювання залів · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": []
+ },
+ {
+  "who": "u-admin",
+  "vp": "1366x768",
+  "path": "/mailbox",
+  "title": "Скринька демо · Бронювання залів · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": [
+   {
+    "id": "frame-tested",
+    "impact": "critical",
+    "tags": [],
+    "help": "Frames should be tested with axe-core",
+    "n": 1,
+    "nodes": [
+     {
+      "t": "iframe",
+      "html": "<iframe title=\"Нова заявка: Перевірка «Конфлікт», 24.12 з 09:30 до 15:00\" srcdoc=\"&lt;!DOCTYPE html&gt;&lt;html lang=&quot;uk&quot;&gt;&lt;head&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;title&gt;Но",
+      "msg": "The iframe still has to be tested with axe-core"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "who": "u-admin",
+  "vp": "1366x768",
+  "path": "/stand",
+  "title": "Учасники й дані стенду · Бронювання залів · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": []
+ },
+ {
+  "who": "u-admin",
+  "vp": "1366x768",
+  "path": "/tasks",
+  "title": "Запити службам · Бронювання залів · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": []
+ },
+ {
+  "who": "u-deputy",
+  "vp": "1366x768",
+  "path": "/today",
+  "title": "Сьогодні · Бронювання залів · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": [
+   {
+    "id": "link-in-text-block",
+    "impact": "serious",
+    "tags": [
+     "wcag2a",
+     "wcag141"
+    ],
+    "help": "Links must be distinguishable without relying on color",
+    "n": 9,
+    "nodes": [
+     {
+      "t": "li[data-state=\"done\"]:nth-child(1) > div > a[data-discover=\"true\"]",
+      "html": "<a href=\"/booking/bookings/ffe191ab-e340-4375-83c5-f2a30cfdba6e\" data-discover=\"true\">Співбесіди з кандидатами</a>",
+      "msg": "Element's contrast ratio could not be determined because of element overlap"
+     },
+     {
+      "t": "li[data-state=\"done\"]:nth-child(6) > div > a[data-discover=\"true\"]",
+      "html": "<a href=\"/booking/bookings/928c9d26-0266-421f-a9fa-1bdfee313721\" data-discover=\"true\">Лекція «Тайм-менеджмент»</a>",
+      "msg": "Element's contrast ratio could not be determined because of element overlap"
+     },
+     {
+      "t": ".ab-panel__body > .mini-list > li:nth-child(1) > div > a[data-discover=\"true\"]",
+      "html": "<a href=\"/booking/bookings/db0d05d3-4a8c-41fc-9965-c4b86e48c84f\" data-discover=\"true\"><b>Тренінг «Безпека праці»</b></a>",
+      "msg": "Element's contrast ratio could not be determined because of element overlap"
+     },
+     {
+      "t": ".mini-list > li:nth-child(2) > div > a[data-discover=\"true\"]",
+      "html": "<a href=\"/booking/bookings/3af0c850-ec6b-459d-91af-16a57431320b\" data-discover=\"true\"><b>Воркшоп «Зворотний звʼязок»</b></a>",
+      "msg": "Element's contrast ratio could not be determined because of element overlap"
+     },
+     {
+      "t": ".mini-list > li:nth-child(3) > div > a[data-discover=\"true\"]",
+      "html": "<a href=\"/booking/bookings/53e10d92-a2f2-40d0-ad63-a19ca7a4bfc4\" data-discover=\"true\"><b>Лекція «Управління проєктами»</b></a>",
+      "msg": "Element's contrast ratio could not be determined because of element overlap"
+     },
+     {
+      "t": ".mini-list > li:nth-child(5) > div > a[data-discover=\"true\"]",
+      "html": "<a href=\"/booking/bookings/7d53177c-3a06-4dd3-a013-d9517297f716\" data-discover=\"true\"><b>Лекція «Кібергігієна»</b></a>",
+      "msg": "Element's contrast ratio could not be determined because of element overlap"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "who": "u-deputy",
+  "vp": "1366x768",
+  "path": "/settings",
+  "title": "Немає доступу · Бронювання залів · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": []
+ },
+ {
+  "who": "u-staff-1",
+  "vp": "1366x768",
+  "path": "/today",
+  "title": "Заявки · Бронювання залів · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": []
+ },
+ {
+  "who": "u-staff-1",
+  "vp": "1366x768",
+  "path": "/bookings",
+  "title": "Заявки · Бронювання залів · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": []
+ },
+ {
+  "who": "u-hr-energo",
+  "vp": "1280x720",
+  "path": "/calendar",
+  "title": "Календар · Бронювання залів · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": []
+ },
+ {
+  "who": "u-hr-energo",
+  "vp": "1280x720",
+  "path": "/bookings",
+  "title": "Заявки · Бронювання залів · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": []
+ },
+ {
+  "who": "u-hr-energo",
+  "vp": "1280x720",
+  "path": "/new",
+  "title": "Нова заявка · Бронювання залів · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": [
+   {
+    "id": "color-contrast",
+    "impact": "serious",
+    "tags": [
+     "wcag2aa",
+     "wcag143"
+    ],
+    "help": "Elements must meet minimum color contrast ratio thresholds",
+    "n": 1,
+    "nodes": [
+     {
+      "t": ".wizard-foot__draft",
+      "html": "<button type=\"button\" class=\"ab-btn ab-btn--ghost wizard-foot__draft\">Зберегти чернетку</button>",
+      "msg": "Element's background color could not be determined due to a background gradient"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "who": "u-hr-energo",
+  "vp": "1280x720",
+  "path": "/rooms",
+  "title": "Зали · Бронювання залів · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": []
+ },
+ {
+  "who": "u-hr-energo",
+  "vp": "375x812",
+  "path": "/calendar",
+  "title": "Календар · Бронювання залів · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": [
+   {
+    "id": "color-contrast",
+    "impact": "serious",
+    "tags": [
+     "wcag2aa",
+     "wcag143"
+    ],
+    "help": "Elements must meet minimum color contrast ratio thresholds",
+    "n": 10,
+    "nodes": [
+     {
+      "t": "section[aria-label=\"Big Idea\"] > .ab-cal__room > span",
+      "html": "<span>до 230 осіб</span>",
+      "msg": "Element's background color could not be determined because it partially overlaps other elements"
+     },
+     {
+      "t": "section[aria-label=\"218.1\"] > .ab-cal__room--part.ab-cal__room > span",
+      "html": "<span>до 70 осіб</span>",
+      "msg": "Element's background color could not be determined because it partially overlaps other elements"
+     },
+     {
+      "t": "section[aria-label=\"218.2\"] > .ab-cal__room--part.ab-cal__room > span",
+      "html": "<span>до 70 осіб</span>",
+      "msg": "Element's background color could not be determined because it partially overlaps other elements"
+     },
+     {
+      "t": "section[aria-label=\"218.3\"] > .ab-cal__room--part.ab-cal__room > span",
+      "html": "<span>до 70 осіб</span>",
+      "msg": "Element's background color could not be determined because it partially overlaps other elements"
+     },
+     {
+      "t": "section[aria-label=\"Unity\"] > .ab-cal__room > span",
+      "html": "<span>до 110 осіб</span>",
+      "msg": "Element's background color could not be determined because it partially overlaps other elements"
+     },
+     {
+      "t": "section[aria-label=\"Unity 1\"] > .ab-cal__room--part.ab-cal__room > span",
+      "html": "<span>до 55 осіб</span>",
+      "msg": "Element's background color could not be determined because it partially overlaps other elements"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "who": "u-hr-energo",
+  "vp": "375x812",
+  "path": "/bookings",
+  "title": "Заявки · Бронювання залів · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": [
+   {
+    "id": "color-contrast",
+    "impact": "serious",
+    "tags": [
+     "wcag2aa",
+     "wcag143"
+    ],
+    "help": "Elements must meet minimum color contrast ratio thresholds",
+    "n": 2,
+    "nodes": [
+     {
+      "t": ".ab-tab[type=\"button\"][role=\"tab\"]:nth-child(4)",
+      "html": "<button type=\"button\" role=\"tab\" class=\"ab-tab\" aria-selected=\"false\" tabindex=\"-1\">Скасовані й відхилені</button>",
+      "msg": "Element's background color could not be determined because it's partially obscured by another element"
+     },
+     {
+      "t": ".ab-tab[type=\"button\"][role=\"tab\"]:nth-child(5)",
+      "html": "<button type=\"button\" role=\"tab\" class=\"ab-tab\" aria-selected=\"false\" tabindex=\"-1\">Чернетки</button>",
+      "msg": "Element's background color could not be determined because it's partially obscured by another element"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "who": "u-hr-energo",
+  "vp": "375x812",
+  "path": "/new",
+  "title": "Нова заявка · Бронювання залів · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": []
+ },
+ {
+  "who": "u-hr-energo",
+  "vp": "375x812",
+  "path": "/rooms/room-218",
+  "title": "Big Idea · Бронювання залів · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": []
+ },
+ {
+  "who": "u-catering",
+  "vp": "375x812",
+  "path": "/tasks",
+  "title": "Мої завдання · Бронювання залів · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": []
+ },
+ {
+  "who": "u-catering",
+  "vp": "375x812",
+  "path": "/mailbox",
+  "title": "Скринька демо · Бронювання залів · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": [
+   {
+    "id": "frame-tested",
+    "impact": "critical",
+    "tags": [],
+    "help": "Frames should be tested with axe-core",
+    "n": 1,
+    "nodes": [
+     {
+      "t": "iframe",
+      "html": "<iframe title=\"Змінено запит: Воркшоп «Ефективні переговори»\" srcdoc=\"&lt;!DOCTYPE html&gt;&lt;html lang=&quot;uk&quot;&gt;&lt;head&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;title&gt;Змінено запит:",
+      "msg": "The iframe still has to be tested with axe-core"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "who": "u-tech",
+  "vp": "375x812",
+  "path": "/tasks",
+  "title": "Мої завдання · Бронювання залів · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": []
+ },
+ {
+  "who": "u-viewer",
+  "vp": "1366x768",
+  "path": "/reports",
+  "title": "Показники і звіти · Бронювання залів · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": []
+ },
+ {
+  "who": "u-viewer",
+  "vp": "1366x768",
+  "path": "/calendar",
+  "title": "Календар · Бронювання залів · Академія ДТЕК",
+  "lang": "uk",
+  "v": [],
+  "inc": []
+ }
+]

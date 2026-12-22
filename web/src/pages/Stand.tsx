@@ -10,6 +10,7 @@ import { useMe, useReference } from '../api/queries';
 import { at, num } from '../lib/format';
 import { ROLE } from '../lib/labels';
 import { Btn, Dialog, Empty, ErrorNotice, Field, Icon, Notice, PageHead, Panel, Skeleton } from '../ui/ui';
+import { announce } from '../ui/feedback';
 
 const ROLES: Role[] = ['admin', 'admin_deputy', 'academy_staff', 'customer', 'provider', 'viewer'];
 const MODES: { mode: 'regenerate' | 'keep_participants' | 'full'; title: string; text: string }[] = [
@@ -24,7 +25,7 @@ export function Stand() {
   if (me.data && !me.data.stand_admin) return <div className="page"><Empty title="Немає доступу">Керувати стендом може учасник з роллю адміністратора, що увійшов за особистим посиланням.</Empty></div>;
   return (
     <div className="page">
-      <PageHead title="Учасники й дані стенду" sub="Тут додаються колеги для показу, надсилаються особисті посилання й очищуються дані." />
+      <PageHead title="Учасники й дані стенду" sub="Тут можна додати колег для показу, надіслати їм особисті посилання й очистити дані." />
       <ErrorNotice error={status.error} />
       {status.data && <MailPanel st={status.data} />}
       <Participants realMail={!!status.data?.real_mail} />
@@ -66,7 +67,10 @@ function Participants({ realMail }: { realMail: boolean }) {
     onSuccess: (r, v) => { if (r.url) setLinks({ ...links, [v.id]: r.url }); inv(); },
   });
   const test = useMutation({ mutationFn: (user_id: string) => call(api.POST('/demo/test-mail', { body: { user_id } })) });
-  const copy = async (id: string) => { await navigator.clipboard.writeText(links[id]); setCopied(id); setTimeout(() => setCopied(null), 2000); };
+  const copy = async (id: string) => {
+    try { await navigator.clipboard.writeText(links[id]); setCopied(id); announce('Посилання скопійовано'); setTimeout(() => setCopied(null), 2000); }
+    catch { announce('Не вдалося скопіювати. Виділіть посилання вручну.', 'danger'); }
+  };
   const toggleRole = (p: S['Participant'], r: Role) => {
     const roles = p.roles.includes(r) ? p.roles.filter((x) => x !== r) : [...p.roles, r];
     if (roles.length) upd.mutate({ id: p.id, body: { roles } });
@@ -80,11 +84,11 @@ function Participants({ realMail }: { realMail: boolean }) {
             <tbody>
               {list.data.map((p) => (
                 <tr key={p.id}>
-                  <td><b>{p.full_name}</b><span className="sub">{p.email}</span><span className="sub">{p.last_login_at ? `входив(ла) ${at(p.last_login_at)}` : 'ще не входив(ла)'}</span></td>
+                  <td><b>{p.full_name}</b><span className="sub">{p.email}</span><span className="sub">{p.last_login_at ? `Останній вхід: ${at(p.last_login_at)}` : 'Ще не входили'}</span></td>
                   <td>
                     <div className="role-checks">
                       {ROLES.map((r) => (
-                        <label key={r} className="ab-check"><input type="checkbox" checked={p.roles.includes(r)} disabled={upd.isPending} onChange={() => toggleRole(p, r)} />{ROLE[r]}</label>
+                        <label key={r} className="ab-check"><input type="checkbox" checked={p.roles.includes(r)} disabled={upd.isPending || (p.roles.length === 1 && p.roles.includes(r))} title={p.roles.length === 1 && p.roles.includes(r) ? 'Учасник має мати хоча б одну роль' : undefined} onChange={() => toggleRole(p, r)} />{ROLE[r]}</label>
                       ))}
                     </div>
                     {p.roles.includes('provider') && (
@@ -98,7 +102,7 @@ function Participants({ realMail }: { realMail: boolean }) {
                     )}
                   </td>
                   <td>
-                    <label className="ab-input"><span className="sr-only">Компанія</span>
+                    <label className="ab-input"><span className="sr-only">Компанія: {p.full_name}</span>
                       <select value={p.company_id ?? ''} onChange={(e) => upd.mutate({ id: p.id, body: { company_id: e.target.value || null } })}>
                         {ref.data?.companies.filter((c) => c.kind !== 'external').map((c) => <option key={c.id} value={c.id}>{c.short_name ?? c.name}</option>)}
                       </select>
@@ -127,7 +131,7 @@ function Participants({ realMail }: { realMail: boolean }) {
       <div className="pad-x">
         <ErrorNotice error={upd.error ?? invite.error ?? test.error} />
         {test.isSuccess && <Notice tone="success">Тестовий лист поставлено в чергу.</Notice>}
-        <p className="muted small">Нове посилання скасовує попереднє. Посилання показується один раз: скопіюйте його одразу.</p>
+        <p className="muted small">Нове посилання скасовує попереднє. Посилання показується один раз: скопіюйте його одразу.{!realMail && ' Щоб надсилати посилання листом, увімкніть справжні листи в панелі «Листи» вгорі.'}</p>
       </div>
       <AddParticipant onDone={inv} />
     </Panel>
@@ -140,13 +144,13 @@ function AddParticipant({ onDone }: { onDone: () => void }) {
   const [role, setRole] = useState<Role>('customer');
   const m = useMutation({
     mutationFn: () => call(api.POST('/demo/participants', { body: { full_name: name.trim(), email: email.trim(), roles: [role] } })),
-    onSuccess: () => { setName(''); setEmail(''); onDone(); },
+    onSuccess: () => { announce(`Додано учасника: ${name.trim()}`); setName(''); setEmail(''); onDone(); },
   });
   const okEmail = /.+@.+\..+/.test(email.trim());
   return (
     <form className="add-row" onSubmit={(e) => { e.preventDefault(); if (name.trim() && okEmail) m.mutate(); }}>
-      <Field label="Ім'я та прізвище">{(id) => <div className="ab-input"><input id={id} value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" /></div>}</Field>
-      <Field label="Робоча пошта">{(id) => <div className="ab-input"><input id={id} type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" /></div>}</Field>
+      <Field label="Ім'я та прізвище" req>{(id) => <div className="ab-input"><input id={id} name="full_name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" /></div>}</Field>
+      <Field label="Робоча пошта" req error={email.trim() && !okEmail ? 'Перевірте адресу: має бути на кшталт name@dtek.com' : null}>{(id) => <div className="ab-input"><input id={id} name="email" type="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" /></div>}</Field>
       <Field label="Роль">{(id) => <div className="ab-input"><select id={id} value={role} onChange={(e) => setRole(e.target.value as Role)}>{ROLES.map((r) => <option key={r} value={r}>{ROLE[r]}</option>)}</select><Icon name="chevron-down" size="sm" /></div>}</Field>
       <Btn type="submit" busy={m.isPending} disabled={!name.trim() || !okEmail} icon="plus">Додати</Btn>
       <div className="span-all"><ErrorNotice error={m.error} /></div>

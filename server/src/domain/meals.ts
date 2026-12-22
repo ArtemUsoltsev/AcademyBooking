@@ -3,6 +3,7 @@
 // Правила — docs/11-lifecycle.md, розділ «Харчування».
 import { parse, type Db } from '../db/db.ts';
 import { getSettings } from './settings.ts';
+import { personsText, upToPersonsText } from './text.ts';
 import { addMinutes, atKyiv, kyiv, kyivDate, overlaps } from './time.ts';
 
 export interface Zone { id: string; name: string; floor: number | null; capacity: number; room_id: string | null; note: string | null }
@@ -114,9 +115,9 @@ export function checkMeals(db: Db, items: MealItemInput[] | undefined, participa
       continue;
     }
     if (!p.zone_auto && p.people > p.zone.capacity && p.zone.id !== largest.id)
-      v.push({ code: 'MEAL_ZONE_CAPACITY', level: 'block', message: `${p.zone.name} вміщує до ${p.zone.capacity} осіб, а у групі ${p.people}. Для великої групи — ${autoZone(zs, p.people).name}`, ...at });
+      v.push({ code: 'MEAL_ZONE_CAPACITY', level: 'block', message: `${p.zone.name} вміщує до ${upToPersonsText(p.zone.capacity)}, а у групі ${personsText(p.people)}. Для великої групи — ${autoZone(zs, p.people).name}`, ...at });
     if (p.people > largest.capacity)
-      v.push({ code: 'MEAL_OVER_CAPACITY', level: 'warn', message: `${label}: ${p.people} осіб — більше, ніж вміщує ${largest.name} (${largest.capacity}). Адміністратор розведе групу на дві хвилі`, ...at });
+      v.push({ code: 'MEAL_OVER_CAPACITY', level: 'warn', message: `${label}: ${personsText(p.people)} — більше, ніж вміщує ${largest.name} (до ${upToPersonsText(largest.capacity)}). Адміністратор розведе групу на дві хвилі`, ...at });
 
     const day = kyivDate(p.start_at);
     const busy = busyOn(day);
@@ -128,7 +129,7 @@ export function checkMeals(db: Db, items: MealItemInput[] | undefined, participa
       const other = zs.find((z) => z.id !== p.zone.id && z.capacity >= p.people && !busy.some((b) => b.zone_id === z.id && clash(p.start_at!, p.end_at!, b.start_at, b.end_at, gap)));
       v.push({
         code: 'MEAL_CONFLICT', level: 'block',
-        message: `${label} о ${hm(p.start_at)}: ${p.zone.name} зайнятий ${hm(hit.start_at)}–${hm(hit.end_at)} (${MEAL_LABEL[hit.kind]} іншої групи). Між групами — ${gap} хв.`
+        message: `${label} о ${hm(p.start_at)}: ${p.zone.name} зайнятий з ${hm(hit.start_at)} до ${hm(hit.end_at)} (${MEAL_LABEL[hit.kind]} іншої групи). Між групами потрібно ${gap} хв.`
           + (times.length ? ` Вільно о ${times.map(hm).join(', ')}` : ' Вільного часу в цей день немає')
           + (other ? `; або ${other.name} о ${hm(p.start_at)}` : ''),
         ...at,

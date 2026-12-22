@@ -368,7 +368,7 @@ function providersFinish(db: Db, r: ReturnType<typeof rng>, as: AsFn) {
      WHERE s.status IN ('accepted','sent') AND (SELECT MAX(end_at) FROM booking_slots WHERE booking_id = b.id) <= $now`, { now })) {
     const p = as(PROVIDER_FOR[q.code], 'provider');
     try {
-      if (r.chance(0.04)) providerAction(db, p, q.id, 'problem', r.pick(['Не вистачило стільців — довозили з іншої зали', 'Кава-брейк привезли на 15 хвилин пізніше']));
+      if (r.chance(0.04)) providerAction(db, p, q.id, 'problem', r.pick(['Не вистачило стільців — довозили з іншого залу', 'Кава-паузу привезли на 15 хвилин пізніше']));
       else providerAction(db, p, q.id, 'done');
     } catch { /* */ }
   }

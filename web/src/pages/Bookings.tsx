@@ -18,7 +18,8 @@ export function Bookings() {
   const [sp, setSp] = useSearchParams();
   const admin = isAdminLike(me.data);
   const tab = (sp.get('tab') as Tab) || (can(me.data, 'booking.approve') ? 'action' : 'upcoming');
-  const [limit, setLimit] = useState(PAGE);
+  // «Показати ще» живе в адресі: повернення з картки не скидає список до перших 40.
+  const limit = Math.max(PAGE, Number(sp.get('limit')) || PAGE);
   const [q, setQ] = useState(sp.get('q') ?? '');
   const company = sp.get('company') ?? '';
   const room = sp.get('room') ?? '';
@@ -35,7 +36,11 @@ export function Bookings() {
     queryFn: () => call(api.GET('/bookings', { params: { query: { ...query, company_id: company || undefined, room_id: room || undefined, q: sp.get('q') || undefined, limit } } })),
     placeholderData: keepPreviousData,
   });
-  const set = (k: string, v: string) => { const n = new URLSearchParams(sp); if (v) n.set(k, v); else n.delete(k); setSp(n, { replace: true }); setLimit(PAGE); };
+  // Вкладка — окремий крок історії («Назад» повертає попередню вкладку), фільтри й пошук замінюють поточний.
+  const set = (k: string, v: string) => { const n = new URLSearchParams(sp); if (v) n.set(k, v); else n.delete(k); n.delete('limit'); setSp(n, { replace: k !== 'tab' }); };
+  const more = () => { const n = new URLSearchParams(sp); n.set('limit', String(limit + PAGE)); setSp(n, { replace: true, preventScrollReset: true }); };
+  const filtered = !!(sp.get('q') || company || room);
+  const reset = () => { setQ(''); setSp(new URLSearchParams(sp.get('tab') ? { tab: sp.get('tab')! } : {}), { replace: true }); };
   const canCreate = can(me.data, 'booking.create.any') || can(me.data, 'booking.create.own_company');
   const tabs: { value: Tab; label: string }[] = [
     ...(can(me.data, 'booking.approve') ? [{ value: 'action' as Tab, label: 'Чекають дії' }] : [{ value: 'action' as Tab, label: 'Потребують уваги' }]),
@@ -54,7 +59,7 @@ export function Bookings() {
         <label className="ab-input filters__q">
           <Icon name="search" size="sm" />
           <span className="sr-only">Пошук</span>
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Назва, номер або відповідальна особа" />
+          <input type="search" name="q" enterKeyHint="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Назва, номер або відповідальна особа" />
         </label>
         {(admin || me.data?.active_role === 'viewer' || me.data?.active_role === 'academy_staff') && (
           <label className="ab-input">
@@ -75,20 +80,26 @@ export function Bookings() {
           <Icon name="chevron-down" size="sm" />
         </label>
         <Btn type="submit" size="sm">Знайти</Btn>
-        {(sp.get('q') || company || room) && <Btn size="sm" kind="ghost" onClick={() => { setQ(''); setSp(new URLSearchParams(tab ? { tab } : {}), { replace: true }); }}>Скинути фільтри</Btn>}
+        {filtered && <Btn size="sm" kind="ghost" onClick={reset}>Скинути фільтри</Btn>}
       </form>
       <ErrorNotice error={list.error} title="Заявки не завантажились" />
       {list.isPending ? <Skeleton rows={8} /> : list.data && list.data.items.length === 0 ? (
-        <Empty title={tab === 'action' ? 'Нічого не чекає дії' : 'Заявок не знайдено'}
-          action={canCreate && tab !== 'action' ? <Link className="ab-btn" to="/new">Створити заявку</Link> : undefined}>
-          {tab === 'action' ? 'Тут з\'являться нові заявки, резерви, що спливли, і запити на зміну.' : 'Змініть фільтри або вкладку.'}
-        </Empty>
+        filtered ? (
+          <Empty title="За запитом нічого не знайдено" action={<Btn onClick={reset}>Скинути фільтри</Btn>}>
+            Перевірте назву чи номер заявки або пошукайте в іншій вкладці.
+          </Empty>
+        ) : (
+          <Empty title={tab === 'action' ? 'Нічого не чекає дії' : 'Заявок тут немає'}
+            action={canCreate && tab !== 'action' ? <Link className="ab-btn" to="/new">Створити заявку</Link> : undefined}>
+            {tab === 'action' ? 'Тут з\'являться нові заявки, резерви, що спливли, і запити на зміну.' : 'Інші заявки — у сусідніх вкладках.'}
+          </Empty>
+        )
       ) : (
         <>
           <p className="muted small" aria-live="polite">Знайдено {list.data?.total}</p>
           <div className="lines lines--boxed">{list.data?.items.map((b) => <BookingLine key={b.id} b={b} />)}</div>
           {list.data && list.data.items.length < list.data.total && (
-            <div className="center mt-3"><Btn busy={list.isFetching} onClick={() => setLimit(limit + PAGE)}>Показати ще</Btn></div>
+            <div className="center mt-3"><Btn busy={list.isFetching} onClick={more}>Показати ще</Btn></div>
           )}
         </>
       )}

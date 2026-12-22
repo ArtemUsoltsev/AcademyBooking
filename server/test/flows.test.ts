@@ -137,7 +137,7 @@ describe('запити службам', () => {
     cat = requests(db, id).find((r) => r.code === 'catering')!;
     expect(cat.status).toBe('sent');
     expect(cat.changed_since_sent).toBe(1);
-    expect(JSON.parse(cat.changes_json)[0].summary).toMatch(/учасників: 20 → 24/);
+    expect(JSON.parse(cat.changes_json)[0].summary).toMatch(/учасників було 20, стало 24/);
   });
   it('виконавець не бачить і не змінює запити чужої служби', () => {
     const db = freshDb();
@@ -197,5 +197,42 @@ describe('видимість і фонові правила', () => {
     const q = db.all<any>(`SELECT * FROM notifications WHERE mail_status = 'queued'`);
     expect(q.map((n) => n.user_id)).toEqual(['p-1']);
     expect(kyiv(q[0].mail_next_at).isValid).toBe(true);
+  });
+});
+
+describe('правки за аудитом 2026-12-21', () => {
+  it('«Виконано» — лише з дня заходу; лист і тексти без сирих кодів і «×»', () => {
+    const db = freshDb();
+    const id = draft(db, customer(db), { items: [{ service_item_id: 'si-coffee', quantity: 20, serve_at: at(D, '11:00') }] });
+    submitBooking(db, customer(db), id, {});
+    approveBooking(db, admin(db), id, {});
+    clock.set(at('2027-01-15', '09:00'));
+    tick(db);
+    const cat = requests(db, id).find((r) => r.code === 'catering')!;
+    providerAction(db, actor(db, 'u-catering', 'provider'), cat.id, 'accept');
+    expect(() => providerAction(db, actor(db, 'u-catering', 'provider'), cat.id, 'done')).toThrow(/в день заходу/);
+    const mail = notes(db, 'service_request_new').find((n) => n.user_id === 'u-catering')!;
+    expect(mail.body_text).toMatch(/20 учасників/);
+    expect(mail.body_text).not.toMatch(/[×→]/);
+    expect(() => providerAction(db, actor(db, 'u-catering', 'provider'), cat.id, 'accept')).toThrow(/Запит уже прийнято/);
+    clock.set(at(D, '08:00'));
+    providerAction(db, actor(db, 'u-catering', 'provider'), cat.id, 'done');
+  });
+});
+
+describe('запит на зміну: один лист замовнику', () => {
+  it('після погодження зміни — лише «Зміну погоджено» з тим, що змінилось', () => {
+    const db = freshDb();
+    const id = draft(db);
+    submitBooking(db, customer(db), id, { acknowledge_warnings: true });
+    approveBooking(db, admin(db), id, { acknowledge_warnings: true });
+    const before = getBooking(db, id)!.participants;
+    const cr = requestChange(db, customer(db), id, { participants: before + 2 } as any, 'Більше людей');
+    decideChange(db, admin(db), cr, true);
+    expect(notes(db, 'booking_changed')).toHaveLength(0);
+    const letter = notes(db, 'change_decided')[0];
+    expect(letter.body_text).toContain(`Учасників було ${before}, стало ${before + 2}`);
+    const summary = db.get<any>(`SELECT summary FROM audit WHERE action = 'change_requested'`)!.summary;
+    expect(summary).toBe('Запит на зміну: кількість учасників. Причина: Більше людей');
   });
 });

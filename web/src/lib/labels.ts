@@ -5,7 +5,7 @@ export const STATUS: Record<S['BookingStatus'], string> = {
   draft: 'Чернетка',
   pending: 'На погодженні',
   tentative: 'Резерв',
-  confirmed: 'Підтверджено',
+  confirmed: 'Погоджено', // одне слово для дії адміністратора і статусу (ux-copy P1-5)
   completed: 'Проведено',
   rejected: 'Відхилено',
   cancelled: 'Скасовано',

@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Сервіс підготовки заходів Академії ДТЕК — для директорів</title>
+<style>
+@font-face{font-family:"Inter";font-weight:400 700;font-display:swap;src:url("fonts/inter-cyrillic.woff2") format("woff2");unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face{font-family:"Inter";font-weight:400 700;font-display:swap;src:url("fonts/inter-cyrillic-ext.woff2") format("woff2");unicode-range:U+0460-052F,U+1C80-1C8A,U+20B4,U+2DE0-2DFF,U+A640-A69F,U+FE2E-FE2F}
+@font-face{font-family:"Inter";font-weight:400 700;font-display:swap;src:url("fonts/inter-latin.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"Inter";font-weight:400 700;font-display:swap;src:url("fonts/inter-latin-ext.woff2") format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1E00-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
+
+:root{
+  --y:#FFE500; --y-tint:#FFF7B8; --y-wash:#FFFBDB;
+  --k:#000; --g:#BCBEC0; --w:#fff;
+  --n50:#F4F4F5; --n100:#ECEDEE; --n200:#DCDDDE; --n600:#626466; --n700:#3A3B3C;
+  --warn:#8A4B00; --warn-tint:#FFF0DB; --warn-line:#EBC48F;
+  --ok:#1D6B3A;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:#E9EAEB;overflow:hidden}
+body{font-family:"Inter",system-ui,sans-serif;color:var(--k);-webkit-font-smoothing:antialiased;font-feature-settings:"tnum" 0}
+svg.i{width:1em;height:1em;flex:none}
+
+/* Сцена 1920×1080, масштабується під вікно. position:fixed — щоб на телефоні сцена не розширювала layout viewport */
+#stage{position:fixed;left:50%;top:50%;width:1920px;height:1080px;transform-origin:center center;background:var(--w);overflow:hidden;box-shadow:0 0 0 1px var(--n200)}
+.slide{position:absolute;inset:0;padding:84px 120px 120px;display:none;flex-direction:column}
+.slide.on{display:flex}
+
+/* Нижній колонтитул */
+.foot{position:absolute;left:120px;right:120px;bottom:44px;display:flex;align-items:center;justify-content:space-between;font-size:20px;color:var(--n600)}
+.foot img{height:30px;display:block}
+.foot .num{font-variant-numeric:tabular-nums;letter-spacing:.02em}
+.foot .num b{color:var(--k);font-weight:600}
+#bar{position:absolute;left:0;bottom:0;height:8px;background:var(--y);transition:width .25s ease}
+
+/* Типографіка */
+h1{font-size:88px;line-height:1.04;font-weight:700;letter-spacing:-.025em}
+h2{font-size:56px;line-height:1.1;font-weight:700;letter-spacing:-.02em;max-width:1560px}
+h2::before{content:"";display:block;width:72px;height:10px;background:var(--y);margin-bottom:28px}
+.lead{font-size:30px;line-height:1.4;color:var(--n700);margin-top:20px;max-width:1500px}
+h3{font-size:32px;line-height:1.2;font-weight:700}
+p,li{font-size:26px;line-height:1.42}
+.muted{color:var(--n600)}
+.small{font-size:21px;line-height:1.4}
+.body{flex:1;display:flex;gap:64px;margin-top:48px;min-height:0}
+.col{display:flex;flex-direction:column;gap:28px;min-width:0}
+.grow{flex:1}
+
+/* Знімки */
+.shot{border:1px solid var(--n200);border-radius:4px;overflow:hidden;background:var(--w);align-self:flex-start}
+.shot img{display:block;width:100%;height:auto}
+.cap{font-size:19px;color:var(--n600);margin-top:12px}
+.phone{border:2px solid var(--g);border-radius:40px;padding:14px 10px;background:var(--w);align-self:flex-start}
+.phone img{display:block;border-radius:24px;height:700px;width:auto}
+
+/* Списки з іконками */
+.pts{display:flex;flex-direction:column;gap:26px;list-style:none}
+.pts li{display:flex;gap:18px;align-items:flex-start}
+.pts .ic{width:52px;height:52px;flex:none;border-radius:4px;background:var(--y);display:grid;place-items:center;font-size:28px}
+.pts b{font-weight:700}
+.pts .t{display:flex;flex-direction:column;gap:4px}
+.pts .t span{color:var(--n700)}
+
+.tag{display:inline-flex;align-items:center;gap:8px;font-size:20px;font-weight:600;padding:6px 12px;border-radius:3px;background:var(--n50);border:1px solid var(--n200)}
+.tag.y{background:var(--y);border-color:var(--y)}
+.tag.w{background:var(--warn-tint);border-color:var(--warn-line);color:var(--warn)}
+
+/* ---------- 1. Титул ---------- */
+.s-title{padding:0;flex-direction:row}
+.s-title .l{width:900px;padding:96px 0 0 120px;display:flex;flex-direction:column}
+.s-title .l img.logo{height:56px;width:auto;align-self:flex-start}
+.s-title h1{margin-top:150px}
+.s-title .sub{font-size:32px;line-height:1.4;color:var(--n700);margin-top:36px;max-width:720px}
+.s-title .meta{margin-top:auto;margin-bottom:120px;font-size:22px;color:var(--n600);display:flex;gap:32px}
+.s-title .meta b{color:var(--k);font-weight:600}
+.s-title .r{flex:1;position:relative;background:var(--n50);border-left:1px solid var(--n200);overflow:hidden}
+.s-title .r .yb{position:absolute;left:0;top:0;width:100%;height:14px;background:var(--y)}
+.s-title .r .shot{position:absolute;left:80px;top:150px;width:1500px;box-shadow:0 24px 48px -24px rgba(0,0,0,.18)}
+.s-title .r .shot2{position:absolute;left:150px;top:620px;width:340px}
+.s-title .r .shot2 img{height:auto;width:100%}
+
+/* ---------- 2. Проблема ---------- */
+.probs{display:grid;grid-template-columns:repeat(3,1fr);gap:56px;margin-top:72px}
+.prob{border-top:4px solid var(--k);padding-top:32px;display:flex;flex-direction:column;gap:18px}
+.prob .ic{font-size:60px}
+.prob h3{font-size:40px}
+.prob p{color:var(--n700);font-size:29px;line-height:1.45}
+.strip{margin-top:auto;display:flex;align-items:center;gap:24px;background:var(--y);padding:28px 36px;border-radius:4px;font-size:30px;font-weight:600}
+.strip svg{font-size:36px}
+
+/* ---------- 3. Одна заявка ---------- */
+.hub{width:1060px;flex:none;display:flex;flex-direction:column}
+.core{background:var(--y);border-radius:4px;padding:26px 32px;display:flex;gap:24px;align-items:center}
+.core>svg{font-size:44px}
+.core b{font-size:34px;line-height:1.15;display:block}
+.core span{font-size:23px;line-height:1.35}
+.fan{height:44px;position:relative;display:grid;grid-template-columns:repeat(3,1fr)}
+.fan i{border-left:2px solid var(--k);margin-left:50%}
+.svcs{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
+.svc{border:1px solid var(--n200);border-radius:4px;padding:24px 24px;display:flex;gap:18px;align-items:flex-start;background:var(--w)}
+.svc .ic{font-size:36px;margin-top:2px}
+.svc b{font-size:26px;display:block}
+.svc span{font-size:20px;color:var(--n600);line-height:1.35;display:block;margin-top:4px}
+.svc em{font-style:normal;font-size:20px;font-weight:600;display:inline-block;margin-top:12px;padding:3px 10px;background:var(--n50);border-radius:3px}
+.goals{display:flex;flex-direction:column;gap:0;border-top:4px solid var(--k)}
+.goals h3{font-size:26px;padding:22px 0 8px;color:var(--n600);font-weight:600}
+.goal{display:flex;gap:22px;align-items:baseline;padding:20px 0;border-bottom:1px solid var(--n200)}
+.goal b{font-size:44px;font-weight:700;letter-spacing:-.02em;min-width:170px;font-variant-numeric:tabular-nums}
+.goal span{font-size:24px;line-height:1.35;color:var(--n700)}
+
+/* ---------- 4. Ролі ---------- */
+.roles{display:grid;grid-template-columns:repeat(4,1fr);gap:28px;margin-top:56px;flex:1}
+.role{border:1px solid var(--n200);border-radius:4px;display:flex;flex-direction:column;overflow:hidden}
+.role .hd{padding:26px 28px 22px;border-bottom:1px solid var(--n200);display:flex;flex-direction:column;gap:12px}
+.role .hd .ic{font-size:40px}
+.role .hd b{font-size:30px;line-height:1.15}
+.role .hd span{font-size:20px;color:var(--n600)}
+.role ul{list-style:none;padding:22px 28px;display:flex;flex-direction:column;gap:14px;flex:1}
+.role li{font-size:22px;line-height:1.38;padding-left:22px;position:relative}
+.role li::before{content:"";position:absolute;left:0;top:12px;width:9px;height:9px;background:var(--k)}
+.role .dev{padding:16px 28px;background:var(--n50);font-size:19px;color:var(--n700);display:flex;gap:10px;align-items:center}
+.role .dev svg{font-size:22px}
+.flow{display:flex;align-items:center;gap:0;margin-top:28px}
+.flow .st{flex:none;display:flex;align-items:center;gap:12px;font-size:22px;font-weight:600;white-space:nowrap}
+.flow .st i{font-style:normal;width:38px;height:38px;border-radius:50%;background:var(--y);display:grid;place-items:center;font-size:19px;font-weight:700;flex:none}
+.flow .ln{flex:1;height:2px;background:var(--g);margin:0 18px}
+
+/* ---------- Діаграма розділення залів ---------- */
+.split{display:flex;flex-direction:column;gap:18px}
+.split .rw{display:flex;align-items:center;gap:18px}
+.split .nm{width:150px;font-size:22px;font-weight:700}
+.split .hall{flex:1;display:flex;gap:6px;height:64px}
+.split .hall div{flex:1;border:2px solid var(--k);border-radius:3px;display:grid;place-items:center;font-size:19px;font-weight:600}
+.split .hall div.busy{background:var(--k);color:var(--w)}
+
+/* ---------- Щільна зміна ---------- */
+.tl{position:relative;height:250px;border:1px solid var(--n200);border-radius:4px;padding:24px 40px;background:var(--w)}
+.tl .axis{position:absolute;left:220px;right:40px;top:28px;display:flex;justify-content:space-between;font-size:19px;color:var(--n600);font-variant-numeric:tabular-nums}
+.tl .room{position:absolute;left:40px;top:108px;font-size:24px;font-weight:700}
+.tl .track{position:absolute;left:220px;right:40px;top:84px;height:80px;background:var(--n50)}
+.tl .ev{position:absolute;top:0;bottom:0;background:var(--k);color:var(--w);font-size:20px;font-weight:600;padding:12px 16px;line-height:1.3;border-radius:3px}
+.tl .ev span{font-weight:400;color:var(--g);display:block}
+.tl .gap{position:absolute;top:-8px;bottom:-8px;background:var(--y);border-radius:3px;display:grid;place-items:center;font-size:21px;font-weight:700}
+.tl .lbl{position:absolute;top:186px;font-size:21px;color:var(--warn);font-weight:600;display:flex;gap:10px;align-items:center}
+
+/* ---------- Служби ---------- */
+table.t{border-collapse:collapse;width:100%}
+table.t th{font-size:19px;font-weight:600;color:var(--n600);text-align:left;padding:0 0 12px;border-bottom:2px solid var(--k)}
+table.t td{font-size:23px;padding:14px 0;border-bottom:1px solid var(--n200);vertical-align:middle}
+table.t td:first-child{display:flex;gap:14px;align-items:center;font-weight:600}
+table.t td:first-child svg{font-size:28px}
+table.t td.r{text-align:right;white-space:nowrap;color:var(--n700)}
+
+/* ---------- Харчування ---------- */
+.zones{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.zone{border:2px solid var(--k);border-radius:4px;padding:24px 26px;display:flex;flex-direction:column;gap:10px}
+.zone b{font-size:27px}
+.zone .cap2{font-size:48px;font-weight:700;letter-spacing:-.02em}
+.zone .cap2 small{font-size:22px;font-weight:500;color:var(--n600);letter-spacing:0}
+.zone span{font-size:20px;color:var(--n700);line-height:1.35}
+.slots{display:flex;gap:6px;margin-top:6px;align-items:center}
+.slots i{height:34px;border-radius:3px;background:var(--k);font-style:normal;color:#fff;font-size:16px;display:grid;place-items:center;font-weight:600}
+.slots u{text-decoration:none;height:34px;background:var(--y);border-radius:3px;font-size:15px;display:grid;place-items:center;font-weight:700}
+.ways{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.way{background:var(--n50);border-radius:4px;padding:22px 24px;display:flex;flex-direction:column;gap:8px}
+.way b{font-size:24px}
+.way span{font-size:19px;line-height:1.38;color:var(--n700)}
+
+/* ---------- Статистика ---------- */
+.kpi{display:flex;flex-direction:column;border-top:4px solid var(--k)}
+.kpi div{display:flex;justify-content:space-between;align-items:baseline;gap:20px;padding:16px 0;border-bottom:1px solid var(--n200)}
+.kpi span{font-size:22px;color:var(--n700)}
+.kpi b{font-size:34px;font-weight:700;font-variant-numeric:tabular-nums}
+
+/* ---------- Архітектура ---------- */
+.arch{display:flex;flex-direction:column;gap:0;width:1060px;flex:none}
+.layer{border:2px solid var(--k);border-radius:4px;padding:24px 30px;display:flex;gap:24px;align-items:center}
+.layer .ic{font-size:40px}
+.layer b{font-size:28px;display:block}
+.layer span{font-size:21px;color:var(--n700);line-height:1.35;display:block;margin-top:4px}
+.layer .who{margin-left:auto;font-size:19px;font-weight:600;padding:6px 12px;border-radius:3px;background:var(--n50);white-space:nowrap}
+.layer.y{background:var(--y);border-color:var(--y)}
+.layer.y .who{background:var(--w)}
+.conn{height:44px;display:flex;align-items:center;justify-content:center;gap:12px;font-size:19px;color:var(--n600);position:relative}
+.conn::before{content:"";position:absolute;left:50%;top:0;bottom:0;width:2px;background:var(--k)}
+.conn span{background:var(--w);position:relative;padding:0 10px;margin-left:220px}
+.backs{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.back{border-radius:4px;padding:22px 26px;display:flex;flex-direction:column;gap:8px}
+.back.now{border:2px dashed var(--n600)}
+.back.next{border:2px solid var(--k)}
+.back small{font-size:18px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--n600)}
+.back b{font-size:27px}
+.back span{font-size:20px;line-height:1.38;color:var(--n700)}
+.integr{display:flex;gap:12px;flex-wrap:wrap;margin-top:24px;align-items:center}
+.integr::before{content:"Інтеграції ІТ:";font-size:20px;color:var(--n600);margin-right:6px}
+
+/* ---------- Етапи ---------- */
+.stages{display:grid;grid-template-columns:repeat(9,1fr);gap:12px;margin-top:64px}
+.stg{display:flex;flex-direction:column;gap:12px}
+.stg .bx{height:18px;border-radius:2px;background:var(--n200)}
+.stg.done .bx{background:var(--k)}
+.stg.next .bx{background:var(--y)}
+.stg .n{font-size:52px;line-height:1;font-weight:700;color:var(--n600);font-variant-numeric:tabular-nums;margin-top:8px}
+.stg.done .n,.stg.next .n{color:var(--k)}
+.stg .nm{font-size:23px;line-height:1.3;font-weight:600}
+.stg .ds{font-size:19px;line-height:1.35;color:var(--n600);min-height:52px}
+.stg .st{font-size:19px;color:var(--n600);display:flex;gap:6px;align-items:center}
+.stg.done .st{color:var(--ok)}
+.here{display:grid;grid-template-columns:1fr 1fr 560px;gap:40px;margin-top:auto}
+.box{border-top:4px solid var(--k);padding-top:22px;display:flex;flex-direction:column;gap:14px}
+.box h3{font-size:28px}
+.box ul{list-style:none;display:flex;flex-direction:column;gap:12px}
+.box li{font-size:22px;line-height:1.38;padding-left:22px;position:relative;color:var(--n700)}
+.box li::before{content:"";position:absolute;left:0;top:11px;width:9px;height:9px;background:var(--k)}
+.stand{display:flex;gap:28px;align-items:center;background:var(--y-wash);border:1px solid var(--y);border-radius:4px;padding:26px}
+.stand .qr{width:176px;height:176px;background:#fff;padding:12px;border-radius:3px;flex:none}
+.stand .qr svg{width:100%;height:100%;display:block}
+.stand b{font-size:25px;display:block;line-height:1.3;word-break:break-all}
+.stand span{font-size:20px;color:var(--n700);line-height:1.38;display:block;margin-top:10px}
+
+/* ---------- Рішення ---------- */
+.dec{display:grid;grid-template-columns:1fr 1fr;gap:0 72px;margin-top:44px}
+.d{display:grid;grid-template-columns:60px 1fr;gap:6px 22px;padding:24px 0;border-bottom:1px solid var(--n200);align-content:start}
+.d.nxt{border-bottom:0}
+.d.nxt .no{background:var(--n50)}
+.d .no{grid-row:span 2;width:52px;height:52px;border-radius:4px;background:var(--y);display:grid;place-items:center;font-size:24px;font-weight:700}
+.d b{font-size:28px;line-height:1.3}
+.d span{font-size:22px;line-height:1.42;color:var(--n700)}
+.d span em{font-style:normal;font-weight:600;color:var(--k)}
+
+/* Друк у PDF: кожен слайд — сторінка 1920×1080 */
+@page{size:1920px 1080px;margin:0}
+@media print{
+  html,body{overflow:visible;background:#fff}
+  #stage{position:static;transform:none!important;box-shadow:none;width:auto;height:auto;overflow:visible}
+  .slide{display:flex!important;position:relative;width:1920px;height:1080px;page-break-after:always;break-after:page}
+  #bar{display:none}
+}
+</style>
+</head>
+<body>
+<!--ICONS-->
+<div id="stage">
+
+<!-- 1 -->
+<section class="slide s-title">
+  <div class="l">
+    <img class="logo" src="img/dtek-academy-logo.png" alt="Академія ДТЕК">
+    <h1>Підготовка заходу<br>за одну заявку</h1>
+    <p class="sub">Сервіс Академії ДТЕК: аудиторія і всі послуги для заходу в одному місці. Що вміє прототип, де ми зараз і які рішення потрібні від вас.</p>
+    <div class="meta"><span><b>AcademyBooking</b> · робоча назва</span><span>Грудень 2026</span></div>
+  </div>
+  <div class="r">
+    <div class="yb"></div>
+    <div class="shot"><img src="img/calendar.webp" alt="Календар залів"></div>
+  </div>
+</section>
+
+<!-- 2 -->
+<section class="slide">
+  <h2>Зараз захід готують вручну, і збої видно в день заходу</h2>
+  <div class="probs">
+    <div class="prob">
+      <svg class="i ic"><use href="#i-calendar"/></svg>
+      <h3>Зали перетинаються</h3>
+      <p>Два замовники беруть той самий зал на той самий час. Що Big Idea ділиться на три секції, а Тераса йде лише з Дзен-садом, тримає в голові одна людина.</p>
+    </div>
+    <div class="prob">
+      <svg class="i ic"><use href="#i-mail"/></svg>
+      <h3>Служби дізнаються пізно</h3>
+      <p>Техніка, меблі, кейтеринг отримують запит листом, часто в останній момент. Ніхто не бачить, що служба не відповіла, поки не почався захід.</p>
+    </div>
+    <div class="prob">
+      <svg class="i ic"><use href="#i-chart"/></svg>
+      <h3>Немає цифр для рішень</h3>
+      <p>Наскільки завантажені зали, які бізнеси бронюють найбільше, хто скасовує в останній момент — це доводиться збирати руками.</p>
+    </div>
+  </div>
+  <div class="strip"><svg class="i"><use href="#i-check-circle"/></svg>Сервіс замінює стару систему і листування одним процесом: заявка, погодження, запити службам, звіт.</div>
+</section>
+
+<!-- 3 -->
+<section class="slide">
+  <h2>Одна заявка тягне за собою все, що потрібно для заходу</h2>
+  <div class="body">
+    <div class="hub">
+      <div class="core"><svg class="i"><use href="#i-list"/></svg><div><b>Заявка</b><span>зал, дата і час, кількість людей, розстановка</span></div></div>
+      <div class="fan"><i></i><i></i><i></i></div>
+      <div class="svcs">
+        <div class="svc"><svg class="i ic"><use href="#i-projector"/></svg><div><b>Техніка</b><span>проєктор, звук, ВКЗ</span><em>за 2 роб. дні</em></div></div>
+        <div class="svc"><svg class="i ic"><use href="#i-chair"/></svg><div><b>Меблі</b><span>нестандартна розстановка</span><em>за 1 роб. день</em></div></div>
+        <div class="svc"><svg class="i ic"><use href="#i-coffee"/></svg><div><b>Кейтеринг</b><span>кава-пауза, обід, фуршет</span><em>за 3–5 роб. днів</em></div></div>
+        <div class="svc"><svg class="i ic"><use href="#i-pen"/></svg><div><b>Канцелярія</b><span>блокноти, бейджі, фліпчарт</span><em>за 2 роб. дні</em></div></div>
+        <div class="svc"><svg class="i ic"><use href="#i-clean"/></svg><div><b>Прибирання</b><span>після кожного заходу</span><em>у день заходу</em></div></div>
+        <div class="svc"><svg class="i ic"><use href="#i-shield"/></svg><div><b>Охорона</b><span>гості й пропуски</span><em>за 1 роб. день</em></div></div>
+      </div>
+    </div>
+    <div class="col grow">
+      <div class="goals">
+        <h3>Цілі сервісу</h3>
+        <div class="goal"><b>3–5 хв</b><span>HR подає повну заявку: зал і послуги</span></div>
+        <div class="goal"><b>2 кліки</b><span>адміністратор погоджує заявку</span></div>
+        <div class="goal"><b>у строк</b><span>кожна служба отримує запит сама</span></div>
+        <div class="goal"><b>одразу</b><span>керівник бачить завантаження і надійність замовників</span></div>
+      </div>
+      <p class="small muted">Строки служб налаштовує адміністратор. Оплат у системі немає: розрахунки ведуться окремо.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 4 -->
+<section class="slide">
+  <h2>Чотири ролі працюють в одному процесі</h2>
+  <div class="roles">
+    <div class="role">
+      <div class="hd"><svg class="i ic"><use href="#i-user"/></svg><b>Замовник</b><span>HR одного з 10 бізнесів ДТЕК</span></div>
+      <ul><li>Бачить зайнятість залів</li><li>Подає заявку «зал + послуги» за 4 кроки</li><li>Стежить за статусом і строками</li><li>Змінює або скасовує з причиною</li></ul>
+      <div class="dev"><svg class="i"><use href="#i-phone"/></svg>комп'ютер і телефон</div>
+    </div>
+    <div class="role">
+      <div class="hd"><svg class="i ic"><use href="#i-today"/></svg><b>Адміністратор Академії</b><span>головний адмін і заступник на час відпустки</span></div>
+      <ul><li>Погоджує заявки, ставить резерви</li><li>Розводить заходи по залах на день</li><li>Бронює за зовнішніх клієнтів</li><li>Вирішує, кому можна без погодження</li></ul>
+      <div class="dev"><svg class="i"><use href="#i-display"/></svg>комп'ютер, весь день</div>
+    </div>
+    <div class="role">
+      <div class="hd"><svg class="i ic"><use href="#i-tasks"/></svg><b>Служби</b><span>техпідтримка, експлуатація, кейтеринг, клінінг, охорона</span></div>
+      <ul><li>Отримують лист із завданням і строком</li><li>Відкривають «Мої завдання» без пароля</li><li>Відмічають «прийнято», «виконано» або «проблема»</li></ul>
+      <div class="dev"><svg class="i"><use href="#i-phone"/></svg>переважно телефон</div>
+    </div>
+    <div class="role">
+      <div class="hd"><svg class="i ic"><use href="#i-chart"/></svg><b>Керівник</b><span>Академії або бізнесу</span></div>
+      <ul><li>Бачить завантаження залів</li><li>Порівнює бізнеси: години, люди, скасування</li><li>Вивантажує звіти в Excel</li><li>Без права змінювати заявки</li></ul>
+      <div class="dev"><svg class="i"><use href="#i-display"/></svg>комп'ютер</div>
+    </div>
+  </div>
+  <div class="flow">
+    <div class="st"><i>1</i>Заявка</div><div class="ln"></div>
+    <div class="st"><i>2</i>Погодження</div><div class="ln"></div>
+    <div class="st"><i>3</i>Запити службам</div><div class="ln"></div>
+    <div class="st"><i>4</i>Виконання</div><div class="ln"></div>
+    <div class="st"><i>5</i>Звіт</div>
+  </div>
+</section>
+
+<!-- 5 -->
+<section class="slide">
+  <h2>Замовник бачить, який зал підходить, ще до відправки</h2>
+  <div class="body">
+    <div class="col" style="width:930px;flex:none">
+      <div class="shot"><img src="img/rooms.webp" alt="Підбір залу в майстрі заявки"></div>
+      <div class="cap">Крок «Коли і де»: 20 учасників, четвер 11:00–14:00</div>
+    </div>
+    <ul class="pts grow">
+      <li><div class="ic"><svg class="i"><use href="#i-list"/></svg></div><div class="t"><b>Майстер на 4 кроки</b><span>Захід і люди, коли і де, послуги, перевірка перед відправкою.</span></div></li>
+      <li><div class="ic"><svg class="i"><use href="#i-check"/></svg></div><div class="t"><b>Пояснення замість відмови</b><span>«Підходить», «лише разом з Дзен-садом», «зайнято через Big Idea», «проєктор не працює».</span></div></li>
+      <li><div class="ic"><svg class="i"><use href="#i-clock"/></svg></div><div class="t"><b>Статус і строк поруч</b><span>«Адміністратор відповість до 15:00», «змінити кейтеринг можна до 22.12».</span></div></li>
+      <li><div class="ic"><svg class="i"><use href="#i-repeat"/></svg></div><div class="t"><b>Повторити минулу заявку</b><span>Регулярний тренінг не треба заповнювати знову.</span></div></li>
+    </ul>
+  </div>
+</section>
+
+<!-- 6 -->
+<section class="slide">
+  <h2>Адміністратор бачить усі зали дня на одному екрані</h2>
+  <div class="body">
+    <div class="col" style="width:1180px;flex:none">
+      <div class="shot"><img src="img/calendar.webp" alt="Календар залів"></div>
+      <div class="cap">Календар адміністратора: зали × години, з буфером до і після заходу</div>
+    </div>
+    <ul class="pts grow">
+      <li><div class="ic"><svg class="i"><use href="#i-filter"/></svg></div><div class="t"><b>Фільтри</b><span>За клієнтом, бізнесом, людиною. Підпис: назва, бізнес, хто завів, контакт.</span></div></li>
+      <li><div class="ic"><svg class="i"><use href="#i-room"/></svg></div><div class="t"><b>Пов'язані зали</b><span>Зайнята Big Idea штрихує свої секції 218.1–218.3, половина Unity — всю Unity.</span></div></li>
+      <li><div class="ic"><svg class="i"><use href="#i-plus"/></svg></div><div class="t"><b>Клік по вільному місцю</b><span>Відкриває заявку на цей зал і час.</span></div></li>
+      <li><div class="ic"><svg class="i"><use href="#i-today"/></svg></div><div class="t"><b>Екран «Сьогодні»</b><span>Черга погоджень, резерви, що спливли, і служби з проблемами.</span></div></li>
+    </ul>
+  </div>
+</section>
+
+<!-- 7 -->
+<section class="slide">
+  <h2>Конфлікт не зупиняє заявку</h2>
+  <div class="body">
+    <ul class="pts" style="width:600px;flex:none">
+      <li><div class="ic">1</div><div class="t"><b>Замовник подає заявку</b><span>Навіть якщо зал зайнятий або зал не принциповий: «зал підбере адміністратор».</span></div></li>
+      <li><div class="ic">2</div><div class="t"><b>Система попереджає</b><span>Пише, чим зайнятий зал, і пропонує вільні поруч. Позначка «бажано зберегти зал» — побажання, яке враховують першим.</span></div></li>
+      <li><div class="ic">3</div><div class="t"><b>Адміністратор розводить</b><span>Погодити можна лише заявку без конфлікту і з призначеним залом. Про перенесення замовник отримує лист.</span></div></li>
+    </ul>
+    <div class="col grow">
+      <div class="shot"><img src="img/wizard.webp" alt="Заявка із зайнятим залом"></div>
+    </div>
+  </div>
+</section>
+
+<!-- 8 -->
+<section class="slide">
+  <h2>Розміщення дня: система пропонує, хто в який зал</h2>
+  <div class="body">
+    <div class="col" style="width:1130px;flex:none">
+      <div class="shot"><img src="img/placement.webp" alt="Розміщення дня"></div>
+      <div class="cap">Пропозиція на четвер: три заявки без залу, один захід не вміщується цього дня</div>
+    </div>
+    <div class="col grow" style="gap:34px">
+      <ul class="pts">
+        <li><div class="ic"><svg class="i"><use href="#i-check"/></svg></div><div class="t"><b>Спершу лишає на місці</b><span>Підтверджені й «бажано зберегти зал» не рухаються.</span></div></li>
+        <li><div class="ic"><svg class="i"><use href="#i-users"/></svg></div><div class="t"><b>Далі від більших груп</b><span>Кожну — у найменший зал, де вистачає місця.</span></div></li>
+        <li><div class="ic"><svg class="i"><use href="#i-calendar"/></svg></div><div class="t"><b>Хто не вмістився</b><span>Отримує ті самі години в інші дні.</span></div></li>
+      </ul>
+      <div class="split">
+        <div class="rw"><div class="nm">Big Idea</div><div class="hall"><div>218.1</div><div class="busy">218.2</div><div>218.3</div></div></div>
+        <div class="rw"><div class="nm">Unity</div><div class="hall"><div class="busy">Unity 1</div><div>Unity 2</div></div></div>
+        <p class="small muted">Велика зала ділиться на частини. Будь-яка зайнята частина блокує цілу залу, частини між собою незалежні.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 9 -->
+<section class="slide">
+  <h2>Щільна зміна: менше 2 годин між заходами</h2>
+  <p class="lead">В одному залі (або залі та його частині). Це не заборона: між групами треба прибрати й переставити меблі, а люди можуть затриматись. Система попереджає обох організаторів і позначає таке місце в календарі.</p>
+  <div class="col" style="margin-top:44px;gap:32px">
+    <div class="tl">
+      <div class="axis"><span>08:00</span><span>10:00</span><span>12:00</span><span>14:00</span><span>16:00</span><span>18:00</span></div>
+      <div class="room">Unity 2</div>
+      <div class="track">
+        <!-- шкала 08:00–18:00 = 10 год; 1 год = 10% -->
+        <div class="ev" style="left:20%;width:30%">Тренінг «Командна робота»<span>10:00–13:00 · 24 ос.</span></div>
+        <div class="gap" style="left:50%;width:10%">60 хв</div>
+        <div class="ev" style="left:60%;width:30%">Воркшоп «Цифрові навички»<span>14:00–17:00 · 14 ос.</span></div>
+      </div>
+      <div class="lbl" style="left:calc(220px + 34%)"><svg class="i"><use href="#i-warning"/></svg>60 хв між заходами: менше порогу 120 хв</div>
+    </div>
+    <div class="shot" style="width:1240px"><img src="img/dense.webp" alt="Щільні зміни в розміщенні дня"></div>
+  </div>
+</section>
+
+<!-- 10 -->
+<section class="slide">
+  <h2>Служби отримують завдання самі, у свій строк</h2>
+  <div class="body" style="gap:80px">
+    <div class="col" style="flex:none">
+      <div class="phone"><img src="img/phone-tasks.webp" alt="Мої завдання служби кейтерингу на телефоні"></div>
+    </div>
+    <div class="col grow" style="gap:36px">
+      <table class="t">
+        <tr><th>Служба</th><th style="text-align:right">Запит іде</th></tr>
+        <tr><td><svg class="i"><use href="#i-projector"/></svg>Техпідтримка</td><td class="r">за 2 роб. дні</td></tr>
+        <tr><td><svg class="i"><use href="#i-chair"/></svg>Розстановка меблів</td><td class="r">за 1 роб. день</td></tr>
+        <tr><td><svg class="i"><use href="#i-coffee"/></svg>Кейтеринг</td><td class="r">за 3–5 роб. днів</td></tr>
+        <tr><td><svg class="i"><use href="#i-pen"/></svg>Канцелярія</td><td class="r">за 2 роб. дні</td></tr>
+        <tr><td><svg class="i"><use href="#i-clean"/></svg>Прибирання</td><td class="r">у день заходу</td></tr>
+        <tr><td><svg class="i"><use href="#i-shield"/></svg>Охорона</td><td class="r">за 1 роб. день</td></tr>
+      </table>
+      <ul class="pts">
+        <li><div class="ic"><svg class="i"><use href="#i-mail"/></svg></div><div class="t"><b>З листа, без логіна й пароля</b><span>Посилання відкриває «Мої завдання» служби, зокрема з телефона.</span></div></li>
+        <li><div class="ic"><svg class="i"><use href="#i-bell"/></svg></div><div class="t"><b>Служба мовчить — адмін знає</b><span>Не прийняли за 8 робочих годин: ескалація адміністратору.</span></div></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- 11 -->
+<section class="slide">
+  <h2>Харчування за зонами і постачальники кейтерингу</h2>
+  <div class="body" style="gap:64px">
+    <div class="col" style="width:640px;flex:none;gap:20px">
+      <div class="zones">
+        <div class="zone"><b>Кафетерій</b><div class="cap2">20 <small>осіб</small></div></div>
+        <div class="zone"><b>Дзен-сад</b><div class="cap2">80 <small>осіб</small></div></div>
+      </div>
+      <div class="zone" style="border-color:var(--n200)">
+        <b>Одна зона, кілька груп</b>
+        <div class="slots"><i style="width:116px">кава 30 хв</i><u style="width:62px">15 хв</u><i style="width:220px">обід 60 хв</i><u style="width:62px">15 хв</u><i style="width:100px">кава</i></div>
+        <span>Зону система обирає за кількістю людей. Дві групи в одній зоні одночасно не їдять: якщо час зайнятий, система запропонує вільний. Понад 80 осіб — адміністратор розводить на дві хвилі.</span>
+      </div>
+      <div class="ways">
+        <div class="way"><b>Через Д.Сервіс</b><span>Запит службі в системі: статуси й строки видно.</span></div>
+        <div class="way"><b>Листом постачальнику</b><span>Лист складає система, підтвердження адмін позначає.</span></div>
+      </div>
+    </div>
+    <div class="col grow" style="gap:20px">
+      <div class="shot"><img src="img/suppliers.webp" alt="Довідник постачальників кейтерингу"></div>
+      <div class="cap" style="margin-top:-6px">Довідник постачальників веде адміністратор. На знімку — вигадані компанії.</div>
+      <div style="display:flex;gap:36px;align-items:flex-start;margin-top:8px">
+        <div class="shot" style="width:420px;flex:none"><img src="img/meals.webp" alt="Графік харчування груп на телефоні кейтерингу"></div>
+        <ul class="pts" style="margin-top:8px">
+          <li><div class="ic"><svg class="i"><use href="#i-coffee"/></svg></div><div class="t"><b>Графік для кейтерингу</b><span>На телефоні: хто, де і коли їсть сьогодні й завтра, по зонах.</span></div></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 12 -->
+<section class="slide">
+  <h2>Керівник бачить завантаження залів і надійність бізнесів</h2>
+  <div class="body">
+    <div class="col" style="width:1130px;flex:none">
+      <div class="shot"><img src="img/reports.webp" alt="Дешборд і звіти"></div>
+      <div class="cap">Дешборд за минулий місяць. Цифри на знімку — демо-дані, не реальні.</div>
+    </div>
+    <div class="col grow" style="gap:30px">
+      <ul class="pts">
+        <li><div class="ic"><svg class="i"><use href="#i-room"/></svg></div><div class="t"><b>Завантаження залів</b><span>Від норми робочого дня; видно, який зал на межі, а який порожній.</span></div></li>
+        <li><div class="ic"><svg class="i"><use href="#i-users"/></svg></div><div class="t"><b>Бізнеси поруч</b><span>Години, учасники, скасування й пізні скасування за кожним.</span></div></li>
+        <li><div class="ic"><svg class="i"><use href="#i-sheet"/></svg></div><div class="t"><b>Excel у різних розрізах</b><span>Зали, бізнеси, служби, скасування.</span></div></li>
+        <li><div class="ic"><svg class="i"><use href="#i-eye"/></svg></div><div class="t"><b>Надійність замовника</b><span>Система лише показує, рішення про санкції — за людьми.</span></div></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- 13 -->
+<section class="slide">
+  <h2>Прототип зараз, продукт — на IT Enterprise</h2>
+  <div class="body" style="gap:72px">
+    <div class="arch">
+      <div class="layer"><svg class="i ic"><use href="#i-display"/></svg><div><b>Веб-інтерфейс</b><span>Екрани всіх ролей, кольори ДТЕК, телефон</span></div><div class="who">передаємо ІТ</div></div>
+      <div class="conn"><span>HTTP · JSON</span></div>
+      <div class="layer y"><svg class="i ic"><use href="#i-link"/></svg><div><b>Контракт API (OpenAPI)</b><span>77 операцій: сутності, статуси, помилки, перевірки</span></div><div class="who">головна вимога до бекенду</div></div>
+      <div class="conn"></div>
+      <div class="backs">
+        <div class="back now"><small>Зараз</small><b>Прототипний бекенд</b><span>Усі правила з ТЗ, покриті автотестами. Демо-дані. Еталон поведінки.</span></div>
+        <div class="back next"><small>Потім</small><b>IT Enterprise</b><span>Дані, процеси й права. ІТ реалізує той самий контракт.</span></div>
+      </div>
+      <div class="integr"><span class="tag"><svg class="i"><use href="#i-lock"/></svg>корпоративний вхід</span><span class="tag"><svg class="i"><use href="#i-mail"/></svg>пошта або helpdesk</span><span class="tag"><svg class="i"><use href="#i-display"/></svg>табло біля залу</span><span class="tag"><svg class="i"><use href="#i-sheet"/></svg>Excel</span></div>
+    </div>
+    <ul class="pts grow">
+      <li><div class="ic"><svg class="i"><use href="#i-check"/></svg></div><div class="t"><b>Екрани не переробляються</b><span>Інтерфейс знає лише контракт. Під ним міняється тільки нижній шар.</span></div></li>
+      <li><div class="ic"><svg class="i"><use href="#i-shield"/></svg></div><div class="t"><b>Правила перевірені</b><span>Буфер, секції 218, Тераса, ліміти Дзен-саду, резерви — з автотестами як еталоном для ІТ.</span></div></li>
+      <li><div class="ic"><svg class="i"><use href="#i-refresh"/></svg></div><div class="t"><b>Інший стек — не проблема</b><span>Переносяться дизайн, екрани, контракт і тести; переписується лише шар компонентів.</span></div></li>
+    </ul>
+  </div>
+</section>
+
+<!-- 14 -->
+<section class="slide">
+  <h2>Де ми: етап 5 з 9, прототип працює від входу до звіту</h2>
+  <div class="stages">
+    <div class="stg done"><div class="bx"></div><div class="n">0</div><div class="nm">Підготовка</div><div class="ds">ТЗ, брендбук, дані 10 залів</div><div class="st"><svg class="i"><use href="#i-check"/></svg>зроблено</div></div>
+    <div class="stg done"><div class="bx"></div><div class="n">1</div><div class="nm">Модель процесу</div><div class="ds">ролі, статуси, правила</div><div class="st"><svg class="i"><use href="#i-check"/></svg>зроблено</div></div>
+    <div class="stg done"><div class="bx"></div><div class="n">2</div><div class="nm">Екрани й сценарії</div><div class="ds">карта екранів, 12 сценаріїв</div><div class="st"><svg class="i"><use href="#i-check"/></svg>зроблено</div></div>
+    <div class="stg done"><div class="bx"></div><div class="n">3</div><div class="nm">Дизайн-система</div><div class="ds">кольори ДТЕК, компоненти</div><div class="st"><svg class="i"><use href="#i-check"/></svg>зроблено</div></div>
+    <div class="stg done"><div class="bx"></div><div class="n">4</div><div class="nm">API і бекенд</div><div class="ds">контракт, правила, тести</div><div class="st"><svg class="i"><use href="#i-check"/></svg>зроблено</div></div>
+    <div class="stg done"><div class="bx"></div><div class="n">5</div><div class="nm">Інтерфейс</div><div class="ds">екрани шести ролей</div><div class="st"><svg class="i"><use href="#i-check"/></svg>зроблено</div></div>
+    <div class="stg next"><div class="bx"></div><div class="n">6</div><div class="nm">Перевірка якості</div><div class="ds">автотести, зручність, телефон</div><div class="st">наступний</div></div>
+    <div class="stg"><div class="bx"></div><div class="n">7</div><div class="nm">Показ колегам і правки</div><div class="ds">стенд, ролі, листи</div><div class="st">далі</div></div>
+    <div class="stg"><div class="bx"></div><div class="n">8</div><div class="nm">Пакет для ІТ</div><div class="ds">вимоги, контракт, інструкція</div><div class="st">далі</div></div>
+  </div>
+  <div class="here">
+    <div class="box">
+      <h3>Уже є</h3>
+      <ul><li>Усі екрани шести ролей, телефон для HR і служб</li><li>77 операцій API, правила з автотестами</li><li>Розміщення дня, харчування, постачальники</li><li>Демо-стенд з ~700 вигаданими заявками</li></ul>
+    </div>
+    <div class="box">
+      <h3>Наступні кроки</h3>
+      <ul><li>Автотести 12 сценаріїв, перевірка зручності й доступності</li><li>Показ колегам у їхніх ролях, правки</li><li>Пакет для ІТ: вимоги, контракт, тести, інструкція</li></ul>
+    </div>
+    <div class="stand">
+      <div class="qr"><!--QR--></div>
+      <div><b>games.acagame.pp.ua/<wbr>booking</b><span>Демо-стенд: вигадані дані, вхід у будь-якій ролі без пароля.</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- 15 -->
+<section class="slide">
+  <h2>Що потрібно вирішити</h2>
+  <div class="dec">
+    <div class="d"><div class="no">1</div><b>Відповідальний від ІТ</b><span>Стек інтерфейсу і спосіб підключення до IT Enterprise. <em>Без цього не почати пакет для ІТ.</em></span></div>
+    <div class="d"><div class="no">5</div><b>Вхід виконавців з листа без пароля</b><span>Пропонуємо: посилання діє 30 днів, адмін може відкликати. <em>Погодити з безпекою ІТ.</em></span></div>
+    <div class="d"><div class="no">2</div><b>Що HR бачать про чужі заходи</b><span>Пропонуємо: <em>лише «зайнято»</em>, з винятками для окремих компаній. Фахівці Академії бачать усе.</span></div>
+    <div class="d"><div class="no">6</div><b>Постачальники кейтерингу</b><span>Хто вони і чи потрібні в системі вартість і рахунки. <em>Зараз — лише замовлення.</em></span></div>
+    <div class="d"><div class="no">3</div><b>Перенесення підтверджених заходів</b><span>Пропонуємо: адмін <em>може переносити без згоди замовника</em>, замовник отримує лист.</span></div>
+    <div class="d"><div class="no">7</div><b>Показ колегам</b><span>Шість учасників на демо-стенді в їхніх ролях: <em>потрібні робочі адреси.</em></span></div>
+    <div class="d"><div class="no">4</div><b>Санкції за пізні скасування</b><span>Пропонуємо: система <em>лише показує надійність</em>. Позначка «увага» — 3 пізні скасування за квартал або понад 30%.</span></div>
+    <div class="d nxt"><div class="no"><svg class="i"><use href="#i-chevron-right"/></svg></div><b>Що відкривають рішення</b><span>Пункт 7 — показ колегам на стенді, пункт 1 — пакет для ІТ. Решту можна вирішувати паралельно: зараз у прототипі стоять наші пропозиції.</span></div>
+  </div>
+</section>
+
+</div>
+<script>
+(function(){
+  var stage=document.getElementById('stage'), slides=[].slice.call(document.querySelectorAll('.slide')), n=slides.length, cur=0;
+  var bar=document.createElement('div'); bar.id='bar'; stage.appendChild(bar);
+  var logo='img/dtek-academy-logo.png';
+  slides.forEach(function(s,i){ if(i===0) return; var f=document.createElement('div'); f.className='foot';
+    f.innerHTML='<img src="'+logo+'" alt="Академія ДТЕК"><span class="num"><b>'+String(i+1).padStart(2,'0')+'</b> / '+n+'</span>'; s.appendChild(f); });
+  function fit(){ var k=Math.min(innerWidth/1920, innerHeight/1080); stage.style.transform='translate(-50%,-50%) scale('+k+')'; }
+  function go(i){ cur=Math.max(0,Math.min(n-1,i)); slides.forEach(function(s,k){ s.classList.toggle('on',k===cur); });
+    bar.style.width=((cur+1)/n*100)+'%'; if(location.hash!=='#'+(cur+1)) history.replaceState(null,'','#'+(cur+1)); }
+  addEventListener('resize',fit); fit();
+  addEventListener('keydown',function(e){ var k=e.key;
+    if(k==='ArrowRight'||k==='PageDown'||k===' '||k==='Enter'){ e.preventDefault(); go(cur+1); }
+    else if(k==='ArrowLeft'||k==='PageUp'||k==='Backspace'){ e.preventDefault(); go(cur-1); }
+    else if(k==='Home') go(0); else if(k==='End') go(n-1);
+    else if(k==='f'||k==='F'||k==='а'||k==='А'){ if(!document.fullscreenElement) document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen(); else document.exitFullscreen(); } });
+  addEventListener('click',function(e){ if(e.target.closest('a')) return; go(e.clientX>innerWidth/3?cur+1:cur-1); });
+  var x0=null; addEventListener('touchstart',function(e){x0=e.touches[0].clientX},{passive:true});
+  addEventListener('touchend',function(e){ if(x0===null) return; var dx=e.changedTouches[0].clientX-x0; if(Math.abs(dx)>40) go(dx<0?cur+1:cur-1); x0=null; });
+  addEventListener('hashchange',function(){ var h=parseInt(location.hash.slice(1),10); if(h) go(h-1); });
+  go((parseInt(location.hash.slice(1),10)||1)-1);
+})();
+</script>
+</body>
+</html>

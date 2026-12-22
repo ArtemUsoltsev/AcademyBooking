@@ -81,9 +81,15 @@ export function loginByLink(db: Db, token: string, purpose: 'invite' | 'provider
   const l = db.get<{ id: string; user_id: string; expires_at: string | null; revoked_at: string | null; purpose: string }>(
     'SELECT * FROM access_links WHERE token_hash = $h', { h: hashToken(token) });
   const now = nowIso();
-  if (!l || l.purpose !== purpose) throw new ApiError(401, 'link_invalid', 'Посилання недійсне. Попросіть нове в адміністратора стенду');
-  if (l.revoked_at) throw new ApiError(401, 'link_revoked', 'Посилання замінено новим. Скористайтеся останнім листом');
-  if (l.expires_at && l.expires_at <= now) throw new ApiError(401, 'link_expired', 'Строк дії посилання минув. Новий лист прийде з наступним запитом');
+  const provider = purpose === 'provider';
+  if (!l || l.purpose !== purpose) throw new ApiError(401, 'link_invalid', provider
+    ? 'Посилання з листа недійсне. Відкрийте найновіший лист від Академії або попросіть адміністратора надіслати запит ще раз'
+    : 'Посилання недійсне. Попросіть нове в адміністратора стенду');
+  if (l.revoked_at) throw new ApiError(401, 'link_revoked', provider
+    ? 'Це посилання замінено новим. Відкрийте найновіший лист від Академії'
+    : 'Посилання замінено новим. Відкрийте найновіший лист-запрошення або попросіть нове в адміністратора стенду');
+  if (l.expires_at && l.expires_at <= now) throw new ApiError(401, 'link_expired',
+    'Посилання з листа вже не діє. Відкрийте найновіший лист від Академії або попросіть адміністратора надіслати запит ще раз');
   const u = db.get<{ is_active: number }>('SELECT is_active FROM users WHERE id = $id', { id: l.user_id });
   if (!u?.is_active) throw new ApiError(403, 'user_disabled', 'Доступ вимкнено');
   db.run('UPDATE access_links SET last_used_at = $n WHERE id = $id', { n: now, id: l.id });

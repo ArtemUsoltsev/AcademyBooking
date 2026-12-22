@@ -9,6 +9,7 @@ import { initStand, upsertParticipant } from '../src/demo/stand.ts';
 import { clock } from '../src/domain/time.ts';
 import { operations, validateResponse } from '../src/http/contract.ts';
 import { handlers } from '../src/http/handlers.ts';
+import { notifyUsers } from '../src/domain/notify.ts';
 import { mailConfigFromEnv } from '../src/mail/queue.ts';
 import { NOW } from './helpers.ts';
 
@@ -160,18 +161,50 @@ describe('демо-стенд', () => {
   });
 });
 
+// Перевірка «без емоджі й символів-замінників» — у test/no-emoji.test.ts.
+describe('правки за аудитом 2026-12-21', () => {
+  it('Скринька демо на відкритому стенді: гість-адміністратор не бачить листів справжніх учасників', async () => {
+    const u = upsertParticipant(db, { full_name: 'Тест Учасник', email: 'mailbox@example.com', roles: ['customer'] } as any);
+    const uid = typeof u === 'string' ? u : (u as any).id;
+    notifyUsers(db, [uid], { template: 'invite', subject: 'Лист учаснику', lines: ['Особисте посилання'] } as any);
+    const pub = createApp(db, { basePath: '/booking', publicUrl: 'https://example.test/booking', backupDir, secureCookie: false, guestStandAdmin: false, mail: mailConfigFromEnv({}), sender: null });
+    const get = async (q: string) => pub.request(`/booking/api/demo/outbox${q}`, { headers: { cookie: adm } });
+    const adm = (await pub.request('/booking/api/auth/guest', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ persona_id: 'u-admin' }) })).headers.get('set-cookie')!.split(';')[0];
+    expect((await get(`?user_id=${uid}`)).status).toBe(403);
+    expect((await get('?user_id=u-catering&limit=5')).status).toBe(200);
+    const all = (await (await get('?limit=200')).json()) as any[];
+    expect(all.some((m) => m.subject === 'Лист учаснику')).toBe(false);
+    // адміністратор стенду бачить
+    expect(((await call('listOutbox', `/demo/outbox?user_id=${uid}`, { cookie: await login('u-admin') })).data as any[]).length).toBeGreaterThan(0);
+  });
 
-describe('тексти без емоджі', () => {
-  it('у коді сервера, інтерфейсу й контракті немає емоджі', async () => {
-    const { readdirSync, readFileSync, statSync } = await import('node:fs');
-    const files: string[] = [];
-    const walk = (d: string) => readdirSync(d).forEach((f) => (statSync(join(d, f)).isDirectory() ? walk(join(d, f)) : files.push(join(d, f))));
-    const here = (rel: string) => new URL(rel, import.meta.url).pathname.replace(/^\/(\w:)/, '$1');
-    walk(here('../src'));
-    walk(here('../../web/src'));
-    walk(here('../../design'));
-    files.push(new URL('../../api/openapi.yaml', import.meta.url).pathname.replace(/^\/(\w:)/, '$1'));
-    const bad = files.filter((f) => !/\.(woff2?|png|jpe?g|pdf)$/i.test(f)).filter((f) => /\p{Extended_Pictographic}/u.test(readFileSync(f, 'utf8')));
-    expect(bad).toEqual([]);
+  it('«Скринька демо»: кожен бачить лише свої листи, адміністратор — усі', async () => {
+    const cat = await login('u-catering');
+    await call('listOutbox', '/demo/outbox?user_id=u-admin', { cookie: cat, status: 403 });
+    const own = (await call('listOutbox', '/demo/outbox?limit=200', { cookie: cat })).data as any[];
+    const adminMail = db.all<{ id: string }>(`SELECT id FROM notifications WHERE user_id = 'u-admin'`).map((n) => n.id);
+    expect(own.some((m) => adminMail.includes(m.id))).toBe(false);
+    const adm = await login('u-admin');
+    notifyUsers(db, ['u-catering'], { template: 'test', subject: 'Лист кейтерингу', lines: ['Текст'] });
+    notifyUsers(db, ['u-admin'], { template: 'test', subject: 'Лист адміністратору', lines: ['Текст'] });
+    const mine = (await call('listOutbox', '/demo/outbox?limit=200', { cookie: cat })).data as any[];
+    expect(mine.map((m) => m.subject)).toContain('Лист кейтерингу');
+    expect(mine.map((m) => m.subject)).not.toContain('Лист адміністратору');
+    const theirs = (await call('listOutbox', '/demo/outbox?user_id=u-catering&limit=5', { cookie: adm })).data as any[];
+    expect(theirs.length).toBeGreaterThan(0);
+  });
+  it('неіснуючий зал у заявці і невідоме поле зала — 400, а не 500', async () => {
+    const c = await login('u-hr-trading');
+    const { data } = await call('createBooking', '/bookings', { cookie: c, status: 400,
+      body: { title: 'Х', event_format: 'Тренінг', participants: 5, slots: [{ room_id: 'nope', start_at: '2027-02-01T08:00:00Z', end_at: '2027-02-01T10:00:00Z' }] } });
+    expect(data.code).toBe('room_not_found');
+    const adm = await login('u-admin');
+    await call('updateRoom', '/rooms/room-unity', { cookie: adm, method: 'PATCH', body: { zzz: 1 }, status: 400 });
+  });
+  it('чернетку видаляють без причини скасування', async () => {
+    const c = await login('u-hr-trading');
+    const b = (await call('createBooking', '/bookings', { cookie: c, body: { title: 'Чернетка', event_format: 'Тренінг', participants: 5 } })).data;
+    const after = (await call('cancelBooking', `/bookings/${b.id}/cancel`, { cookie: c, body: {} })).data;
+    expect(after.status).toBe('cancelled');
   });
 });
