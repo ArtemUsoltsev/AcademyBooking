@@ -31,5 +31,5 @@ async function as(persona, routes) {
 await as('u-catering', [['tasks', '/tasks']]);
 await as('u-tech', [['tasks', '/tasks']]);
 await as('u-hr-energo', [['today', '/today'], ['bookings', '/bookings'], ['new', '/new'], ['rooms', '/rooms']]);
-await as('u-admin', [['today', '/today'], ['calendar', '/calendar'], ['placement', '/placement?date=2026-12-24'], ['bookings', '/bookings']]);
+await as('u-admin', [['today', '/today'], ['calendar', '/calendar'], ['placement', '/placement?date=2026-12-25'], ['bookings', '/bookings']]);
 await b.close();

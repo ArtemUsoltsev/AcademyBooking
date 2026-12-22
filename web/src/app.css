@@ -573,7 +573,7 @@ details summary{cursor:pointer}
 .bline__more summary{width:max-content;padding:2px 0;color:var(--ab-n-700);cursor:pointer}
 .bline__more summary:focus-visible{outline:2px solid var(--ab-focus);outline-offset:2px}
 .bline__place{width:max-content;max-width:100%;font-size:var(--ab-fs-xs)}
-@media (pointer:coarse){.bline__more summary,.bline__place{padding-block:12px;margin-block:-8px}}
+@media (pointer:coarse){.bline__more summary,.bline__place{padding-block:14px;margin-block:-10px}}
 /* майстер на телефоні: «Назад» — значок, «Зберегти чернетку» — під формою, жовта кнопка на решту ширини */
 @media (max-width:640px){
   .wizard-foot__draft,.wizard-foot__spacer,.wizard-foot__label{display:none}

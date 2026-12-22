@@ -321,8 +321,8 @@ a.ab-ev:hover{box-shadow:0 0 0 2px var(--ab-yellow)}
 .ab-task__meta span{display:inline-flex;align-items:center;gap:4px}
 .ab-task__diff{font-size:var(--ab-fs-sm);background:var(--ab-n-50);padding:6px 8px;border-radius:var(--ab-r-2)}
 .ab-task__diff del{color:var(--ab-text-muted)}
-.ab-task__actions{display:flex;gap:8px;margin-top:4px}
-.ab-task__actions .ab-btn{--h:var(--ab-touch);flex:1;font-size:var(--ab-fs-md)}
+.ab-task__actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.ab-task__actions .ab-btn{--h:var(--ab-touch);flex:1 1 auto;font-size:var(--ab-fs-md)}
 
 /* ---------- Табло ---------- */
 .ab-sign{background:var(--ab-white);color:var(--ab-black);padding:var(--ab-s-8);border:var(--ab-border);border-radius:var(--ab-r-3);font-variant-numeric:tabular-nums}
