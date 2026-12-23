@@ -7,7 +7,7 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import type { Db } from './db/db.ts';
 import { actorFromSession, SESSION_COOKIE } from './domain/auth.ts';
 import { ApiError } from './domain/errors.ts';
-import { checkNumbers, checkYear, MAX_BODY_BYTES } from './domain/limits.ts';
+import { checkShape, MAX_BODY_BYTES } from './domain/limits.ts';
 import { check, contractText, operations } from './http/contract.ts';
 import { peopleMask } from './domain/privacy.ts';
 import { FileResult, handlers, hidesPeople, type AppConfig, type Ctx } from './http/handlers.ts';
@@ -61,8 +61,7 @@ export function createApp(db: Db, cfg: AppConfig, webDir?: string) {
   // справний — це коли відповідає й база: без неї застосунок лише віддає сторінки
   app.get(`${base}/healthz`, (c) => {
     try {
-      // читаємо самі рядки, як застосунок: підрахунок не помітить запису, якого сервер не може прочитати
-      db.all('SELECT * FROM rooms');
+      db.all('SELECT * FROM rooms'); // саме рядки, а не кількість: без залів не працює жоден екран
       return c.json({ ok: true });
     } catch (e) {
       console.error('Перевірка стану: база не відповідає —', (e as Error).message);
@@ -82,8 +81,7 @@ export function createApp(db: Db, cfg: AppConfig, webDir?: string) {
       check(op.validateParams, params, 'шлях');
       const query: Record<string, any> = { ...c.req.query() };
       check(op.validateQuery, query, 'параметри');
-      checkNumbers(query, 'параметри');
-      for (const name of op.dateQuery) checkYear(query[name], `Параметр ${name}`);
+      checkShape(query);
       let body: any = undefined;
       if (op.validateBody) {
         const text = await c.req.text();
@@ -91,8 +89,8 @@ export function createApp(db: Db, cfg: AppConfig, webDir?: string) {
           if (op.bodyRequired) throw new ApiError(400, 'validation_error', 'Потрібне тіло запиту');
           body = {};
         } else body = JSON.parse(text);
+        checkShape(body);
         check(op.validateBody, body, 'тіло');
-        checkNumbers(body, 'тіло');
       }
 
       const ctx: Ctx = {

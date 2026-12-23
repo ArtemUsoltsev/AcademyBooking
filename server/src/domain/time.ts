@@ -4,8 +4,6 @@ import type { Db } from '../db/db.ts';
 import { ApiError } from './errors.ts';
 
 export const ZONE = 'Europe/Kyiv';
-/** Запобіжник для циклів по днях: довшого діапазону сервер не перебирає за жодних вхідних даних. */
-const MAX_DAYS_IN_RANGE = 5 * 366;
 
 let fixedNow: Date | null = null;
 export const clock = {
@@ -53,6 +51,7 @@ export class WorkCalendar {
   shiftWorkingDays(date: string, n: number): string {
     if (!(Math.abs(n) <= MAX_SHIFT_DAYS)) throw new ApiError(400, 'range_too_long', 'Завеликий строк у робочих днях: перевірте налаштування');
     let d = DateTime.fromISO(date, { zone: ZONE });
+    if (!d.isValid) throw new ApiError(400, 'bad_date', 'Такої дати немає');
     const step = n < 0 ? -1 : 1;
     let left = Math.abs(n);
     while (left > 0) {
@@ -98,11 +97,9 @@ export class WorkCalendar {
   /** Робочі дні в діапазоні дат включно. */
   workingDaysIn(from: string, to: string): string[] {
     const out: string[] = [];
-    // межу порівнюємо як дату, а не як рядок: після 9999 року рядок дати стає «меншим» за будь-який інший
+    // порівнюємо моменти, а не рядки: після 9999 року дата в рядку починається з «+» і цикл не мав би кінця
     const end = DateTime.fromISO(to, { zone: ZONE });
-    let d = DateTime.fromISO(from, { zone: ZONE });
-    if (!d.isValid || !end.isValid) return out;
-    for (let i = 0; d <= end && i < MAX_DAYS_IN_RANGE; i++, d = d.plus({ days: 1 }))
+    for (let d = DateTime.fromISO(from, { zone: ZONE }); d <= end; d = d.plus({ days: 1 }))
       if (this.isWorkingDay(d.toISODate()!)) out.push(d.toISODate()!);
     return out;
   }

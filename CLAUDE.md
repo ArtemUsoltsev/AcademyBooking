@@ -48,6 +48,7 @@
 - Викладка: лише закомічене (`git archive HEAD`); контейнер `academybooking-web` на 127.0.0.1:8190, база в `/srv/academybooking-data`. Імена й пошти учасників — лише в базі на сервері й `/srv/academybooking-data/people.json`.
 - Git Bash перетворює `BASE_PATH=/booking` на шлях Windows — для локальних запусків з такими змінними `MSYS_NO_PATHCONV=1`.
 - Фронт: незворотна дія — `await confirmAction()`, результат — `announce()` (`web/src/ui/feedback.tsx`); назви заходів у лапках — `quote()`, числа — `people()`/`plural()` (на сервері те саме в `domain/text.ts`).
+- Фронт: дія, що створює або надсилає, — через `useOnce()` (`web/src/lib/useOnce.ts`): `busy` вмикається запізно для подвійного натискання. Жовта кнопка майстра мовчить пів секунди після появи кроку; `POST /bookings` має `request_key` від дублів.
 - Фронт: одна жовта (primary) кнопка на екран; кольори лише змінними з `design/tokens.css`; події «зайнято» в календарі приходять без `booking_id`.
 - Час у сервері — лише через `clock`/`nowIso()` з `domain/time.ts` (тести й генератор підміняють годинник); дати-час в UTC ISO, показ — Europe/Kyiv.
 - TypeScript лише зі стираним синтаксисом (`erasableSyntaxOnly`): без enum, namespace і параметрів-властивостей у конструкторі; імпорти з `.ts`.

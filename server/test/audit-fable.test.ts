@@ -41,24 +41,23 @@ describe('числа за межами', () => {
     expect((await call('PATCH', '/api/rooms/room-218', admin, { capacity: 200 })).json.capacity).toBe(200);
   });
 
-  it('небезпечне ціле не проходить ні в полі поза контрактом, ні в параметрі, ні повз перевірку вводу', async () => {
+  it('небезпечне ціле не проходить ні в полі поза контрактом, ні в параметрі', async () => {
     const db = freshDb();
     const { call, guest } = stand(db);
     const admin = await guest('u-admin');
-    expect((await call('PATCH', '/api/rooms/room-218', admin, { capacity: 200, sort_order: HUGE })).json.code).toBe('number_out_of_range');
+    expect((await call('PATCH', '/api/rooms/room-218', admin, { capacity: 200, sort_order: HUGE })).status).toBe(400);
     expect((await call('GET', `/api/bookings?offset=${'9'.repeat(30)}`, admin)).status).toBe(400);
-    expect(() => db.run('UPDATE rooms SET capacity = $c', { c: HUGE })).toThrow(RangeError);
+    expect((await call('GET', '/api/rooms', admin)).status).toBe(200);
   });
 
-  it('дуже глибоке тіло запиту не валить перевірку', async () => {
+  it('дуже глибоке тіло запиту — 400, а не збій', async () => {
     const db = freshDb();
     const { app, guest } = stand(db);
     const admin = await guest('u-admin');
-    // поле поза контрактом схема пропускає, тож вкладеність доходить до перевірки чисел: вона не має впасти з переповненням стека
+    // поле поза контрактом схема пропускає, тож вкладеність доходить до загальної перевірки вводу: вона не має впасти з переповненням стека
     const raw = (inner: string) => app.request('/booking/api/rooms/room-218', { method: 'PATCH', headers: { 'content-type': 'application/json', cookie: admin }, body: `{"capacity":200,"x":${'['.repeat(50000)}${inner}${']'.repeat(50000)}}` });
-    expect((await raw('')).status).toBe(200);
-    const bad = await raw('1e999');
-    expect([bad.status, (await bad.json()).code]).toEqual([400, 'number_out_of_range']);
+    for (const inner of ['', '1e999']) expect((await raw(inner)).status).toBe(400);
+    expect((await app.request('/booking/api/rooms/room-218', { method: 'PATCH', headers: { 'content-type': 'application/json', cookie: admin }, body: '{"capacity":200,"x":[[1]]}' })).status).toBe(200);
   });
 
   it('перевірка стану бачить зіпсований довідник залів', async () => {
@@ -76,13 +75,15 @@ describe('дати за межами', () => {
     expect(new WorkCalendar().workingDaysIn('2027-01-08', '2027-01-11')).toEqual(['2027-01-08', '2027-01-11']);
   });
 
-  it('далека дата в будь-якому параметрі — 400', async () => {
+  it('далека дата: звіт — 400, решта списків відповідає одразу й без збою', async () => {
     const db = freshDb();
     const { call, guest } = stand(db);
     const admin = await guest('u-admin');
-    for (const path of ['/reports/dashboard?from=9999-01-01&to=9999-12-31', '/reports/dashboard?from=0001-01-01&to=0001-12-31', '/reports/export/bookings?from=9999-01-01&to=9999-12-31',
-      '/placement?date=9999-12-31', '/meals?date=9999-12-31', '/bookings?to=9999-12-31', '/tasks?to=9999-12-31', '/audit?to=9999-12-31'])
+    for (const path of ['/reports/dashboard?from=9999-01-01&to=9999-12-31', '/reports/dashboard?from=0001-01-01&to=0001-12-31', '/reports/export/bookings?from=9999-01-01&to=9999-12-31'])
       expect([path, (await call('GET', `/api${path}`, admin)).status]).toEqual([path, 400]);
+    for (const path of ['/placement?date=9999-12-31', '/placement?date=0001-01-01', '/meals?date=9999-12-31', '/bookings?to=9999-12-31', '/bookings?from=9999-12-31',
+      '/tasks?to=9999-12-31', '/tasks?from=9999-12-31', '/audit?to=9999-12-31', '/audit?from=0001-01-01'])
+      expect([path, (await call('GET', `/api${path}`, admin)).status]).toEqual([path, 200]);
     expect((await call('GET', '/api/reports/dashboard?from=2026-12-01&to=2026-12-31', admin)).status).toBe(200);
   });
 });

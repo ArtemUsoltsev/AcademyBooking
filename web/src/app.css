@@ -210,6 +210,7 @@ a.chip:hover{box-shadow:0 0 0 2px var(--ab-yellow)}
 .step-btn:focus-visible{outline:2px solid var(--ab-focus);outline-offset:-3px}
 .summaries{display:flex;flex-direction:column;gap:6px}
 .wizard-body{display:flex;flex-direction:column;gap:var(--ab-s-4)}
+.wizard:focus{outline:none} /* фокус сюди ставить лише зміна кроку, це не елемент керування */
 .wizard-foot{position:sticky;bottom:0;z-index:5;display:flex;gap:var(--ab-s-2);align-items:center;padding:12px 0;background:linear-gradient(to top,var(--ab-bg) 70%,transparent);margin-top:var(--ab-s-2)}
 .wizard-foot__spacer{flex:1}
 .form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--ab-s-4)}

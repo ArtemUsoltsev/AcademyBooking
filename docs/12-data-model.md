@@ -208,6 +208,7 @@ Settings, WorkCalendarDay — глобальні
 | cancel_reason_id ⟶ CancellationReason, cancel_comment, cancelled_by, cancelled_at, is_late_cancellation | | ТЗ 2.1.4 |
 | reject_reason | текст | |
 | copied_from_id | ⟶ Booking | «Скопіювати з минулого заходу» |
+| request_key | рядок? | Ключ повтору від фронту: той самий запит тієї самої людини вдруге повертає вже створену чернетку, а не заводить дубль |
 
 ### BookingSlot — коли і де
 Один захід може мати кілька слотів: кілька днів або кілька приміщень (Дзен-сад + Тераса, зал для пленарки + секції).

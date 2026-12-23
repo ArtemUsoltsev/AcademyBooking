@@ -1,6 +1,6 @@
 // Лист без ознак фішингу (docs/30-demo-stand.md, розділ 5): одна кнопка на наш домен,
 // під нею та сама адреса звичайним текстом (без <a>), проста розмітка, текстова частина, чесний підвал.
-import { escapeHtml as esc } from '../domain/text.ts';
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 export interface RenderInput {
   subject: string;

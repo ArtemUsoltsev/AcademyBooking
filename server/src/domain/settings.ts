@@ -23,20 +23,16 @@ export const DEFAULT_SETTINGS = {
   reliability_attention_cancel_share: 0.3,
   interception_working_days: 2, // [П-39]
 };
-/** Службові значення: у контракті й на екрані їх немає, тож через API їх не читають і не змінюють. */
-export const INTERNAL_SETTINGS: readonly string[] = ['office_hours_from', 'office_hours_to', 'hold_reminder_days_before'];
 export type Settings = typeof DEFAULT_SETTINGS;
 export type SettingKey = keyof Settings;
 
 export function getSettings(db: Db): Settings {
   const s: Record<string, unknown> = { ...DEFAULT_SETTINGS };
   for (const r of db.all<{ key: string; value_json: string }>('SELECT key, value_json FROM settings'))
-  {
-    // лише власні ключі й лише значення того самого типу, що й типове: зіпсований запис не має зупиняти сервер
-    if (!Object.hasOwn(DEFAULT_SETTINGS, r.key)) continue;
-    const v = parse<unknown>(r.value_json, s[r.key]);
-    if (typeof v === typeof s[r.key] && (typeof v !== 'number' || Number.isFinite(v))) s[r.key] = v;
-  }
+    if (Object.hasOwn(s, r.key)) {
+      const v = parse<unknown>(r.value_json, null);
+      if (typeof v === typeof s[r.key]) s[r.key] = v; // значення не того типу зупинило б фонові правила: беремо типове
+    }
   return s as Settings;
 }
 

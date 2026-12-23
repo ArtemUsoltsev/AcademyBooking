@@ -112,7 +112,7 @@ export const wizard = (p) => ({
     if (time) await p.getByLabel(`${name}, час подачі`).selectOption(time);
     void qty;
   },
-  next: async (to) => { await p.press(p.getByRole('button', { name: /^Далі: / })); if (to) await expect(p.getByRole('form', { name: to })).toBeVisible(); },
+  next: async (to) => { await p.press(p.getByRole('button', { name: /^Далі: / })); if (to) await expect(p.getByRole('form', { name: to })).toBeVisible(); await p.waitForTimeout(550); }, // пів секунди після появи кроку кнопка навмисно мовчить (подвійний дотик)
   /** остання кнопка майстра */
   submitBtn: () => p.locator('.wizard-foot').getByRole('button', { name: /^(Надіслати на погодження|Забронювати|Поставити резерв|Зберегти зміни|Надіслати зміну)$/ }),
   async submit() {

@@ -12,6 +12,7 @@ import { itemQty, risksFor, waitingFor, when } from '../features/BookingLine';
 import { OrderSupplier, OrderedVia } from '../features/OrderSupplier';
 import { at, dm, hm, isPast, kyiv, people, plural, quote, until } from '../lib/format';
 import { CHANGE_STATUS, FIELD, SR_STATUS, VIA } from '../lib/labels';
+import { useOnce } from '../lib/useOnce';
 import { Badge, Btn, Dialog, ErrorNotice, Field, Icon, Notice, PageHead, Panel, Skeleton, StatusBadge, cx } from '../ui/ui';
 import { announce, confirmAction } from '../ui/feedback';
 
@@ -38,6 +39,7 @@ function Card({ b }: { b: S['BookingDetail'] }) {
     mutationFn: () => call(api.POST('/bookings/{id}/extend-hold', { params: { path: { id: b.id } } })),
     onSuccess: (n) => { inv(); announce(n?.hold_until ? `Резерв продовжено до ${dm(n.hold_until)}` : 'Резерв продовжено'); },
   });
+  const once = useOnce();
   const copy = useMutation({ mutationFn: () => call(api.POST('/bookings/{id}/copy', { params: { path: { id: b.id } } })), onSuccess: (n) => { inv(); nav(`/bookings/${n.id}/edit`); } });
   const justSubmitted = (loc.state as { justSubmitted?: boolean } | null)?.justSubmitted;
   const risks = risksFor(b.violations, approver);
@@ -62,7 +64,7 @@ function Card({ b }: { b: S['BookingDetail'] }) {
             {A.has('extend_hold') && <Btn busy={extend.isPending} onClick={() => extend.mutate()}>Продовжити резерв</Btn>}
             {A.has('edit') && b.status !== 'draft' && <Link className="ab-btn" to={`/bookings/${b.id}/edit`}>Змінити</Link>}
             {!A.has('edit') && (A.has('change_request') || A.has('edit_safe_fields')) && <Link className="ab-btn" to={`/bookings/${b.id}/edit`}>Змінити заявку</Link>}
-            {A.has('copy') && <Btn kind="ghost" icon="repeat" busy={copy.isPending} onClick={() => copy.mutate()}>Повторити</Btn>}
+            {A.has('copy') && <Btn kind="ghost" icon="repeat" busy={copy.isPending} onClick={() => once(() => copy.mutateAsync())}>Повторити</Btn>}
             {A.has('cancel') && <Btn kind="danger" onClick={() => setDlg('cancel')}>{b.status === 'draft' ? 'Видалити чернетку' : 'Скасувати'}</Btn>}
           </>
         }

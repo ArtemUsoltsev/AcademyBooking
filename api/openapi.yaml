@@ -384,6 +384,7 @@ paths:
       responses:
         '201': { description: Створено, content: { application/json: { schema: { $ref: '#/components/schemas/BookingDetail' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /bookings/{id}:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     get:
@@ -667,7 +668,7 @@ paths:
       summary: Позначити прочитаними (ids або всі)
       requestBody:
         required: true
-        content: { application/json: { schema: { type: object, additionalProperties: false, properties: { ids: { type: array, maxItems: 200, items: { type: string, maxLength: 64 } }, all: { type: boolean } } } } }
+        content: { application/json: { schema: { type: object, properties: { ids: { type: array, maxItems: 200, items: { type: string } }, all: { type: boolean } } } } }
       responses:
         '204': { description: OK }
 
@@ -797,8 +798,8 @@ paths:
       summary: Дешборд — завантаження, бізнеси, скасування, надійність, перехоплення, процес, послуги
       x-permission: reports.view
       parameters:
-        - { name: from, in: query, required: true, description: 'Не раніше 2000 року; період — не довше року', schema: { type: string, format: date } }
-        - { name: to, in: query, required: true, description: 'Не пізніше 2100 року', schema: { type: string, format: date } }
+        - { name: from, in: query, required: true, schema: { type: string, format: date } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date } }
         - { name: room_id, in: query, schema: { type: string } }
         - { name: company_id, in: query, schema: { type: string } }
         - { name: user_id, in: query, schema: { type: string } }
@@ -813,8 +814,8 @@ paths:
       x-permission: reports.export
       parameters:
         - { name: cut, in: path, required: true, schema: { type: string, enum: [bookings, events, utilization, cancellations, reliability, service_requests] } }
-        - { name: from, in: query, required: true, description: 'Не раніше 2000 року; період — не довше року', schema: { type: string, format: date } }
-        - { name: to, in: query, required: true, description: 'Не пізніше 2100 року', schema: { type: string, format: date } }
+        - { name: from, in: query, required: true, schema: { type: string, format: date } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date } }
         - { name: room_id, in: query, schema: { type: string } }
         - { name: company_id, in: query, schema: { type: string } }
         - { name: user_id, in: query, schema: { type: string } }
@@ -1133,7 +1134,7 @@ components:
         room_codes: { type: [array, 'null'], items: { type: string } }
         meal_kind: { type: [string, 'null'], enum: [coffee, lunch, null], description: 'Кава-пауза чи обід — займає зону харчування' }
         duration_min: { type: [integer, 'null'] }
-        suggest_with: { type: array, maxItems: 50, items: { type: string, maxLength: 64 }, description: 'Пропонувати, коли в заявці є це обладнання (id типів)' }
+        suggest_with: { type: array, items: { type: string }, description: 'Пропонувати, коли в заявці є це обладнання (id типів)' }
         visible_to_customer: { type: boolean }
         is_active: { type: boolean }
     ServiceItemInput:
@@ -1144,7 +1145,7 @@ components:
         unit: { type: string, enum: [per_person, per_hour, per_item, fixed] }
         pack_label: { type: [string, 'null'], maxLength: 60 }
         min_lead_working_days: { type: integer, minimum: 0, maximum: 30 }
-        suggest_with: { type: array, maxItems: 50, items: { type: string, maxLength: 64 } }
+        suggest_with: { type: array, maxItems: 30, items: { type: string } }
         visible_to_customer: { type: boolean }
         is_active: { type: boolean }
     CateringZone:
@@ -1217,7 +1218,7 @@ components:
         buffer_after_min: { type: [integer, 'null'], minimum: 0, maximum: 240 }
         max_parallel: { type: integer, minimum: 1, maximum: 10 }
         description: { type: [string, 'null'] }
-        capacity: { type: integer, minimum: 1, maximum: 5000 }
+        capacity: { type: integer, minimum: 1, maximum: 1000 }
     EquipmentStatus: { type: string, enum: [working, reported, repair, awaiting_parts, written_off] }
     EquipmentItem:
       type: object
@@ -1273,7 +1274,7 @@ components:
       required: [name]
       properties:
         name: { type: string }
-        quantity: { type: [integer, 'null'], minimum: 0, maximum: 100000 }
+        quantity: { type: [integer, 'null'], maximum: 10000 }
         serve_at: { type: [string, 'null'] }
         until: { type: [string, 'null'], description: 'Кінець кава-паузи чи обіду' }
         place: { type: [string, 'null'], description: 'Зона харчування' }
@@ -1309,7 +1310,16 @@ components:
     BookingInput:
       allOf:
         - { $ref: '#/components/schemas/BookingFields' }
-        - { type: object, required: [title, event_format, participants] }
+        - type: object
+          required: [title, event_format, participants]
+          properties:
+            request_key:
+              type: string
+              minLength: 8
+              maxLength: 64
+              description: |
+                Ключ повтору: випадковий рядок, який фронт створює один раз для нової заявки. Повторний запит тієї самої людини з тим самим ключем
+                (подвійне натискання, обрив зв'язку) повертає вже створену чернетку і не заводить другої; якщо її вже надіслано — 409 `already_created`.
     BookingPatch:
       allOf:
         - { $ref: '#/components/schemas/BookingFields' }
@@ -1860,7 +1870,7 @@ components:
         email: { type: string, format: email }
         roles: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/Role' } }
         company_id: { type: [string, 'null'] }
-        service_type_codes: { type: array, maxItems: 20, items: { type: string, maxLength: 64 } }
+        service_type_codes: { type: array, maxItems: 20, items: { type: string } }
         position: { type: [string, 'null'] }
     ParticipantPatch:
       type: object
@@ -1869,7 +1879,7 @@ components:
         email: { type: string, format: email }
         roles: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/Role' } }
         company_id: { type: [string, 'null'] }
-        service_type_codes: { type: array, maxItems: 20, items: { type: string, maxLength: 64 } }
+        service_type_codes: { type: array, maxItems: 20, items: { type: string } }
         position: { type: [string, 'null'] }
         is_active: { type: boolean }
     Participant:

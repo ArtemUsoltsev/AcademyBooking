@@ -238,7 +238,8 @@ CREATE TABLE IF NOT EXISTS bookings (
   cancel_comment TEXT, cancelled_by TEXT, cancelled_at TEXT,
   is_late_cancellation INTEGER NOT NULL DEFAULT 0,
   reject_reason TEXT, rejected_by TEXT, rejected_at TEXT,
-  copied_from_id TEXT
+  copied_from_id TEXT,
+  request_key TEXT                           -- ключ повтору від фронту: той самий запит удруге не заводить дубля
 );
 CREATE INDEX IF NOT EXISTS bookings_status ON bookings(status);
 CREATE INDEX IF NOT EXISTS bookings_company ON bookings(company_id);
