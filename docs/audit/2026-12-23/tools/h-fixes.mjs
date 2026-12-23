@@ -85,7 +85,7 @@ await scenario('h-fixes', async (T) => {
   T.step('Рік з п\'яти цифр у даті');
   const hr2 = await T.as('u-hr-trading'); await hr2.go(`/new?date=12027-01-20&step=0`);
   await hr2.getByLabel('Назва заходу').fill('Рік'); await hr2.getByLabel('Формат').selectOption({ index: 1 });
-  await hr2.press(hr2.locator('.wizard-foot .ab-btn--primary')); await hr2.press(hr2.locator('.wizard-foot .ab-btn--primary'));
+  await hr2.press(hr2.locator('.wizard-foot .ab-btn--primary')); await hr2.waitForTimeout(550); await hr2.press(hr2.locator('.wizard-foot .ab-btn--primary'));
   await T.sees('сказано про межу дат', hr2.getByText('в межах двох років'));
   T.ok('фокус на полі дати, «Invalid DateTime» не видно', await expect.poll(() => hr2.evaluate(() => document.activeElement?.type)).toBe('date').then(() => true, () => false) && !(await hr2.text()).includes('Invalid')); await hr2.shot('year'); await axe(hr2, 'форма з хибною датою');
 

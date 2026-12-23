@@ -384,6 +384,7 @@ paths:
       responses:
         '201': { description: Створено, content: { application/json: { schema: { $ref: '#/components/schemas/BookingDetail' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /bookings/{id}:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     get:
@@ -1309,7 +1310,16 @@ components:
     BookingInput:
       allOf:
         - { $ref: '#/components/schemas/BookingFields' }
-        - { type: object, required: [title, event_format, participants] }
+        - type: object
+          required: [title, event_format, participants]
+          properties:
+            request_key:
+              type: string
+              minLength: 8
+              maxLength: 64
+              description: |
+                Ключ повтору: випадковий рядок, який фронт створює один раз для нової заявки. Повторний запит тієї самої людини з тим самим ключем
+                (подвійне натискання, обрив зв'язку) повертає вже створену чернетку і не заводить другої; якщо її вже надіслано — 409 `already_created`.
     BookingPatch:
       allOf:
         - { $ref: '#/components/schemas/BookingFields' }

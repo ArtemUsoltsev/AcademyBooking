@@ -522,3 +522,51 @@ describe('незалежний аудит 2026-12-23', () => {
     expect(peopleMask(db)('Дзвонила мар&#39;яна вигадана &amp; Ко.')).toBe('Дзвонила Учасник стенду.');
   });
 });
+
+describe('дублі заявок', () => {
+  const body = { title: 'Тренінг', event_format: 'Тренінг', participants: 20, slots: [slot('room-unity', D, '10:00', '17:00')], request_key: 'ключ-повтору-1' };
+  const total = (db: TestDb) => db.get<{ n: number }>('SELECT COUNT(*) n FROM bookings')!.n;
+
+  it('той самий запит удруге повертає ту саму чернетку, а після надсилання — відмову', async () => {
+    const db = freshDb();
+    const s = stand(db);
+    const cookie = await s.guest('u-hr-trading');
+    const first = await s.call('/bookings', cookie, { body });
+    const again = await s.call('/bookings', cookie, { body });
+    expect([first.status, again.status]).toEqual([201, 201]);
+    expect(again.json.id).toBe(first.json.id);
+    expect(total(db)).toBe(1);
+    expect((await s.call(`/bookings/${first.json.id}/submit`, cookie, { body: { acknowledge_warnings: true } })).status).toBe(200);
+    const late = await s.call('/bookings', cookie, { body });
+    expect([late.status, late.json.code]).toEqual([409, 'already_created']);
+    expect(total(db)).toBe(1);
+  });
+
+  it('ключ діє лише для своєї людини; інший ключ або запит без ключа — нова заявка', async () => {
+    const db = freshDb();
+    const s = stand(db);
+    const mine = await s.guest('u-hr-trading');
+    const ids = [
+      await s.call('/bookings', mine, { body }),
+      await s.call('/bookings', await s.guest('u-hr-energo'), { body }),
+      await s.call('/bookings', mine, { body: { ...body, request_key: 'ключ-повтору-2' } }),
+      await s.call('/bookings', mine, { body: { ...body, request_key: undefined } }),
+      await s.call('/bookings', mine, { body: { ...body, request_key: undefined } }),
+    ].map((x) => x.json.id);
+    expect(new Set(ids).size).toBe(5);
+    expect((await s.call('/bookings', mine, { body: { ...body, request_key: 'x'.repeat(65) } })).status).toBe(400);
+  });
+
+  it('стара база без стовпця отримує його при відкритті, дані на місці', () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'ab-old-')), 'old.sqlite');
+    const old = new Db(path);
+    old.raw.exec('DROP INDEX bookings_request_key; ALTER TABLE bookings DROP COLUMN request_key');
+    old.raw.exec(`INSERT INTO companies (id, name, short_name, kind) VALUES ('co-old', 'Стара', 'Стара', 'internal');
+      INSERT INTO bookings (id, number, title, event_kind, event_format, company_id, responsible_name, participants, status, created_at, updated_at)
+      VALUES ('b-old', 'AB-2026-0001', 'Стара заявка', 'internal', 'Тренінг', 'co-old', 'Хтось', 5, 'draft', '2026-12-01T08:00:00.000Z', '2026-12-01T08:00:00.000Z')`);
+    old.raw.close();
+    const db = new Db(path);
+    expect(db.get<any>(`SELECT title, request_key FROM bookings WHERE id = 'b-old'`)).toEqual({ title: 'Стара заявка', request_key: null });
+    db.raw.close();
+  });
+});

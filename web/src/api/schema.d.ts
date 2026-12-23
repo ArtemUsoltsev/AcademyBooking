@@ -1614,7 +1614,13 @@ export interface components {
             /** @description День — не довше трьох діб, дати — у межах двох років від сьогодні */
             slots?: components["schemas"]["SlotInput"][];
         };
-        BookingInput: components["schemas"]["BookingFields"] & Record<string, never>;
+        BookingInput: components["schemas"]["BookingFields"] & {
+            /**
+             * @description Ключ повтору: випадковий рядок, який фронт створює один раз для нової заявки. Повторний запит тієї самої людини з тим самим ключем
+             *     (подвійне натискання, обрив зв'язку) повертає вже створену чернетку і не заводить другої; якщо її вже надіслано — 409 `already_created`.
+             */
+            request_key?: string;
+        };
         BookingPatch: components["schemas"]["BookingFields"] & {
             acknowledge_warnings?: boolean;
         };
@@ -3038,6 +3044,7 @@ export interface operations {
                 };
             };
             403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
         };
     };
     getBooking: {

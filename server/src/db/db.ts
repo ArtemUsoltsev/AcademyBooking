@@ -35,11 +35,14 @@ export class Db {
       ['service_requests', 'ordered_at', 'TEXT'],
       ['sessions', 'link_id', 'TEXT'],
       ['service_requests', 'cancelled_by_hand', 'INTEGER NOT NULL DEFAULT 0'],
+      ['bookings', 'request_key', 'TEXT'],
     ];
     for (const [t, c, def] of add) {
       const cols = this.raw.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[];
       if (!cols.some((x) => x.name === c)) this.raw.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${def}`);
     }
+    // індекс — після стовпця: у старій базі його щойно додано
+    this.raw.exec('CREATE UNIQUE INDEX IF NOT EXISTS bookings_request_key ON bookings(created_by, request_key) WHERE request_key IS NOT NULL');
     // зал у слоті став необов'язковим (заявка «зал призначить адміністратор»): SQLite змінює NOT NULL лише перебудовою таблиці
     const slotCols = this.raw.prepare('PRAGMA table_info(booking_slots)').all() as { name: string; notnull: number }[];
     if (slotCols.find((x) => x.name === 'room_id')?.notnull) {

@@ -30,6 +30,8 @@ export interface BookingInput {
   /** Бажано зберегти саме цей зал; без позначки адміністратор може перенести захід в інший зал, щоб розмістити всіх */
   room_keep?: boolean;
   slots?: SlotDraft[];
+  /** Ключ повтору (лише при створенні): той самий запит удруге повертає вже створену чернетку */
+  request_key?: string;
 }
 
 export type BookingRow = Record<string, any> & { id: string; status: string; company_id: string; created_by: string };
@@ -198,6 +200,11 @@ function enforce(res: CheckResult, acknowledged: boolean) {
 export function createBooking(db: Db, a: Actor, input: BookingInput): string {
   need(a, 'booking.create.any', 'booking.create.own_company');
   return db.tx(() => {
+    if (input.request_key) {
+      const made = db.get<{ id: string; status: string }>('SELECT id, status FROM bookings WHERE created_by = $u AND request_key = $k', { u: a.userId, k: input.request_key });
+      if (made?.status === 'draft') return made.id;
+      if (made) throw new ApiError(409, 'already_created', 'Цю заявку вже створено раніше. Відкрийте її у списку заявок.', { booking_id: made.id });
+    }
     const rules = new Rules(db);
     const now = nowIso();
     const id = newId();
@@ -206,7 +213,7 @@ export function createBooking(db: Db, a: Actor, input: BookingInput): string {
     const f = fieldsFrom(db, a, input);
     db.insert('bookings', {
       id, number: nextNumber(db, now), status: 'draft', created_by: a.userId, created_at: now, updated_at: now,
-      equipment_json: '[]', items_json: '[]', ...f,
+      equipment_json: '[]', items_json: '[]', request_key: input.request_key ?? null, ...f,
     });
     writeSlots(db, rules, id, input.slots ?? [], f.buffer_extension_approved ? f.buffer_extension_min : 0);
     bookingEvent(db, a, id, 'created', { firstStart: firstStart(db, id) });

@@ -8,12 +8,13 @@
  * Введене зберігається в sessionStorage, доки заявку не надіслано: перезавантаження сторінки його не губить.
  * Вихід зі зміненої форми (меню, посилання, закриття вкладки) питає, що робити з введеним.
  */
-import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useBlocker, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { DateTime } from 'luxon';
 import { api, ApiError, call, type S } from '../api/client';
+import { useOnce } from '../lib/useOnce';
 import { wizardKey } from '../lib/wizardStore';
 import { isAdminLike, useInvalidate, useMe, useReference, useRooms } from '../api/queries';
 import { useSettings } from '../features/actions';
@@ -102,6 +103,12 @@ function toInput(f: Form, ref?: S['Reference']): S['BookingFields'] {
 
 /** Чернетка, яку вже створила невдала спроба надіслати: наступна спроба оновлює її, а не заводить ще одну. */
 const draftKey = (storage: string) => `${storage}:draft`;
+/** Ключ повтору: якщо зв'язок обірвався після створення, сервер на повторну спробу поверне ту саму чернетку. */
+const requestKey = (storage: string) => `${storage}:key`;
+const forget = (storage: string) => [storage, draftKey(storage), requestKey(storage)].forEach((k) => sessionStorage.removeItem(k));
+const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+/** Скільки часу після появи кроку жовта кнопка не приймає натискань: друге натискання подвійного дотику призначене ще попередньому кроку. */
+const SETTLE_MS = 500;
 function readStored(key: string): Form | null {
   try { const v = sessionStorage.getItem(key); return v ? JSON.parse(v) as Form : null; } catch { return null; }
 }
@@ -130,7 +137,7 @@ export function NewBooking() {
   const storage = wizardKey(me.data.user.id, id);
   return (
     <Wizard me={me.data} refd={ref.data} rooms={rooms.data} form={form} setForm={setForm} booking={existing.data} base={base} storage={storage}
-      restored={restored} onRestart={() => { sessionStorage.removeItem(storage); sessionStorage.removeItem(draftKey(storage)); setRestored(false); setForm(JSON.parse(base) as Form); }} />
+      restored={restored} onRestart={() => { forget(storage); setRestored(false); setForm(JSON.parse(base) as Form); }} />
   );
 }
 
@@ -151,6 +158,8 @@ function Wizard({ me, refd, rooms, form, setForm, booking, base, storage, restor
   const formRef = useRef<HTMLFormElement>(null);
   const pickRef = useRef<HTMLHeadingElement>(null);
   const leaving = useRef(false);
+  const once = useOnce();
+  const shown = useRef({ step, at: -Infinity }); // коли з'явився поточний крок
   const upd = (p: Partial<Form>) => setForm({ ...form, ...p });
   const admin = isAdminLike(me);
   const mode: 'new' | 'draft' | 'edit' | 'change' = !booking ? 'new' : booking.status === 'draft' ? 'draft' : booking.allowed_actions.includes('edit') ? 'edit' : 'change';
@@ -171,7 +180,7 @@ function Wizard({ me, refd, rooms, form, setForm, booking, base, storage, restor
   }, [dirty]);
   const blocker = useBlocker(({ currentLocation, nextLocation }) => // вихід уже підтверджено в шапці, а введене стерто: питати вдруге нема про що
     dirty && !leaving.current && nextLocation.pathname !== '/vhid' && currentLocation.pathname !== nextLocation.pathname);
-  const done = () => { leaving.current = true; sessionStorage.removeItem(storage); sessionStorage.removeItem(draftKey(storage)); };
+  const done = () => { leaving.current = true; forget(storage); };
 
   // Перевірка на бекенді: правила, конфлікти, «що далі». Без дебаунсу не потрібна: змінюється лише при зміні форми, кеш за вмістом.
   const ready = !!input.slots?.length && input.slots.length === form.slots.length;
@@ -216,6 +225,15 @@ function Wizard({ me, refd, rooms, form, setForm, booking, base, storage, restor
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => { window.scrollTo({ top: 0 }); }, [step]);
+  // Новий крок: запам'ятати, коли він з'явився, і перевести фокус на його початок. Читач екрана називає крок,
+  // а Enter, натиснутий кілька разів поспіль, не доходить до кнопки надсилання.
+  useLayoutEffect(() => {
+    if (shown.current.step === step) return;
+    shown.current = { step, at: performance.now() };
+    formRef.current?.focus({ preventScroll: true });
+  }, [step]);
+  /** Натискання зроблено, коли крок уже було видно. Час беремо з події: на повільному телефоні вона чекає в черзі. */
+  const settled = (e: { timeStamp: number }) => e.timeStamp - shown.current.at > SETTLE_MS;
   // Після невдалого «Далі» — фокус на перше поле з помилкою (або на підбір залу), щоб і очима, і читачем екрана було видно, що виправити.
   useEffect(() => {
     if (!focusTick) return;
@@ -236,17 +254,21 @@ function Wizard({ me, refd, rooms, form, setForm, booking, base, storage, restor
         return;
       }
     }
-    setTouched(false); setErrNote(''); setWarn(null); setStep(n);
+    setTouched(false); setErrNote(''); setWarn(null); setFocusTick(0); setStep(n);
   };
-  const onSubmit = (e: FormEvent) => { e.preventDefault(); if (step < 3) go(step + 1); };
+  const onSubmit = (e: FormEvent) => { e.preventDefault(); if (step < 3 && settled(e)) go(step + 1); };
 
   const save = useMutation({
     mutationFn: async (ack: boolean): Promise<S['BookingDetail']> => {
       const id = booking?.id ?? sessionStorage.getItem(draftKey(storage));
       if (id) return call(api.PATCH('/bookings/{id}', { params: { path: { id } }, body: { ...input, acknowledge_warnings: ack } }));
-      const created = await call(api.POST('/bookings', { body: input as S['BookingInput'] }));
+      const earlier = sessionStorage.getItem(requestKey(storage));
+      const key = earlier ?? newKey();
+      sessionStorage.setItem(requestKey(storage), key);
+      const created = await call(api.POST('/bookings', { body: { ...input, request_key: key } as S['BookingInput'] }));
       sessionStorage.setItem(draftKey(storage), created.id);
-      return created;
+      // повторна спроба: сервер міг повернути чернетку з першої, а форму відтоді змінили
+      return earlier ? call(api.PATCH('/bookings/{id}', { params: { path: { id: created.id } }, body: { ...input, acknowledge_warnings: ack } })) : created;
     },
   });
   const submit = useMutation({
@@ -268,15 +290,15 @@ function Wizard({ me, refd, rooms, form, setForm, booking, base, storage, restor
   const draftOk = !!form.title.trim() && !!form.event_format;
   const draft = useMutation({ mutationFn: () => save.mutateAsync(true), onSuccess: (b) => { done(); inv(); announce('Чернетку збережено'); nav(`/bookings/${b.id}`); } });
   const saveDraft = () => {
-    if (draftOk) { draft.mutate(); return; }
+    if (draftOk) { once(() => draft.mutateAsync()); return; }
     setTouched(true);
     if (step !== 0) setStep(0);
     setErrNote('Щоб зберегти чернетку, вкажіть назву і формат заходу.');
     setFocusTick((t) => t + 1);
   };
-  const leaveWithDraft = async () => {
-    try { await save.mutateAsync(true); done(); inv(); announce('Чернетку збережено'); blocker.proceed?.(); } catch { /* помилку покаже ErrorNotice у діалозі */ }
-  };
+  const leaveWithDraft = () => once(async () => { await save.mutateAsync(true); done(); inv(); announce('Чернетку збережено'); blocker.proceed?.(); }); // помилку покаже ErrorNotice у діалозі
+  // Згода з попередженнями — лише коли їх показано для цієї самої форми; інакше сервер поверне їх, і людина підтвердить окремо.
+  const send = (ack = !check.isPlaceholderData && violations.some((v) => v.level === 'warn' && v.code !== 'ALTERNATIVES')) => once(() => submit.mutateAsync(ack));
 
   const title = mode === 'new' ? 'Нова заявка' : mode === 'draft' ? 'Чернетка заявки' : mode === 'edit' ? `Зміна заявки ${booking!.number}` : `Запит на зміну ${booking!.number}`;
   const next = step < 3 ? `Далі: ${STEPS[step + 1].toLowerCase()}` : '';
@@ -297,7 +319,7 @@ function Wizard({ me, refd, rooms, form, setForm, booking, base, storage, restor
         ))}
       </ol>
 
-      <form ref={formRef} className="wizard" noValidate onSubmit={onSubmit} aria-label={STEPS[step]}>
+      <form ref={formRef} className="wizard" tabIndex={-1} noValidate onSubmit={onSubmit} aria-label={STEPS[step]}>
         {step > 0 && <Summaries form={form} refd={refd} rooms={rooms} upto={step} onEdit={go} />}
 
         {step === 0 && <StepEvent form={form} upd={upd} refd={refd} me={me} admin={admin} errs={touched ? errs0 : {}} />}
@@ -308,7 +330,7 @@ function Wizard({ me, refd, rooms, form, setForm, booking, base, storage, restor
           <StepReview form={form} upd={upd} refd={refd} rooms={rooms} admin={admin} mode={mode} check={check.data} checking={check.isFetching} reason={reason} setReason={setReason} onFix={go} />
         )}
 
-        {warn && <WarnBox warnings={warn} busy={submit.isPending} onConfirm={() => submit.mutate(true)} onCancel={() => setWarn(null)} />}
+        {warn && <WarnBox warnings={warn} busy={submit.isPending} onConfirm={() => send(true)} onCancel={() => setWarn(null)} />}
         {submit.error && !(submit.error instanceof ApiError && submit.error.code === 'warnings_not_acknowledged') && (
           <ConflictBox error={submit.error} />
         )}
@@ -321,10 +343,10 @@ function Wizard({ me, refd, rooms, form, setForm, booking, base, storage, restor
             <div className="wizard-foot__spacer" />
             {canDraft && <Btn kind="ghost" className="wizard-foot__draft" busy={draft.isPending} onClick={saveDraft}>Зберегти чернетку</Btn>}
             {step < 3 ? (
-              <Btn kind="primary" size="lg" type="submit">{next}</Btn>
+              <Btn key="next" kind="primary" size="lg" type="submit">{next}</Btn>
             ) : (
-              <Btn kind="primary" size="lg" busy={submit.isPending} disabled={blocks.length > 0 || !ready} aria-describedby={blocks.length ? 'review-blocks' : undefined}
-                onClick={() => submit.mutate(violations.some((v) => v.level === 'warn' && v.code !== 'ALTERNATIVES'))}>
+              <Btn key="send" kind="primary" size="lg" busy={submit.isPending} disabled={blocks.length > 0 || !ready} aria-describedby={blocks.length ? 'review-blocks' : undefined}
+                onClick={(e) => { if (settled(e)) send(); }}>
                 {submitLabel(mode, check.data, admin, form.hold)}
               </Btn>
             )}
