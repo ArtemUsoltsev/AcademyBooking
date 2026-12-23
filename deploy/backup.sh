@@ -6,11 +6,13 @@
 # (academybooking-*.sqlite) робить сам сервер у ту саму теку; тут зберігаються 10 останніх.
 # У базі імена й робочі адреси учасників стенду: тека доступна лише root і контейнеру (700).
 set -eu
-DIR=/srv/academybooking-backup
+DIR=${BACKUP_DIR:-/srv/academybooking-backup}
 TAG=${BACKUP_TAG:-}
 NAME="booking-${TAG:+$TAG-}$(date +%Y%m%d-%H%M).sqlite"
 
 docker ps --format '{{.Names}}' | grep -qx academybooking-web || { echo "$(date -Is) контейнер academybooking-web не працює"; exit 1; }
+# Друга копія за ту саму хвилину: VACUUM INTO не пише поверх, а прибирання після помилки стерло б першу, справну.
+[ -e "$DIR/$NAME" ] && { echo "$(date -Is) ok $NAME уже є"; exit 0; }
 # VACUUM INTO з працюючого процесу безпечний: SQLite сам узгоджує доступ. Потім перевірка цілісності копії.
 docker exec academybooking-web node -e "
 const { DatabaseSync } = require('node:sqlite');

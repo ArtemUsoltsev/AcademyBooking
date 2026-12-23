@@ -1,23 +1,30 @@
 #!/bin/sh
-# Викладка демо-стенду на сервер. З кореня репозиторію (Git Bash на ПК):  sh deploy/deploy.sh
+# Викладка демо-стенду на сервер. З кореня репозиторію (Git Bash на ПК):
+#   sh deploy/deploy.sh            — останній коміт
+#   sh deploy/deploy.sh <коміт>    — будь-який старіший коміт (відкат глибше ніж на одну версію); робочу теку не чіпає
+# Повернути попередню версію за секунди, без збірки, — на сервері: sh /root/academybooking/deploy/rollback.sh
 # Що робить:
-#   1) перевіряє, що все закомічено (на сервер іде лише закомічене: git archive HEAD);
-#   2) копіює код у /root/academybooking (база й копії лежать поза нею, у /srv/academybooking-*);
-#   3) збирає образ (у збірці проходять тести; якщо впадуть — старий контейнер працює далі);
-#   4) копія бази перед перезапуском, перезапуск, перевірка /booking/healthz, прибирання старих образів.
+#   1) перевіряє, що все закомічено (на сервер іде лише закомічене: git archive);
+#   2) копіює код у нову порожню теку: файли попередньої версії не змішуються з новою;
+#   3) release.sh на сервері міняє теки, збирає образ (у збірці проходять тести; якщо впадуть — усе повертається, як було);
+#   4) копія бази перед перезапуском, перезапуск, перевірка /booking/healthz.
+# Жоден крок не стирає тек: старі версії переносяться в /root/academybooking-old.
 # Перша викладка: спершу на сервері .env (deploy/env.example) і теки — див. docs/31-deploy.md.
 set -eu
 HOST=${HOST:-root@45.129.97.102}
-REMOTE=/root/academybooking
+REMOTE=${REMOTE:-/root/academybooking}
 
-if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+if [ $# -eq 0 ] && [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   echo "Є незакомічені зміни: на сервер піде лише закомічене. Закомітьте їх і запустіть знову."; exit 1
 fi
-REV=$(git rev-parse --short HEAD)
+REV=$(git rev-parse --short --verify "${1:-HEAD}^{commit}") || { echo "Немає такого коміту: $1"; exit 1; }
+NEW="$REMOTE.new-$(date +%Y%m%d-%H%M%S)-$REV"
 
-echo "→ Копіюю закомічений код ($REV) на $HOST:$REMOTE"
-git archive --format=tar HEAD | gzip \
-  | ssh "$HOST" "mkdir -p $REMOTE && tar xzf - -C $REMOTE && chmod +x $REMOTE/deploy/*.sh && echo $REV > $REMOTE/REVISION"
+echo "→ Копіюю закомічений код ($REV) на $HOST:$NEW"
+# mkdir без -p: якщо така тека вже є, краще зупинитись, ніж накласти одну версію на іншу
+git archive --format=tar "$REV" -- . ':(exclude)deploy' | gzip | ssh "$HOST" "mkdir $NEW && tar xzf - -C $NEW"
+# Скрипти викладки — завжди нинішні: у старому коміті їх може не бути або вони з вадою.
+git archive --format=tar HEAD deploy | gzip | ssh "$HOST" "tar xzf - -C $NEW && chmod +x $NEW/deploy/*.sh && echo $REV > $NEW/REVISION"
 
 echo "→ Збираю образ і перезапускаю (кілька хвилин: у збірці тести)"
-ssh "$HOST" "cd $REMOTE && sh deploy/release.sh"
+ssh "$HOST" "sh $NEW/deploy/release.sh $NEW"

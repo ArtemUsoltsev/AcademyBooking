@@ -45,6 +45,7 @@
 - GitHub: `origin` = github.com/ArtemUsoltsev/AcademyBooking. Коміт і пуш — лише за командою власника.
 - Стек ІТ ще не відомий; прототип — React + TS + Vite, рішення в `docs/00-plan.md`.
 - Нова операція API: спершу в `api/openapi.yaml`, потім обробник з тим самим `operationId` у `server/src/http/handlers.ts` — тест падає, якщо одного з двох бракує. Потім `npm run gen:api -w web`.
+- Відкат стенду: на сервері `deploy/rollback.sh` (попередня версія за секунди), з ПК `sh deploy/deploy.sh <коміт>` (старіша).
 - Викладка: лише закомічене (`git archive HEAD`); контейнер `academybooking-web` на 127.0.0.1:8190, база в `/srv/academybooking-data`. Імена й пошти учасників — лише в базі на сервері й `/srv/academybooking-data/people.json`.
 - Git Bash перетворює `BASE_PATH=/booking` на шлях Windows — для локальних запусків з такими змінними `MSYS_NO_PATHCONV=1`.
 - Фронт: незворотна дія — `await confirmAction()`, результат — `announce()` (`web/src/ui/feedback.tsx`); назви заходів у лапках — `quote()`, числа — `people()`/`plural()` (на сервері те саме в `domain/text.ts`).
