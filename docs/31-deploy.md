@@ -10,6 +10,7 @@
 | Контейнер | `academybooking-web`, `127.0.0.1:8190` → 8787, `mem_limit 256m`, образ `academybooking:latest` (мітка `service=academybooking`) |
 | База | `/srv/academybooking-data/academybooking.sqlite` (700, uid 1000) |
 | Копії | `/srv/academybooking-backup` (700): 48 погодинних, 14 щоденних, 5 перед викладкою, 10 перед очищенням стенду |
+| Копії поза сервером | ПК власника, `C:\Claude\_data\academybooking-backups`: 30 щоденних, див. нижче |
 | Налаштування | `/root/academybooking/.env` (600), зразок — `deploy/env.example` |
 | nginx | сайт `games`, блок з `deploy/nginx-games-booking.conf` перед `location /`; `/booking/healthz` → 404, особисті посилання не пишуться в журнали, вхід і звіти — не частіше 1 запиту за секунду з однієї адреси із запасом 60 і 30 |
 | ServerHub | `deploy/services.yml.snippet` → `/root/serverhub/services.yml` |
@@ -53,5 +54,27 @@
 Після відновлення:
 - посилання й учасники стають такими, якими були в копії: перевірити на стенді «Учасники й дані», чи не ожили закриті посилання;
 - теку `before-restore-…` прибрати вручну, коли все гаразд: у ній дані учасників.
+
+## Копія поза сервером
+
+Щодня о 10:00 завдання планувальника Windows «AcademyBooking pull-backup» запускає `deploy/pull-backup.ps1`: забирає найсвіжішу погодинну копію, звіряє контрольну суму, перевіряє цілісність і зберігає 30 останніх. Ноутбук був вимкнений — запуск відбудеться після ввімкнення. Не вдалося після п'яти спроб або сервер понад 6 годин не робив копій — з'являється сповіщення на екрані; журнал — `pull.log` у тій самій теці.
+
+Створити завдання заново (PowerShell, з кореня репозиторію):
+
+```powershell
+$a = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$PWD\deploy\pull-backup.ps1`""
+$s = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 30)
+Register-ScheduledTask -TaskName 'AcademyBooking pull-backup' -Action $a -Trigger (New-ScheduledTaskTrigger -Daily -At 10:00) -Settings $s
+```
+
+У копіях імена, пошти й посилання учасників: теку бачить лише власник комп'ютера, але диск не зашифровано. `.env` навмисно не копіюється, бо в ньому може бути ключ пошти.
+
+### Якщо сервер втрачено
+
+1. Новий сервер: Docker, docker-compose, nginx і Cloudflare — `C:\Claude\_notes\deploy-server.md`; далі розділ «Перша викладка», кроки 1–5. `.env` — за зразком `deploy/env.example`, ключ пошти взяти в Brevo. Стенд підніметься з демо-даними.
+2. З ПК: `scp <копія>.sqlite root@<сервер>:/srv/academybooking-backup/`.
+3. На сервері: `sh /root/academybooking/deploy/restore.sh <копія>.sqlite`. Учасники й особисті посилання повертаються разом з базою, `people.json` не потрібен.
+
+Перевірено 2026-12-23: сервер, запущений на ПК з такої копії, віддає ті самі заявки. На новому сервері цілком не проходили.
 
 Перевірка скриптів без сервера: `bash docs/audit/2026-12-23/tools/h-restore.sh` (база) і `bash docs/audit/2026-12-23/tools/i-rollback.sh` (викладка й відкат).
