@@ -1,10 +1,14 @@
 // Стенд відкритий: гостем входить будь-хто за посиланням. Імена, пошти й телефони справжніх учасників гостю не показуємо.
 // Заміна йде по всій відповіді, а не по окремих полях: контакти трапляються в заявках, журналі, листах, вивантаженні.
 import { parse, type Db } from '../db/db.ts';
+import { escapeHtml } from './text.ts';
 
 const PERSON = 'Учасник стенду';
 const CONTACT = 'приховано';
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** Апостроф набирають по-різному («'», «’», «ʼ», «`»): для маски це один знак. */
+const APOSTROPHES = /['’ʼ`‘′ʹ]/g;
+const key = (s: string) => s.trim().toLowerCase().replace(APOSTROPHES, "'");
 
 interface Contact { name?: string | null; email?: string | null; phone?: string | null }
 
@@ -57,14 +61,20 @@ export function peopleMask(db: Db): <T>(value: T) => T {
   const subst = new Map<string, string>();
   for (const p of people) {
     for (const [v, to] of [[p.name, PERSON], [p.email, CONTACT], [p.phone, CONTACT]] as const)
-      if (v && v.trim().length >= 3) subst.set(v.trim().toLowerCase(), to);
+      if (v && v.trim().length >= 3) subst.set(key(v), to);
   }
-  for (const p of past) if (!subst.has(p.value.toLowerCase())) subst.set(p.value.toLowerCase(), p.kind === 'name' ? PERSON : CONTACT);
+  for (const p of past) if (!subst.has(key(p.value))) subst.set(key(p.value), p.kind === 'name' ? PERSON : CONTACT);
   if (!subst.size) return (v) => v;
-  const alt = [...subst.keys()].sort((a, b) => b.length - a.length).map(esc).join('|');
+  // Той самий контакт у відповіді буває вже перетвореним: у HTML листа апостроф стає «&#39;», у рядку з JSON лапка — «\"».
+  // Маска має впізнати й такі записи, інакше ім'я з апострофом лишиться в листі неприхованим.
+  for (const [k, to] of [...subst]) {
+    for (const variant of [escapeHtml(k), JSON.stringify(k).slice(1, -1), escapeHtml(JSON.stringify(k).slice(1, -1))])
+      if (!subst.has(variant.toLowerCase())) subst.set(variant.toLowerCase(), to);
+  }
+  const alt = [...subst.keys()].sort((a, b) => b.length - a.length).map((k) => esc(k).replace(/'/g, APOSTROPHES.source)).join('|');
   const re = new RegExp(`(?<![\\p{L}\\p{N}])(?:${alt})(?![\\p{L}\\p{N}])`, 'giu');
   const walk = (v: unknown): unknown => {
-    if (typeof v === 'string') return v.replace(re, (m) => subst.get(m.toLowerCase()) ?? CONTACT);
+    if (typeof v === 'string') return v.replace(re, (m) => subst.get(key(m)) ?? CONTACT);
     if (Array.isArray(v)) return v.map(walk);
     if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
     return v;

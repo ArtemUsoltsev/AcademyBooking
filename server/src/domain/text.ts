@@ -25,6 +25,9 @@ export const seatsText = (n: number) => count(n, 'особу', 'особи', 'о
 export const upToPersonsText = (n: number) => count(n, 'особи', 'осіб', 'осіб');
 
 /** Назва в лапках «…»; внутрішні «» стають „“, щоб не було «Тренінг «Безпека»». */
+/** Екранування тексту для HTML листа. Ті самі заміни враховує маска людей (domain/privacy.ts): змінюєте тут — перевірте там. */
+export const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+
 export const quote = (s: string | null | undefined) => `«${String(s ?? '').replace(/«/g, '„').replace(/»/g, '“')}»`;
 
 /** «Зал «Unity»» — назви залів мають різний рід, тому слово «зал» попереду. */

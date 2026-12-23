@@ -4,6 +4,8 @@ import type { Db } from '../db/db.ts';
 import { ApiError } from './errors.ts';
 
 export const ZONE = 'Europe/Kyiv';
+/** Запобіжник для циклів по днях: довшого діапазону сервер не перебирає за жодних вхідних даних. */
+const MAX_DAYS_IN_RANGE = 5 * 366;
 
 let fixedNow: Date | null = null;
 export const clock = {
@@ -96,7 +98,11 @@ export class WorkCalendar {
   /** Робочі дні в діапазоні дат включно. */
   workingDaysIn(from: string, to: string): string[] {
     const out: string[] = [];
-    for (let d = DateTime.fromISO(from, { zone: ZONE }); d.toISODate()! <= to; d = d.plus({ days: 1 }))
+    // межу порівнюємо як дату, а не як рядок: після 9999 року рядок дати стає «меншим» за будь-який інший
+    const end = DateTime.fromISO(to, { zone: ZONE });
+    let d = DateTime.fromISO(from, { zone: ZONE });
+    if (!d.isValid || !end.isValid) return out;
+    for (let i = 0; d <= end && i < MAX_DAYS_IN_RANGE; i++, d = d.plus({ days: 1 }))
       if (this.isWorkingDay(d.toISODate()!)) out.push(d.toISODate()!);
     return out;
   }

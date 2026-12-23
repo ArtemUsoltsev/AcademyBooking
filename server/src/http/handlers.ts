@@ -19,7 +19,7 @@ import { mealSchedule, zones } from '../domain/meals.ts';
 import { Rules } from '../domain/rules.ts';
 import { canMarkDone, cancelRequest, createManualRequest, isFictional, layoutName, orderRequest, providerAction, sendRequest } from '../domain/services.ts';
 import { EQUIPMENT_STATUS, EXPORT_CUT, ISSUE_RESOLUTION, quote, settingChangeText } from '../domain/text.ts';
-import { DEFAULT_SETTINGS, getSettings, setSetting, type SettingKey } from '../domain/settings.ts';
+import { DEFAULT_SETTINGS, getSettings, INTERNAL_SETTINGS, setSetting, type SettingKey } from '../domain/settings.ts';
 import { dashboard, type StatsFilter } from '../domain/stats.ts';
 import { addMinutes, atKyiv, kyiv, kyivDate, nowIso } from '../domain/time.ts';
 import { bookingDetail, bookingSummary, calendar, ruleDescription, serviceRequestView } from '../domain/views.ts';
@@ -758,9 +758,7 @@ export const handlers: Record<string, Handler> = {
   getSettings: (ctx) => {
     A(ctx);
     const s = getSettings(ctx.db) as Record<string, unknown>;
-    delete s.office_hours_from;
-    delete s.office_hours_to;
-    delete s.hold_reminder_days_before;
+    for (const k of INTERNAL_SETTINGS) delete s[k];
     return s;
   },
   updateSettings: (ctx) => {
@@ -770,7 +768,8 @@ export const handlers: Record<string, Handler> = {
     const day = { ...before, ...ctx.body } as Record<string, string>;
     if (day.working_hours_from >= day.working_hours_to) throw new ApiError(400, 'bad_range', 'Кінець звичайного часу заходів має бути пізніше за початок');
     // у журнал — лише те, що справді змінилось, людськими словами: «щільна зміна: було 120 хв, стало 90 хв»
-    const changed = Object.entries(ctx.body).filter(([k, v]) => k in DEFAULT_SETTINGS && JSON.stringify(v) !== JSON.stringify(before[k]));
+    // лише ключі з контракту: службові й успадковані (valueOf, constructor) сюди не проходять
+    const changed = Object.entries(ctx.body).filter(([k, v]) => Object.hasOwn(DEFAULT_SETTINGS, k) && !INTERNAL_SETTINGS.includes(k) && JSON.stringify(v) !== JSON.stringify(before[k]));
     if (changed.length) ctx.db.tx(() => {
       for (const [k, v] of changed) setSetting(ctx.db, k as SettingKey, v);
       audit(ctx.db, a, { category: 'settings', action: 'updated', entityType: 'settings', summary: `Змінено налаштування: ${changed.map(([k, v]) => settingChangeText(k, before[k], v)).join('; ')}`,
@@ -905,7 +904,10 @@ export const handlers: Record<string, Handler> = {
         WHERE ${who ? 'n.user_id = $u' : '1 = 1'} AND ($admin = 1 OR n.user_id = $me OR ($approver = 1 AND (u.kind = 'persona' OR n.user_id IS NULL))
           ${own && !who ? `OR (n.user_id IS NULL AND n.entity_type = 'service_request' AND EXISTS (SELECT 1 FROM service_requests r JOIN service_types t ON t.id = r.service_type_id WHERE r.id = n.entity_id AND t.code IN (${own})))` : ''})
         ORDER BY n.created_at DESC LIMIT $l`, p);
-    return rows.map((n) => {
+    // маска — до складання листа: у розмітці ім'я вже перетворене (апостроф, лапки, амперсанд), і впізнати його там важче
+    const mask = hidesPeople(ctx) ? peopleMask(ctx.db) : null;
+    return rows.map((row) => {
+      const n = mask ? mask(row) : row;
       const m = renderNotification(ctx.cfg.mail, n);
       return { id: n.id, to_name: n.full_name, to_email: n.to_email, subject: n.subject, html: m.html, text: m.text, created_at: n.created_at, mail_status: n.mail_status };
     });

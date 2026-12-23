@@ -61,6 +61,8 @@ export class Db {
     const out: Record<string, SQLInputValue> = {};
     if (!p) return out;
     for (const [k, v] of Object.entries(p)) {
+      // ціле поза безпечним діапазоном база запише, а прочитати його вже не дасть: не пускаємо, звідки б воно не прийшло
+      if (typeof v === 'number' && (!Number.isFinite(v) || (Number.isInteger(v) && !Number.isSafeInteger(v)))) throw new RangeError(`Число поза межами для бази: ${k}`);
       out[k] = v === undefined ? null : typeof v === 'boolean' ? (v ? 1 : 0) : v;
     }
     return out;

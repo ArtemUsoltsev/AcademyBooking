@@ -27,6 +27,8 @@ export interface Operation {
   validateBody: ValidateFunction | null;
   bodyRequired: boolean;
   arrayQuery: Set<string>;
+  /** Параметри адреси з датою чи моментом: їхній рік перевіряється для кожної операції однаково. */
+  dateQuery: string[];
   responseSchemaPointer: string | null;
 }
 
@@ -57,14 +59,15 @@ const rebase = (o: any): any =>
 
 function paramsValidator(params: any[], where: 'path' | 'query') {
   const list = params.map(deref).filter((p) => p.in === where);
-  if (!list.length) return { fn: null, arrays: new Set<string>() };
+  if (!list.length) return { fn: null, arrays: new Set<string>(), dates: [] as string[] };
   const schema = {
     type: 'object',
     properties: Object.fromEntries(list.map((p) => [p.name, rebase(p.schema ?? {})])),
     required: list.filter((p) => p.required).map((p) => p.name),
   };
   const arrays = new Set(list.filter((p) => deref(p.schema)?.type === 'array').map((p) => p.name));
-  return { fn: ajvParams.compile(schema), arrays };
+  const dates = list.filter((p) => ['date', 'date-time'].includes(deref(p.schema)?.format)).map((p) => p.name as string);
+  return { fn: ajvParams.compile(schema), arrays, dates };
 }
 
 export function operations(): Operation[] {
@@ -94,6 +97,7 @@ export function operations(): Operation[] {
         validateBody: bodyPointer ? ajvBody.compile({ $ref: bodyPointer }) : null,
         bodyRequired: !!deref(op.requestBody)?.required,
         arrayQuery: queryV.arrays,
+        dateQuery: queryV.dates,
         responseSchemaPointer: respJson ? (op.responses[okCode].$ref
           ? `openapi#/components/responses/${op.responses[okCode].$ref.split('/').pop()}/content/application~1json/schema`
           : `openapi#/paths/${esc(path)}/${method}/responses/${okCode}/content/application~1json/schema`) : null,

@@ -3885,7 +3885,9 @@ export interface operations {
     getDashboard: {
         parameters: {
             query: {
+                /** @description Не раніше 2000 року; період — не довше року */
                 from: string;
+                /** @description Не пізніше 2100 року */
                 to: string;
                 room_id?: string;
                 company_id?: string;
@@ -3912,7 +3914,9 @@ export interface operations {
     exportReport: {
         parameters: {
             query: {
+                /** @description Не раніше 2000 року; період — не довше року */
                 from: string;
+                /** @description Не пізніше 2100 року */
                 to: string;
                 room_id?: string;
                 company_id?: string;

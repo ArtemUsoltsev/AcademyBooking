@@ -141,7 +141,8 @@ describe('межі запитів', () => {
     const { call, guest } = stand(db);
     const c = await guest('u-admin');
     expect((await call('/reports/dashboard?from=2028-01-01&to=2028-12-31', c)).status).toBe(200); // високосний рік — ще рік
-    expect((await call('/reports/dashboard?from=1900-01-01&to=2100-01-01', c)).json.code).toBe('range_too_long');
+    expect((await call('/reports/dashboard?from=2000-01-01&to=2100-01-01', c)).json.code).toBe('range_too_long');
+    expect((await call('/reports/dashboard?from=1900-01-01&to=1900-12-31', c)).json.code).toBe('date_out_of_range');
     expect((await call('/reports/dashboard?from=2027-02-01&to=2027-01-01', c)).json.code).toBe('bad_range');
   });
 
