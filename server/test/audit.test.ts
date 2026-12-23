@@ -8,11 +8,13 @@ import { Db } from '../src/db/db.ts';
 import { createAccessLink, loginByLink } from '../src/domain/auth.ts';
 import { approveBooking, cancelBooking, createBooking, decideChange, extendHold, getBooking, rejectBooking, requestChange, submitBooking, updateBooking } from '../src/domain/bookings.ts';
 import { tick } from '../src/domain/jobs.ts';
+import { checkShape } from '../src/domain/limits.ts';
 import { collectPastContacts, dropDietaryNotes, peopleMask } from '../src/domain/privacy.ts';
 import { createManualRequest, orderRequest, providerAction } from '../src/domain/services.ts';
 import { setSetting } from '../src/domain/settings.ts';
 import { dashboard } from '../src/domain/stats.ts';
 import { clock, nowIso, WorkCalendar } from '../src/domain/time.ts';
+import { contract } from '../src/http/contract.ts';
 import { inviteParticipant, resetStand, upsertParticipant } from '../src/demo/stand.ts';
 import { mailConfigFromEnv, processMailQueue } from '../src/mail/queue.ts';
 import { actor, admin, at, customer, freshDb, slot } from './helpers.ts';
@@ -412,5 +414,111 @@ describe('робота сервера', () => {
     const db = freshDb();
     resetStand(db, 'full', backupDir, admin(db));
     expect(db.all<any>('SELECT action, summary FROM audit')).toMatchObject([{ action: 'reset' }]);
+  });
+});
+
+describe('незалежний аудит 2026-12-23', () => {
+  it('кожне число й кожен перелік у запитах мають межу в контракті', () => {
+    const deref = (o: any): any => (o?.$ref ? deref(o.$ref.slice(2).split('/').reduce((x: any, k: string) => x[k], contract)) : o);
+    const open: string[] = [];
+    const walk = (schema: any, path: string) => {
+      const s = deref(schema) ?? {};
+      const types = [s.type].flat();
+      if ((types.includes('integer') || types.includes('number')) && s.maximum === undefined) open.push(path);
+      if (types.includes('array') && s.maxItems === undefined) open.push(path);
+      for (const [k, v] of Object.entries(s.properties ?? {})) walk(v, `${path}.${k}`);
+      if (s.items) walk(s.items, `${path}[]`);
+      for (const v of [...(s.allOf ?? []), ...(s.oneOf ?? []), ...(s.anyOf ?? [])]) walk(v, path);
+    };
+    for (const item of Object.values<any>(contract.paths)) for (const m of ['get', 'post', 'patch', 'put', 'delete']) {
+      const op = item[m];
+      if (!op) continue;
+      for (const p of [...(item.parameters ?? []), ...(op.parameters ?? [])]) walk(deref(p).schema, `${op.operationId}?${deref(p).name}`);
+      walk(deref(op.requestBody)?.content?.['application/json']?.schema, op.operationId);
+    }
+    expect(open).toEqual([]);
+  });
+
+  it('місткість залу поза межею не потрапляє в базу, зали читаються далі', async () => {
+    const db = freshDb();
+    const s = stand(db);
+    const cookie = await s.guest('u-admin');
+    for (const capacity of [1001, 1e18, 9007199254740993]) expect((await s.call('/rooms/room-unity', cookie, { method: 'PATCH', body: { capacity } })).status).toBe(400);
+    expect((await s.call('/rooms/room-unity', cookie, { method: 'PATCH', body: { capacity: 40 } })).json.capacity).toBe(40);
+    expect((await s.call('/rooms', cookie)).status).toBe(200);
+  });
+
+  it('запобіжник діє й там, де в контракті межу забули: число, перелік, текст, вкладеність', () => {
+    const nested = (n: number): unknown => (n ? [nested(n - 1)] : 1);
+    for (const bad of [{ n: 1e10 }, { n: -1e300 }, { a: Array(1001).fill('x') }, { t: 'я'.repeat(10001) }, nested(20)]) expect(code(() => checkShape(bad))).toBe('validation_error');
+    expect(code(() => checkShape({ n: 1000, a: ['x'], t: 'я'.repeat(10000), z: null }))).toBe('без помилки');
+  });
+
+  it('перевірка стану помічає, що зали не читаються', async () => {
+    const db = freshDb();
+    const s = stand(db);
+    db.raw.exec("UPDATE rooms SET capacity = 9007199254740993 WHERE id = 'room-unity'");
+    expect((await s.app.request('/booking/healthz')).status).toBe(503);
+  });
+
+  it('звіт на межі календаря — відмова, а не нескінченний цикл', async () => {
+    const db = freshDb();
+    const s = stand(db);
+    const cookie = await s.guest('u-admin');
+    for (const q of ['from=9999-12-01&to=9999-12-31', 'from=0001-01-01&to=0001-01-31', 'from=2060-01-01&to=2060-01-31']) {
+      expect((await s.call(`/reports/dashboard?${q}`, cookie)).json.code).toBe('date_out_of_range');
+      expect((await s.call(`/reports/export/bookings?${q}`, cookie)).json.code).toBe('date_out_of_range');
+    }
+    expect((await s.call('/reports/dashboard?from=2024-01-01&to=2024-12-31', cookie)).status).toBe(200);
+    expect(new WorkCalendar().workingDaysIn('9999-12-27', '9999-12-31')).toHaveLength(5);
+    expect(code(() => new WorkCalendar().shiftWorkingDays('не дата', 1))).toBe('bad_date');
+  });
+
+  it('налаштування поза контрактом не змінити, а зіпсоване значення в базі не зупиняє правил', async () => {
+    const db = freshDb();
+    const s = stand(db);
+    const cookie = await s.guest('u-admin');
+    for (const k of ['office_hours_from', 'office_hours_to', 'hold_reminder_days_before', 'constructor', 'щось'])
+      expect((await s.call('/settings', cookie, { method: 'PATCH', body: { [k]: 'сміття' } })).status).toBe(400);
+    expect(db.get<{ n: number }>('SELECT COUNT(*) n FROM settings')!.n).toBe(0);
+    setSetting(db, 'office_hours_from', 'сміття');
+    setSetting(db, 'hold_reminder_days_before', { x: 1 });
+    const id = createBooking(db, customer(db), { ...base, slots: [slot('room-unity', D, '10:00', '17:00')] });
+    submitBooking(db, customer(db), id, { acknowledge_warnings: true });
+    expect(getBooking(db, id)!.respond_by).toMatch(/^2027-01-/);
+    expect(() => tick(db)).not.toThrow();
+  });
+
+  it('позначити прочитаними можна до 200 сповіщень за раз, і лише свої', async () => {
+    const db = freshDb();
+    const s = stand(db);
+    confirmed(db);
+    const cookie = await s.guest('u-hr-trading');
+    const mine = (await s.call('/notifications', cookie)).json.items as { id: string }[];
+    const alien = db.get<{ id: string }>(`SELECT id FROM notifications WHERE user_id = 'u-admin'`)!.id;
+    expect(mine.length).toBeGreaterThan(0);
+    expect((await s.call('/notifications/read', cookie, { body: { ids: Array(201).fill('') } })).status).toBe(400);
+    expect((await s.call('/notifications/read', cookie, { body: { ids: [mine[0].id, alien] } })).status).toBe(204);
+    expect(db.get<any>('SELECT read_at FROM notifications WHERE id = $id', { id: mine[0].id })!.read_at).toBeTruthy();
+    expect(db.get<any>('SELECT read_at FROM notifications WHERE id = $id', { id: alien })!.read_at).toBeNull();
+  });
+
+  it('ім\'я з апострофом, амперсандом чи іншим написанням приховано і в готовому листі', async () => {
+    const db = freshDb();
+    const s = stand(db);
+    const uid = participant(db, ['customer'], { full_name: "Мар'яна Вигадана & Ко" });
+    const me = actor(db, uid, 'customer');
+    const id = createBooking(db, me, { ...base, title: 'Захід, веде Мар’яна  Вигадана & Ко', items: [coffee()], slots: [slot('room-unity', D, '10:00', '17:00')] });
+    submitBooking(db, me, id, { acknowledge_warnings: true });
+    approveBooking(db, admin(db), id, { acknowledge_warnings: true });
+    tick(db); clock.set(at('2027-01-19', '10:00')); tick(db); // служби отримали листи з ім'ям контактної особи
+    expect(db.all<any>('SELECT body_text FROM notifications').some((n) => n.body_text.includes("Мар'яна"))).toBe(true);
+    const cookie = await s.guest('u-admin');
+    for (const path of ['/demo/outbox?limit=200', `/bookings/${id}`, '/audit?limit=200']) {
+      const res = await s.call(path, cookie);
+      expect(res.status).toBe(200);
+      expect(res.text).not.toMatch(/Мар(&#39;|['’ʼ])яна|Вигадана/);
+    }
+    expect(peopleMask(db)('Дзвонила мар&#39;яна вигадана &amp; Ко.')).toBe('Дзвонила Учасник стенду.');
   });
 });

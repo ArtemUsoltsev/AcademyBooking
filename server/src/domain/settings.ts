@@ -29,7 +29,10 @@ export type SettingKey = keyof Settings;
 export function getSettings(db: Db): Settings {
   const s: Record<string, unknown> = { ...DEFAULT_SETTINGS };
   for (const r of db.all<{ key: string; value_json: string }>('SELECT key, value_json FROM settings'))
-    if (r.key in s) s[r.key] = parse(r.value_json, s[r.key]);
+    if (Object.hasOwn(s, r.key)) {
+      const v = parse<unknown>(r.value_json, null);
+      if (typeof v === typeof s[r.key]) s[r.key] = v; // значення не того типу зупинило б фонові правила: беремо типове
+    }
   return s as Settings;
 }
 

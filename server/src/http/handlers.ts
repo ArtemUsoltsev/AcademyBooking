@@ -666,7 +666,7 @@ export const handlers: Record<string, Handler> = {
     const a = A(ctx);
     const p: Record<string, any> = { u: a.userId, t: nowIso() };
     if (ctx.body.all) ctx.db.run('UPDATE notifications SET read_at = $t WHERE user_id = $u AND read_at IS NULL', p);
-    else if (ctx.body.ids?.length) ctx.db.run(`UPDATE notifications SET read_at = $t WHERE user_id = $u AND read_at IS NULL AND id IN (${inList('i', ctx.body.ids, p)})`, p);
+    else if (ctx.body.ids?.length) ctx.db.run(`UPDATE notifications SET read_at = $t WHERE user_id = $u AND read_at IS NULL AND id IN (SELECT value FROM json_each($ids))`, { ...p, ids: JSON.stringify(ctx.body.ids) });
     return null;
   },
 
@@ -758,9 +758,7 @@ export const handlers: Record<string, Handler> = {
   getSettings: (ctx) => {
     A(ctx);
     const s = getSettings(ctx.db) as Record<string, unknown>;
-    delete s.office_hours_from;
-    delete s.office_hours_to;
-    delete s.hold_reminder_days_before;
+    for (const k of INTERNAL_SETTINGS) delete s[k];
     return s;
   },
   updateSettings: (ctx) => {
@@ -770,7 +768,7 @@ export const handlers: Record<string, Handler> = {
     const day = { ...before, ...ctx.body } as Record<string, string>;
     if (day.working_hours_from >= day.working_hours_to) throw new ApiError(400, 'bad_range', 'Кінець звичайного часу заходів має бути пізніше за початок');
     // у журнал — лише те, що справді змінилось, людськими словами: «щільна зміна: було 120 хв, стало 90 хв»
-    const changed = Object.entries(ctx.body).filter(([k, v]) => k in DEFAULT_SETTINGS && JSON.stringify(v) !== JSON.stringify(before[k]));
+    const changed = Object.entries(ctx.body).filter(([k, v]) => Object.hasOwn(DEFAULT_SETTINGS, k) && !INTERNAL_SETTINGS.includes(k) && JSON.stringify(v) !== JSON.stringify(before[k]));
     if (changed.length) ctx.db.tx(() => {
       for (const [k, v] of changed) setSetting(ctx.db, k as SettingKey, v);
       audit(ctx.db, a, { category: 'settings', action: 'updated', entityType: 'settings', summary: `Змінено налаштування: ${changed.map(([k, v]) => settingChangeText(k, before[k], v)).join('; ')}`,
@@ -905,7 +903,9 @@ export const handlers: Record<string, Handler> = {
         WHERE ${who ? 'n.user_id = $u' : '1 = 1'} AND ($admin = 1 OR n.user_id = $me OR ($approver = 1 AND (u.kind = 'persona' OR n.user_id IS NULL))
           ${own && !who ? `OR (n.user_id IS NULL AND n.entity_type = 'service_request' AND EXISTS (SELECT 1 FROM service_requests r JOIN service_types t ON t.id = r.service_type_id WHERE r.id = n.entity_id AND t.code IN (${own})))` : ''})
         ORDER BY n.created_at DESC LIMIT $l`, p);
-    return rows.map((n) => {
+    // маску накладаємо до верстки листа: у готовому HTML апостроф в імені вже записано як &#39; і маска його не впізнала б
+    const mask = hidesPeople(ctx) ? peopleMask(ctx.db) : <T>(v: T) => v;
+    return rows.map(mask).map((n) => {
       const m = renderNotification(ctx.cfg.mail, n);
       return { id: n.id, to_name: n.full_name, to_email: n.to_email, subject: n.subject, html: m.html, text: m.text, created_at: n.created_at, mail_status: n.mail_status };
     });
@@ -951,6 +951,9 @@ function guestSupplierEmail(ctx: Ctx, before: string | null) {
   if (hidesPeople(ctx) && email && email !== before && !isFictional(email))
     throw new ApiError(403, 'supplier_email_people_only', 'Справжню пошту постачальника на демо-стенді вказує лише учасник, що увійшов за особистим посиланням. Для показу впишіть адресу на example.com');
 }
+
+/** Налаштування, яких немає в контракті: змінюються лише в коді. */
+const INTERNAL_SETTINGS = ['office_hours_from', 'office_hours_to', 'hold_reminder_days_before'];
 
 const ROOM_PATCH_FIELDS = ['status', 'maintenance_from', 'maintenance_to', 'maintenance_note', 'buffer_before_min', 'buffer_after_min', 'max_parallel', 'description', 'capacity'];
 

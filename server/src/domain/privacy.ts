@@ -4,7 +4,10 @@ import { parse, type Db } from '../db/db.ts';
 
 const PERSON = 'Учасник стенду';
 const CONTACT = 'приховано';
-const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const APOSTROPHES = /&#39;|['’ʼ‘`´]/g;
+/** Одне ім'я пишуть по-різному: інший апостроф, подвійний пробіл, екранований HTML. */
+const norm = (s: string) => s.trim().toLowerCase().replace(APOSTROPHES, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ');
+const pattern = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/&/g, '&(?:amp;)?').replace(/'/g, "(?:&#39;|['’ʼ‘`´])").replace(/ /g, '\\s+');
 
 interface Contact { name?: string | null; email?: string | null; phone?: string | null }
 
@@ -57,14 +60,14 @@ export function peopleMask(db: Db): <T>(value: T) => T {
   const subst = new Map<string, string>();
   for (const p of people) {
     for (const [v, to] of [[p.name, PERSON], [p.email, CONTACT], [p.phone, CONTACT]] as const)
-      if (v && v.trim().length >= 3) subst.set(v.trim().toLowerCase(), to);
+      if (v && v.trim().length >= 3) subst.set(norm(v), to);
   }
-  for (const p of past) if (!subst.has(p.value.toLowerCase())) subst.set(p.value.toLowerCase(), p.kind === 'name' ? PERSON : CONTACT);
+  for (const p of past) if (!subst.has(norm(p.value))) subst.set(norm(p.value), p.kind === 'name' ? PERSON : CONTACT);
   if (!subst.size) return (v) => v;
-  const alt = [...subst.keys()].sort((a, b) => b.length - a.length).map(esc).join('|');
+  const alt = [...subst.keys()].sort((a, b) => b.length - a.length).map(pattern).join('|');
   const re = new RegExp(`(?<![\\p{L}\\p{N}])(?:${alt})(?![\\p{L}\\p{N}])`, 'giu');
   const walk = (v: unknown): unknown => {
-    if (typeof v === 'string') return v.replace(re, (m) => subst.get(m.toLowerCase()) ?? CONTACT);
+    if (typeof v === 'string') return v.replace(re, (m) => subst.get(norm(m)) ?? CONTACT);
     if (Array.isArray(v)) return v.map(walk);
     if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
     return v;

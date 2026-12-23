@@ -361,7 +361,7 @@ paths:
         - { name: needs_action, in: query, description: Черга адміністратора — на погодженні, резерви до перевірки, запити на зміну, schema: { type: boolean } }
         - { name: q, in: query, schema: { type: string } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
-        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, maximum: 1000000, default: 0 } }
       responses:
         '200':
           description: OK
@@ -667,7 +667,7 @@ paths:
       summary: Позначити прочитаними (ids або всі)
       requestBody:
         required: true
-        content: { application/json: { schema: { type: object, properties: { ids: { type: array, items: { type: string } }, all: { type: boolean } } } } }
+        content: { application/json: { schema: { type: object, properties: { ids: { type: array, maxItems: 200, items: { type: string } }, all: { type: boolean } } } } }
       responses:
         '204': { description: OK }
 
@@ -776,7 +776,7 @@ paths:
         - { name: from, in: query, schema: { type: string, format: date } }
         - { name: to, in: query, schema: { type: string, format: date } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
-        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, maximum: 1000000, default: 0 } }
       responses:
         '200':
           description: OK
@@ -1144,7 +1144,7 @@ components:
         unit: { type: string, enum: [per_person, per_hour, per_item, fixed] }
         pack_label: { type: [string, 'null'], maxLength: 60 }
         min_lead_working_days: { type: integer, minimum: 0, maximum: 30 }
-        suggest_with: { type: array, items: { type: string } }
+        suggest_with: { type: array, maxItems: 30, items: { type: string } }
         visible_to_customer: { type: boolean }
         is_active: { type: boolean }
     CateringZone:
@@ -1217,7 +1217,7 @@ components:
         buffer_after_min: { type: [integer, 'null'], minimum: 0, maximum: 240 }
         max_parallel: { type: integer, minimum: 1, maximum: 10 }
         description: { type: [string, 'null'] }
-        capacity: { type: integer, minimum: 1 }
+        capacity: { type: integer, minimum: 1, maximum: 1000 }
     EquipmentStatus: { type: string, enum: [working, reported, repair, awaiting_parts, written_off] }
     EquipmentItem:
       type: object
@@ -1273,7 +1273,7 @@ components:
       required: [name]
       properties:
         name: { type: string }
-        quantity: { type: [integer, 'null'] }
+        quantity: { type: [integer, 'null'], maximum: 10000 }
         serve_at: { type: [string, 'null'] }
         until: { type: [string, 'null'], description: 'Кінець кава-паузи чи обіду' }
         place: { type: [string, 'null'], description: 'Зона харчування' }
@@ -1655,6 +1655,7 @@ components:
         is_active: { type: boolean }
     Settings:
       type: object
+      additionalProperties: false
       properties:
         buffer_before_default_min: { type: integer, minimum: 0, maximum: 240 }
         buffer_after_default_min: { type: integer, minimum: 0, maximum: 240 }
@@ -1857,18 +1858,18 @@ components:
       properties:
         full_name: { type: string, minLength: 2 }
         email: { type: string, format: email }
-        roles: { type: array, items: { $ref: '#/components/schemas/Role' } }
+        roles: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/Role' } }
         company_id: { type: [string, 'null'] }
-        service_type_codes: { type: array, items: { type: string } }
+        service_type_codes: { type: array, maxItems: 20, items: { type: string } }
         position: { type: [string, 'null'] }
     ParticipantPatch:
       type: object
       properties:
         full_name: { type: string, minLength: 2 }
         email: { type: string, format: email }
-        roles: { type: array, items: { $ref: '#/components/schemas/Role' } }
+        roles: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/Role' } }
         company_id: { type: [string, 'null'] }
-        service_type_codes: { type: array, items: { type: string } }
+        service_type_codes: { type: array, maxItems: 20, items: { type: string } }
         position: { type: [string, 'null'] }
         is_active: { type: boolean }
     Participant:
