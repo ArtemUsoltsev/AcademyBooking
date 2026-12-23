@@ -18,7 +18,7 @@
 
 1. На сервері: `.env` за зразком `deploy/env.example`, `chmod 600`.
 2. `sh deploy/deploy.sh` з ПК (Git Bash, з кореня репозиторію): копіює код, збирає образ (у збірці тести), запускає, перевіряє `healthz`. Порожня база заповнюється демо-даними сама.
-3. nginx: спершу `deploy/nginx-booking-limits.conf` → `/etc/nginx/conf.d/booking-limits.conf` (зони обмеження частоти), потім блок у `/etc/nginx/sites-available/games` (копія сайту до зміни — `games.bak-<дата>`), `nginx -t`, `systemctl reload nginx`. Обмеження частоти додано 2026-12-23, на сервері ще не застосовано.
+3. nginx: спершу `deploy/nginx-booking-limits.conf` → `/etc/nginx/conf.d/booking-limits.conf` (зони обмеження частоти), потім блок у `/etc/nginx/sites-available/games` (копія сайту до зміни — `games.bak-<дата>`), `nginx -t`, `systemctl reload nginx`. Обмеження частоти діє з 2026-12-23, копія сайту до нього — `games.bak-2026-12-23`.
 4. cron root: `37 * * * * /root/academybooking/deploy/backup.sh >> /var/log/academybooking-backup.log 2>&1`.
 5. ServerHub: запис у `services.yml`.
 6. Перший адміністратор стенду: файл `/srv/academybooking-data/people.json` (лише на сервері), потім
