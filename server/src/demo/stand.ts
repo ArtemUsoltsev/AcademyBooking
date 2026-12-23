@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { json, newId, type Db } from '../db/db.ts';
 import { ROLE_LABELS, ROLES, SYSTEM_ACTOR, type Actor, type Role } from '../domain/access.ts';
 import { roleInText } from '../domain/text.ts';
-import { createAccessLink } from '../domain/auth.ts';
+import { createAccessLink, revokeAccess } from '../domain/auth.ts';
+import { rememberContact } from '../domain/privacy.ts';
 import { ApiError, notFound } from '../domain/errors.ts';
 import { audit } from '../domain/journal.ts';
 import { notifyUsers } from '../domain/notify.ts';
@@ -16,7 +17,7 @@ import { seedReference } from './reference.ts';
 export type ResetMode = 'regenerate' | 'keep_participants' | 'full';
 export const RESET_CONFIRM = 'ОЧИСТИТИ';
 
-const OPERATIONAL = ['notifications', 'booking_events', 'audit', 'service_requests', 'change_requests', 'booking_slots', 'bookings', 'issue_reports', 'delegations'];
+const OPERATIONAL = ['private_contacts', 'notifications', 'booking_events', 'audit', 'service_requests', 'change_requests', 'booking_slots', 'bookings', 'issue_reports', 'delegations'];
 const REFERENCE = ['suppliers', 'catering_zones', 'approval_rules', 'equipment_items', 'equipment_types', 'service_items', 'service_types', 'cancellation_reasons', 'room_layouts', 'room_relations', 'rooms', 'settings', 'work_calendar'];
 
 export const isEmpty = (db: Db) => !db.get('SELECT 1 FROM rooms LIMIT 1');
@@ -65,7 +66,7 @@ export function resetStand(db: Db, mode: ResetMode, backupDir: string, actor?: A
       for (const t of OPERATIONAL) db.run(`DELETE FROM ${t}`);
       for (const t of REFERENCE) db.run(`DELETE FROM ${t}`);
       db.run(`DELETE FROM companies`);
-      db.run(`DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE kind <> 'participant')`);
+      db.run(`DELETE FROM sessions WHERE via = 'email_link' OR user_id IN (SELECT id FROM users WHERE kind <> 'participant')`);
       db.run(`DELETE FROM access_links WHERE purpose = 'provider' OR user_id IN (SELECT id FROM users WHERE kind <> 'participant')`);
       db.run(`DELETE FROM user_roles WHERE user_id IN (SELECT id FROM users WHERE kind <> 'participant')`);
       db.run(`DELETE FROM users WHERE kind <> 'participant'`);
@@ -81,7 +82,8 @@ export function resetStand(db: Db, mode: ResetMode, backupDir: string, actor?: A
   }
   const generated = mode === 'regenerate' ? db.tx(() => generateDemoData(db)) : null;
   const labels = { regenerate: 'Демо-дані згенеровано заново', keep_participants: 'Стенд очищено, учасники збережені', full: 'Стенд очищено повністю' };
-  if (actor && mode !== 'full') audit(db, actor, { category: 'demo', action: 'reset', entityType: 'stand', summary: `${labels[mode]}. Резервна копія: ${file.split(/[\\/]/).pop()}` });
+  // після повного очищення людини, що його запустила, в базі вже немає: запис лишаємо від імені системи
+  if (actor) audit(db, mode === 'full' ? SYSTEM_ACTOR : actor, { category: 'demo', action: 'reset', entityType: 'stand', summary: `${labels[mode]}. Резервна копія: ${file.split(/[\\/]/).pop()}` });
   return { backup: file.split(/[\\/]/).pop(), generated };
 }
 
@@ -111,21 +113,25 @@ export function upsertParticipant(db: Db, p: ParticipantInput, actor?: Actor, id
   return db.tx(() => {
     const email = p.email?.trim().toLowerCase();
     const existing = id
-      ? db.get<{ id: string; kind: string }>('SELECT id, kind FROM users WHERE id = $id', { id })
-      : db.get<{ id: string; kind: string }>(`SELECT id, kind FROM users WHERE lower(email) = $e AND kind = 'participant'`, { e: email });
+      ? db.get<{ id: string; kind: string; full_name: string; email: string }>('SELECT id, kind, full_name, email FROM users WHERE id = $id', { id })
+      : db.get<{ id: string; kind: string; full_name: string; email: string }>(`SELECT id, kind, full_name, email FROM users WHERE lower(email) = $e AND kind = 'participant'`, { e: email });
     if (id && (!existing || existing.kind !== 'participant')) throw notFound('Учасника');
     const uid = existing?.id ?? `p-${newId()}`;
     const row = {
       full_name: p.full_name, email, position: p.position ?? null, company_id: p.company_id ?? 'co-academy',
       service_type_codes_json: json(p.service_type_codes ?? []), is_active: p.is_active ?? true,
     };
+    if (existing) rememberContact(db, { name: existing.full_name, email: existing.email }); // колишнє ім'я лишається в текстах заявок і листів
     if (existing) db.update('users', uid, Object.fromEntries(Object.entries(row).filter(([k]) => k in p || k === 'email' && !!email)));
     else db.insert('users', { id: uid, ...row, kind: 'participant', created_at: nowIso() });
     if (p.roles) {
       db.run('DELETE FROM user_roles WHERE user_id = $u', { u: uid });
       for (const r of new Set(p.roles)) db.insert('user_roles', { user_id: uid, role: r });
       db.run('DELETE FROM sessions WHERE user_id = $u AND active_role NOT IN (SELECT role FROM user_roles WHERE user_id = $u)', { u: uid });
+      if (!p.roles.includes('provider')) revokeAccess(db, uid);
     }
+    // вимкнений учасник, якого згодом увімкнуть, заходить за новим посиланням, а не за давньою сесією
+    if (p.is_active === false) revokeAccess(db, uid, { all: true });
     if (actor) audit(db, actor, { category: 'demo', action: existing ? 'participant_updated' : 'participant_created', entityType: 'user', entityId: uid, summary: `${existing ? 'Змінено' : 'Додано'} учасника стенду ${p.full_name ?? ''}: ${(p.roles ?? []).map((r) => roleInText(ROLE_LABELS[r] ?? r)).join(', ') || 'ролі без змін'}` });
     return uid;
   });
@@ -139,7 +145,7 @@ export function importPeople(db: Db, file: string) {
 }
 
 /** Нове особисте посилання (старе перестає діяти). За бажанням — лист-запрошення. */
-export function inviteParticipant(db: Db, userId: string, publicUrl: string, sendMail: boolean, actor?: Actor) {
+export function inviteParticipant(db: Db, userId: string, publicUrl: string, sendMail: boolean, actor?: Actor, keepSession?: string) {
   const u = db.get<{ id: string; kind: string; full_name: string }>('SELECT id, kind, full_name FROM users WHERE id = $id', { id: userId });
   if (!u || u.kind !== 'participant') throw notFound('Учасника');
   if (sendMail) {
@@ -153,7 +159,9 @@ export function inviteParticipant(db: Db, userId: string, publicUrl: string, sen
     if (actor) audit(db, actor, { category: 'demo', action: 'invite_queued', entityType: 'user', entityId: userId, summary: 'Поставлено в чергу лист-запрошення' });
     return { url: null, queued: true };
   }
-  const token = createAccessLink(db, userId, 'invite');
+  // нове посилання закриває все, що було видано раніше: входи за старим і посилання з листів служби
+  revokeAccess(db, userId);
+  const token = createAccessLink(db, userId, 'invite', { keepSession });
   if (actor) audit(db, actor, { category: 'demo', action: 'invite_created', entityType: 'user', entityId: userId, summary: 'Створено нове особисте посилання' });
   return { url: `${publicUrl.replace(/\/$/, '')}/i/${token}`, queued: false };
 }

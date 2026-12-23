@@ -14,6 +14,7 @@ import { Link, useBlocker, useNavigate, useParams, useSearchParams } from 'react
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { DateTime } from 'luxon';
 import { api, ApiError, call, type S } from '../api/client';
+import { wizardKey } from '../lib/wizardStore';
 import { isAdminLike, useInvalidate, useMe, useReference, useRooms } from '../api/queries';
 import { useSettings } from '../features/actions';
 import { itemQty } from '../features/BookingLine';
@@ -47,10 +48,13 @@ const SAFE = ['title', 'notes', 'responsible', 'dietary_notes', 'layout_note', '
 /** Служби, яким час подачі не потрібен: канцелярію й прибирання роблять до заходу. */
 const NO_TIME = ['cleaning', 'stationery'];
 const MAX_PEOPLE = 500;
+/** Сервер приймає дати в межах двох років: рік з п'яти цифр, набраний у полі, — помилка, а не дата. */
+const lastDay = () => nowKyiv().plus({ years: 2 }).toISODate()!;
+const goodDate = (d: string) => /^\d{4}-\d\d-\d\d$/.test(d) && DateTime.fromISO(d).isValid && d <= lastDay();
 /** Блокування, які виправляють на кроці «Послуги»; решта — на «Коли і де». */
 const stepOfCode = (code: string) => (code.startsWith('MEAL') || code.startsWith('SERVICE') ? 2 : 1);
 
-function addWorkingDays(d: DateTime, n: number) { let x = d; let k = Math.abs(n); const dir = Math.sign(n) || 1; while (k > 0) { x = x.plus({ days: dir }); if (x.weekday <= 5) k--; } return x; }
+function addWorkingDays(d: DateTime, n: number) { let x = d; let k = Math.abs(n); const dir = Math.sign(n) || 1; while (k > 0 && x.isValid) { x = x.plus({ days: dir }); if (x.weekday <= 5) k--; } return x; }
 function nextWorkday(d: DateTime) { let x = d; while (x.weekday > 5) x = x.plus({ days: 1 }); return x; }
 
 function emptyForm(me: S['Me'], sp: URLSearchParams): Form {
@@ -80,7 +84,7 @@ function fromDetail(b: S['BookingDetail']): Form {
 
 function toInput(f: Form, ref?: S['Reference']): S['BookingFields'] {
   const kind = ref?.companies.find((c) => c.id === f.company_id)?.kind === 'external' ? 'external' : 'internal';
-  const firstDate = f.slots.map((s) => s.date).filter(Boolean).sort()[0]; // дні могли додати не по порядку
+  const firstDate = f.slots.map((s) => s.date).filter(goodDate).sort()[0]; // дні могли додати не по порядку
   return {
     title: f.title.trim(), event_kind: kind, event_format: f.event_format || undefined, company_id: f.company_id || null,
     responsible: { name: f.resp_name.trim(), email: f.resp_email.trim() || null, phone: f.resp_phone.trim() || null },
@@ -92,15 +96,14 @@ function toInput(f: Form, ref?: S['Reference']): S['BookingFields'] {
     })),
     dietary_notes: f.dietary_notes.trim() || null, notes: f.notes.trim() || null,
     room_keep: f.room_keep && f.slots.some((s) => s.room_id && s.room_id !== ANY_ROOM),
-    slots: f.slots.filter((s) => s.room_id && s.date && s.start && s.end).map((s) => ({ room_id: s.room_id === ANY_ROOM ? null : s.room_id, start_at: toIso(s.date, s.start), end_at: toIso(s.date, s.end) })),
+    slots: f.slots.filter((s) => s.room_id && goodDate(s.date) && s.start && s.end).map((s) => ({ room_id: s.room_id === ANY_ROOM ? null : s.room_id, start_at: toIso(s.date, s.start), end_at: toIso(s.date, s.end) })),
   };
 }
 
-const storageKey = (id?: string) => `ab-wizard:${id ?? 'new'}`;
 /** Чернетка, яку вже створила невдала спроба надіслати: наступна спроба оновлює її, а не заводить ще одну. */
 const draftKey = (storage: string) => `${storage}:draft`;
-function readStored(id?: string): Form | null {
-  try { const v = sessionStorage.getItem(storageKey(id)); return v ? JSON.parse(v) as Form : null; } catch { return null; }
+function readStored(key: string): Form | null {
+  try { const v = sessionStorage.getItem(key); return v ? JSON.parse(v) as Form : null; } catch { return null; }
 }
 
 export function NewBooking() {
@@ -117,16 +120,17 @@ export function NewBooking() {
     if (form || !me.data) return;
     if (id && !existing.data) return;
     const initial = id ? fromDetail(existing.data!) : emptyForm(me.data, sp);
-    const stored = readStored(id);
+    const stored = readStored(wizardKey(me.data.user.id, id));
     setBase(JSON.stringify(initial));
     setForm(stored ?? initial);
     setRestored(!!stored && JSON.stringify(stored) !== JSON.stringify(initial));
   }, [form, me.data, id, existing.data, sp]);
 
   if (!me.data || !ref.data || !rooms.data || !form) return <div className="page"><PageHead title={id ? 'Зміна заявки' : 'Нова заявка'} /><ErrorNotice error={existing.error} /><Skeleton rows={8} /></div>;
+  const storage = wizardKey(me.data.user.id, id);
   return (
-    <Wizard me={me.data} refd={ref.data} rooms={rooms.data} form={form} setForm={setForm} booking={existing.data} base={base} storage={storageKey(id)}
-      restored={restored} onRestart={() => { sessionStorage.removeItem(storageKey(id)); sessionStorage.removeItem(draftKey(storageKey(id))); setRestored(false); setForm(JSON.parse(base) as Form); }} />
+    <Wizard me={me.data} refd={ref.data} rooms={rooms.data} form={form} setForm={setForm} booking={existing.data} base={base} storage={storage}
+      restored={restored} onRestart={() => { sessionStorage.removeItem(storage); sessionStorage.removeItem(draftKey(storage)); setRestored(false); setForm(JSON.parse(base) as Form); }} />
   );
 }
 
@@ -165,7 +169,8 @@ function Wizard({ me, refd, rooms, form, setForm, booking, base, storage, restor
     window.addEventListener('beforeunload', h);
     return () => window.removeEventListener('beforeunload', h);
   }, [dirty]);
-  const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && !leaving.current && currentLocation.pathname !== nextLocation.pathname);
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => // вихід уже підтверджено в шапці, а введене стерто: питати вдруге нема про що
+    dirty && !leaving.current && nextLocation.pathname !== '/vhid' && currentLocation.pathname !== nextLocation.pathname);
   const done = () => { leaving.current = true; sessionStorage.removeItem(storage); sessionStorage.removeItem(draftKey(storage)); };
 
   // Перевірка на бекенді: правила, конфлікти, «що далі». Без дебаунсу не потрібна: змінюється лише при зміні форми, кеш за вмістом.
@@ -190,7 +195,7 @@ function Wizard({ me, refd, rooms, form, setForm, booking, base, storage, restor
     resp: !form.resp_name.trim() ? 'Вкажіть, хто відповідає за захід на місці.' : null,
     participants: form.participants < 1 ? 'Вкажіть, скільки учасників прийде.' : null,
   };
-  const timeErrs = form.slots.map((s) => (s.start >= s.end ? 'Кінець має бути пізніше за початок.' : null));
+  const timeErrs = form.slots.map((s) => (!goodDate(s.date) ? 'Вкажіть дату в межах двох років від сьогодні.' : s.start >= s.end ? 'Кінець має бути пізніше за початок.' : null));
   const roomErrs = form.slots.map((s) => (!s.room_id ? 'Оберіть зал або доручіть вибір адміністратору.' : null));
   const mealErrs: Record<string, string> = Object.fromEntries(Object.entries(form.items)
     .filter(([id, s]) => refd.service_items.find((i) => i.id === id)?.meal_kind && !s.time)
@@ -500,11 +505,11 @@ function StepWhen({ form, upd, rooms, refd, active, setActive, pickRef, timeErrs
               <div key={i} className={cx('slot', i === idx && many && 'is-active')} onClick={() => setActive(i)}>
                 <div className="slot__fields">
                   <span className="slot__n ab-num" aria-hidden>{i + 1}</span>
-                  <label className="ab-input"><span className="sr-only">День {i + 1}, дата</span><input type="date" min={today} value={s.date} onChange={(e) => setSlot(i, { date: e.target.value })} /></label>
+                  <label className={cx('ab-input', !goodDate(s.date) && 'ab-input--invalid')}><span className="sr-only">День {i + 1}, дата</span><input type="date" aria-invalid={!goodDate(s.date) || undefined} aria-describedby={!goodDate(s.date) ? `slot-err-${i}` : undefined} min={today} max={lastDay()} value={s.date} onChange={(e) => setSlot(i, { date: e.target.value })} /></label>
                   <label className="ab-input"><span className="sr-only">День {i + 1}, початок</span><select value={s.start} onChange={(e) => setStart(i, e.target.value)}>{TIMES.map((t) => <option key={t}>{t}</option>)}</select></label>
                   <span aria-hidden>–</span>
-                  <label className={cx('ab-input', timeErrs[i] && 'ab-input--invalid')}><span className="sr-only">День {i + 1}, кінець</span>
-                    <select value={s.end} onChange={(e) => setSlot(i, { end: e.target.value })} aria-invalid={!!timeErrs[i] || undefined} aria-describedby={err ? `slot-err-${i}` : undefined}>{TIMES.map((t) => <option key={t}>{t}</option>)}</select>
+                  <label className={cx('ab-input', timeErrs[i] && goodDate(s.date) && 'ab-input--invalid')}><span className="sr-only">День {i + 1}, кінець</span>
+                    <select value={s.end} onChange={(e) => setSlot(i, { end: e.target.value })} aria-invalid={(!!timeErrs[i] && goodDate(s.date)) || undefined} aria-describedby={err ? `slot-err-${i}` : undefined}>{TIMES.map((t) => <option key={t}>{t}</option>)}</select>
                   </label>
                   <span className={cx('slot__room', !room && 'muted')}>{s.room_id === ANY_ROOM ? 'зал підбере адміністратор' : room ? room.name : 'зал не обрано'}</span>
                   {many && (
@@ -533,7 +538,7 @@ function StepWhen({ form, upd, rooms, refd, active, setActive, pickRef, timeErrs
         {check?.after_hours && <Notice tone="info" icon="clock" title="Захід виходить за робочий час">Охорону і чергового на цей час замовить адміністратор: ви побачите це в заявці.</Notice>}
         <p className="muted small" aria-live="polite">{checking ? 'Перевіряємо зали і час…' : ''}</p>
       </Panel>
-      {slot && <RoomPicker slot={slot} idx={idx} many={many} form={form} rooms={rooms} zoneRooms={zoneRooms} excludeId={excludeId} headingRef={pickRef} onPick={(room_id) => setSlot(idx, { room_id })}
+      {slot && goodDate(slot.date) && <RoomPicker slot={slot} idx={idx} many={many} form={form} rooms={rooms} zoneRooms={zoneRooms} excludeId={excludeId} headingRef={pickRef} onPick={(room_id) => setSlot(idx, { room_id })}
         onAddRequired={(room_id) => { upd({ slots: [...form.slots, { ...slot, room_id }] }); }} />}
     </div>
   );
@@ -570,7 +575,7 @@ function RoomPicker({ slot, idx, many, form, rooms, zoneRooms, excludeId, headin
   const cal = useQuery({
     queryKey: ['calendar', day.toISO(), day.plus({ days: 1 }).toISO()],
     queryFn: () => call(api.GET('/calendar', { params: { query: { from: day.toUTC().toISO()!, to: day.plus({ days: 1 }).toUTC().toISO()! } } })),
-    enabled: !!slot.date,
+    enabled: goodDate(slot.date),
   });
   const start = toIso(slot.date, slot.start), end = toIso(slot.date, slot.end);
   const fit = (r: S['Room']) => {
@@ -849,7 +854,7 @@ function StepReview({ form, upd, refd, rooms, admin, mode, check, checking, reas
           </label>
           {form.hold && (
             <Field label="Резерв до" hint="Служби не отримають запитів, доки резерв не підтвердите.">
-              {(id) => <div className="ab-input field-narrow"><input id={id} type="date" value={form.hold_until} onChange={(e) => upd({ hold_until: e.target.value })} /></div>}
+              {(id) => <div className="ab-input field-narrow"><input id={id} type="date" min={nowKyiv().toISODate()!} max={lastDay()} value={form.hold_until} onChange={(e) => upd({ hold_until: e.target.value })} /></div>}
             </Field>
           )}
         </Panel>

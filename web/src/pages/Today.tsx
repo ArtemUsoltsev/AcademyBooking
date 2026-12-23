@@ -6,8 +6,8 @@ import { api, call, type S } from '../api/client';
 import { can, useInvalidate, useMe } from '../api/queries';
 import { BookingLine } from '../features/BookingLine';
 import { MealsPanel } from '../features/MealsPanel';
-import { CancelDialog, HoldDialog, RejectDialog, WarningsConfirm, useApprove } from '../features/actions';
-import { hm, kyiv, nowKyiv, people, plural, relative, quote } from '../lib/format';
+import { CancelDialog, RejectDialog, WarningsConfirm, useApprove } from '../features/actions';
+import { dm, hm, kyiv, nowKyiv, people, plural, relative, quote } from '../lib/format';
 import { announce } from '../ui/feedback';
 import { Btn, Empty, ErrorNotice, Icon, PageHead, Panel, Skeleton, StatusBadge, cx } from '../ui/ui';
 
@@ -216,24 +216,33 @@ function ServicesPanel({ problems, escalations, loading }: { problems: S['Task']
 }
 
 function HoldsPanel({ holds }: { holds: S['BookingSummary'][] }) {
-  const [dlg, setDlg] = useState<S['BookingSummary'] | null>(null);
   if (!holds.length) return null;
   return (
     <Panel title="Резерви спливають до завтра">
       <ul className="mini-list">
-        {holds.map((b) => (
-          <li key={b.id}>
-            <StatusBadge b={b} />
-            <div>
-              <Link to={`/bookings/${b.id}`}><b>{b.title}</b></Link>
-              <small>{b.company?.short_name} · спливає {relative(b.hold_until)}</small>
-            </div>
-            <Btn size="sm" kind="ghost" aria-label={`Продовжити резерв ${quote(b.title)}`} onClick={() => setDlg(b)}>Продовжити</Btn>
-          </li>
-        ))}
+        {holds.map((b) => <HoldRow key={b.id} b={b} />)}
       </ul>
-      {dlg && <HoldDialog booking={dlg} open onClose={() => setDlg(null)} />}
     </Panel>
+  );
+}
+
+function HoldRow({ b }: { b: S['BookingSummary'] }) {
+  const inv = useInvalidate();
+  const extend = useMutation({
+    mutationFn: () => call(api.POST('/bookings/{id}/extend-hold', { params: { path: { id: b.id } } })),
+    // рядок зникне зі списку: фокус — на заголовок черги, а не на <body>
+    onSuccess: (n) => { announce(`Резерв продовжено до ${dm(n.hold_until)}: ${quote(b.title)}`); inv(); document.getElementById('queue-head')?.focus(); },
+  });
+  return (
+    <li>
+      <StatusBadge b={b} />
+      <div>
+        <Link to={`/bookings/${b.id}`}><b>{b.title}</b></Link>
+        <small>{b.company?.short_name} · спливає {relative(b.hold_until)}</small>
+        <ErrorNotice error={extend.error} />
+      </div>
+      <Btn size="sm" kind="ghost" busy={extend.isPending} aria-label={`Продовжити резерв ${quote(b.title)}`} onClick={() => extend.mutate()}>Продовжити резерв</Btn>
+    </li>
   );
 }
 

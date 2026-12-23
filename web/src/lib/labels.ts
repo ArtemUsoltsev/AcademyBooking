@@ -71,4 +71,7 @@ export const FIELD: Record<string, string> = {
   dietary_notes: 'Харчові обмеження',
   responsible: 'Відповідальна особа',
   event_format: 'Формат',
+  event_kind: 'Вид заходу',
+  company_id: 'Компанія',
+  room_keep: 'Не переносити в інший зал',
 };

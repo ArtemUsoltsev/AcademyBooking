@@ -2,10 +2,12 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { extname, join, normalize } from 'node:path';
 import { Hono, type Context } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import type { Db } from './db/db.ts';
 import { actorFromSession, SESSION_COOKIE } from './domain/auth.ts';
 import { ApiError } from './domain/errors.ts';
+import { MAX_BODY_BYTES } from './domain/limits.ts';
 import { check, contractText, operations } from './http/contract.ts';
 import { peopleMask } from './domain/privacy.ts';
 import { FileResult, handlers, hidesPeople, type AppConfig, type Ctx } from './http/handlers.ts';
@@ -15,6 +17,12 @@ const LOGIN = ['loginGuest', 'loginInvite', 'loginLink'];
 export function missingHandlers() {
   return operations().map((o) => o.id).filter((id) => !handlers[id]);
 }
+
+// Лише власні скрипти й запити; фото залів — з сайту Академії; вбудовані стилі потрібні листам у «Скриньці демо» (рамка srcdoc успадковує ці правила)
+const CSP = [
+  "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: https://academydtek.com", "font-src 'self'",
+  "connect-src 'self'", "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'self'",
+].join('; ');
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png',
@@ -32,7 +40,7 @@ export function createApp(db: Db, cfg: AppConfig, webDir?: string) {
     if (err instanceof SyntaxError) return c.json({ code: 'bad_json', message: 'Тіло запиту — некоректний JSON' }, 400);
     // запасна сітка: посилання на неіснуючий запис чи порушене обмеження бази — це помилка запиту, а не сервера
     const msg = String((err as Error)?.message ?? '');
-    if ((err as { code?: string })?.code === 'ERR_SQLITE_ERROR' && /FOREIGN KEY|CHECK constraint|UNIQUE constraint/.test(msg))
+    if ((err as { code?: string })?.code === 'ERR_SQLITE_ERROR' && /FOREIGN KEY|CHECK constraint|UNIQUE constraint|NOT NULL constraint/.test(msg))
       return c.json({ code: 'bad_reference', message: /UNIQUE/.test(msg) ? 'Такий запис уже є' : 'Дані запиту посилаються на запис, якого немає, або мають неприпустиме значення' }, 400);
     console.error(err);
     return c.json({ code: 'internal', message: 'Внутрішня помилка сервера' }, 500);
@@ -44,10 +52,22 @@ export function createApp(db: Db, cfg: AppConfig, webDir?: string) {
     c.header('Referrer-Policy', 'no-referrer');
     c.header('X-Content-Type-Options', 'nosniff');
     c.header('X-Robots-Tag', 'noindex, nofollow');
+    c.header('X-Frame-Options', 'SAMEORIGIN');
+    c.header('Content-Security-Policy', CSP);
   });
+  app.use(`${api}/*`, bodyLimit({ maxSize: MAX_BODY_BYTES, onError: (c) => c.json({ code: 'body_too_large', message: 'Запит завеликий. Скоротіть текст або кількість днів і позицій' }, 413) }));
 
   app.get(`${api}/openapi.yaml`, (c) => c.body(contractText, 200, { 'content-type': 'text/yaml; charset=utf-8' }));
-  app.get(`${base}/healthz`, (c) => c.json({ ok: true }));
+  // справний — це коли відповідає й база: без неї застосунок лише віддає сторінки
+  app.get(`${base}/healthz`, (c) => {
+    try {
+      db.get('SELECT COUNT(*) AS n FROM rooms');
+      return c.json({ ok: true });
+    } catch (e) {
+      console.error('Перевірка стану: база не відповідає —', (e as Error).message);
+      return c.json({ ok: false }, 503);
+    }
+  });
 
   for (const op of operations()) {
     const handler = handlers[op.id];
@@ -95,7 +115,12 @@ export function createApp(db: Db, cfg: AppConfig, webDir?: string) {
   app.get(`${base}/*`, (c) => {
     if (!webDir || !existsSync(join(webDir, 'index.html')))
       return c.text('AcademyBooking: API працює, інтерфейс не зібрано (npm run build -w web). Контракт: ' + `${api}/openapi.yaml`);
-    const rel = decodeURIComponent(c.req.path.slice(base.length)).replace(/^\/+/, '');
+    let rel: string;
+    try {
+      rel = decodeURIComponent(c.req.path.slice(base.length)).replace(/^\/+/, '');
+    } catch {
+      return c.text('Некоректна адреса', 400);
+    }
     const file = normalize(join(webDir, rel));
     if (rel && file.startsWith(normalize(webDir)) && existsSync(file) && extname(file))
       return c.body(readFileSync(file), 200, { 'content-type': MIME[extname(file)] ?? 'application/octet-stream', 'cache-control': rel.startsWith('assets/') ? 'public, max-age=31536000, immutable' : 'no-cache' });

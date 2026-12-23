@@ -29,7 +29,7 @@ export function periodBookings(db: Db, f: StatsFilter): BRow[] {
     `SELECT b.*, c.short_name AS company, c.kind AS company_kind, u.full_name AS author,
             (SELECT MIN(start_at) FROM booking_slots s WHERE s.booking_id = b.id) AS first_start
      FROM bookings b JOIN companies c ON c.id = b.company_id LEFT JOIN users u ON u.id = b.created_by
-     WHERE b.status <> 'draft'
+     WHERE b.status <> 'draft' AND NOT (b.status = 'cancelled' AND b.submitted_at IS NULL) -- видалена чернетка — не скасування
        AND (SELECT MIN(start_at) FROM booking_slots s WHERE s.booking_id = b.id) >= $from
        AND (SELECT MIN(start_at) FROM booking_slots s WHERE s.booking_id = b.id) < $to
        AND ($company IS NULL OR b.company_id = $company)

@@ -3,7 +3,9 @@ import { json, newId, parse, type Db } from '../db/db.ts';
 import { can, need, type Actor } from './access.ts';
 import { ApiError, badState, notFound } from './errors.ts';
 import { audit, bookingEvent } from './journal.ts';
+import { checkMoment, checkServeTimes, checkSlots } from './limits.ts';
 import { adminIds, customerIds, notifyUsers, providerIds } from './notify.ts';
+import { rememberTyped } from './privacy.ts';
 import { matchApprovalRules, Rules, type CheckResult, type SlotDraft } from './rules.ts';
 import { cancelAllForBooking, syncRequests } from './services.ts';
 import { getSettings } from './settings.ts';
@@ -51,8 +53,9 @@ const fmtWhen = (slots: { start_at: string; end_at: string }[]) => {
 const roomNames = (db: Db, slots: { room_id: string | null }[]) =>
   [...new Set(slots.map((s) => (s.room_id ? db.get<{ name: string }>('SELECT name FROM rooms WHERE id = $id', { id: s.room_id })?.name : 'зал підбере адміністратор')))].join(', ');
 
-/** Зал у слоті має існувати: інакше 400 з людським текстом, а не 500 з бази. */
+/** Зал у слоті має існувати, а дата — бути розумною: інакше 400 з людським текстом, а не 500 з бази чи вічний підрахунок. */
 function validateSlots(db: Db, slots: SlotDraft[] | undefined) {
+  checkSlots(slots);
   (slots ?? []).forEach((s, i) => {
     if (s.room_id && !db.get('SELECT 1 FROM rooms WHERE id = $id', { id: s.room_id }))
       throw new ApiError(400, 'room_not_found', `Зал для дня ${i + 1} не знайдено. Оберіть зал зі списку`);
@@ -95,7 +98,8 @@ export function changeLines(db: Db, b: BookingRow, oldSlots: { room_id: string |
 }
 
 /** Чи бачить людина деталі заходу (назва, контакти, послуги). */
-export function canSeeDetails(a: Actor, b: { company_id: string; created_by: string | null; responsible_user_id?: string | null }) {
+export function canSeeDetails(a: Actor, b: { company_id: string; created_by: string | null; responsible_user_id?: string | null; status?: string; submitted_at?: string | null }) {
+  if (b.status === 'draft' || (b.status === 'cancelled' && b.submitted_at === null)) return b.created_by === a.userId; // чернетку, і видалену, бачить лише автор, як і в списку
   return can(a, 'booking.view.all') || b.created_by === a.userId || b.responsible_user_id === a.userId ||
     (can(a, 'booking.view.own_company') && !!a.companyId && b.company_id === a.companyId);
 }
@@ -154,7 +158,10 @@ function fieldsFrom(db: Db, a: Actor, input: BookingInput, base?: BookingRow) {
     participants: input.participants ?? base?.participants,
   };
   if (!out.title) throw new ApiError(400, 'title_required', 'Вкажіть назву заходу');
-  if ('responsible' in input || !base) Object.assign(out, resolveResponsible(db, a, input.responsible));
+  if ('responsible' in input || !base) {
+    Object.assign(out, resolveResponsible(db, a, input.responsible));
+    rememberTyped(db, [a.userId, base?.created_by], input.responsible);
+  }
   for (const k of ['layout_type', 'layout_note', 'dietary_notes', 'notes', 'buffer_extension_min', 'buffer_extension_reason'] as const)
     if (k in input) out[k] = input[k] ?? null;
   if ('equipment' in input) out.equipment_json = json(input.equipment ?? []);
@@ -195,6 +202,7 @@ export function createBooking(db: Db, a: Actor, input: BookingInput): string {
     const now = nowIso();
     const id = newId();
     validateSlots(db, input.slots);
+    checkServeTimes(input.items);
     const f = fieldsFrom(db, a, input);
     db.insert('bookings', {
       id, number: nextNumber(db, now), status: 'draft', created_by: a.userId, created_at: now, updated_at: now,
@@ -219,6 +227,7 @@ export function updateBooking(db: Db, a: Actor, id: string, input: BookingInput 
       if (extra.length) throw new ApiError(409, 'change_request_required', 'Зал, час, кількість учасників і послуги погодженої заявки змінюються через запит на зміну', { fields: extra });
     }
     validateSlots(db, input.slots);
+    checkServeTimes(input.items);
     const rules = new Rules(db);
     const f = fieldsFrom(db, a, input, b);
     const oldSlots = opts.oldSlots ?? getSlots(db, id); // розміщення дня вже зняло зали зі слотів і передає, як було
@@ -271,6 +280,7 @@ export function submitBooking(db: Db, a: Actor, id: string, opts: { acknowledge_
     if (!b || !canSeeDetails(a, b)) throw notFound('Заявку');
     if (b.status !== 'draft') throw badState('Заявку вже надіслано: надіслати можна лише чернетку');
     if (!canManageOwn(a, b)) throw new ApiError(403, 'forbidden', 'Надіслати може автор або адміністратор');
+    checkMoment(opts.hold_until, 'Резерв');
     const slots = getSlots(db, id);
     // адміністратор, що підтверджує одразу, розводить конфлікти сам; решта подає і з конфліктом — він піде на погодження
     const direct = can(a, 'booking.auto_confirm_always');
@@ -370,6 +380,7 @@ export function holdBooking(db: Db, a: Actor, id: string, holdUntil?: string | n
     if (!b) throw notFound('Заявку');
     if (b.status !== 'pending') throw badState('Поставити резерв можна лише для заявки на погодженні');
     enforce(checkFor(db, b), true);
+    checkMoment(holdUntil, 'Резерв');
     const s = getSettings(db);
     const until = holdUntil ? new Date(holdUntil).toISOString() : atKyiv(new WorkCalendar(db).shiftWorkingDays(kyivDate(nowIso()), s.hold_default_working_days), '18:00');
     db.update('bookings', id, { status: 'tentative', hold_until: until, updated_at: nowIso() });
@@ -456,10 +467,20 @@ export function requestChange(db: Db, a: Actor, id: string, changes: BookingInpu
     if (!canManageOwn(a, b)) throw new ApiError(403, 'forbidden', 'Запит на зміну може подати замовник свого бізнесу');
     if (db.get(`SELECT 1 FROM change_requests WHERE booking_id = $b AND status = 'pending'`, { b: id }))
       throw badState('Уже є запит на зміну, що чекає рішення');
-    if (changes.slots) {
-      const res = checkFor(db, { ...b, participants: changes.participants ?? b.participants } as BookingRow, changes.slots, { started: getSlots(db, id) });
-      if (!res.ok) throw new ApiError(409, 'conflict', 'Новий зал або час недоступні', { violations: res.violations });
+    // ті самі межі, що й для прямої зміни: чужий бізнес і зовнішній захід через запит теж не проходять
+    if (!can(a, 'booking.create.any')) {
+      if (changes.event_kind && changes.event_kind !== b.event_kind) throw new ApiError(403, 'external_admin_only', 'Вид заходу змінює адміністратор');
+      if (changes.company_id && changes.company_id !== b.company_id) throw new ApiError(403, 'own_company_only', 'Передати захід іншому бізнесу може лише адміністратор');
     }
+    validateSlots(db, changes.slots);
+    checkServeTimes(changes.items);
+    if (changes.slots || changes.participants != null || changes.items || changes.equipment || 'layout_type' in changes) {
+      const now = getSlots(db, id);
+      const res = checkFor(db, { ...b, participants: changes.participants ?? b.participants, ...('layout_type' in changes ? { layout_type: changes.layout_type } : {}),
+        ...(changes.items ? { items_json: json(changes.items) } : {}), ...(changes.equipment ? { equipment_json: json(changes.equipment) } : {}) } as BookingRow, changes.slots ?? now, { started: now });
+      if (!res.ok) throw new ApiError(409, 'conflict', changes.slots ? 'Новий зал або час недоступні' : 'Таку зміну виконати не можна', { violations: res.violations });
+    }
+    rememberTyped(db, [a.userId, b.created_by], changes.responsible);
     const crId = newId();
     db.insert('change_requests', { id: crId, booking_id: id, requested_by: a.userId, requested_at: nowIso(), changes_json: json(changes), reason: reason ?? null });
     bookingEvent(db, a, id, 'change_requested', { firstStart: firstStart(db, id) });
@@ -473,7 +494,8 @@ export function requestChange(db: Db, a: Actor, id: string, changes: BookingInpu
   });
 }
 
-export function decideChange(db: Db, a: Actor, crId: string, approve: boolean, note?: string | null) {
+/** Погодження з попередженнями — лише після `acknowledged`: інакше 409 зі списком, як і під час погодження заявки. */
+export function decideChange(db: Db, a: Actor, crId: string, approve: boolean, note?: string | null, acknowledged = false) {
   need(a, 'booking.approve');
   return db.tx(() => {
     const cr = db.get<any>('SELECT * FROM change_requests WHERE id = $id', { id: crId });
@@ -481,7 +503,7 @@ export function decideChange(db: Db, a: Actor, crId: string, approve: boolean, n
     if (cr.status !== 'pending') throw badState('Запит уже розглянуто');
     const b = getBooking(db, cr.booking_id)!;
     // після погодження замовник отримує один лист «Зміну погоджено» з тим, що змінилось, а не два
-    const changed = approve ? updateBooking(db, a, cr.booking_id, { ...parse<BookingInput>(cr.changes_json, {} as BookingInput), acknowledge_warnings: true } as any, { notify: false }) : [];
+    const changed = approve ? updateBooking(db, a, cr.booking_id, { ...parse<BookingInput>(cr.changes_json, {} as BookingInput), acknowledge_warnings: acknowledged } as any, { notify: false }) : [];
     db.update('change_requests', crId, { status: approve ? 'approved' : 'rejected', decided_by: a.userId, decided_at: nowIso(), decision_note: note ?? null });
     audit(db, a, { category: 'booking', action: approve ? 'change_approved' : 'change_rejected', entityType: 'booking', entityId: b.id, summary: `Запит на зміну ${approve ? 'погоджено' : 'відхилено'}${note ? ': ' + note : ''}` });
     notifyUsers(db, a, [cr.requested_by], {

@@ -5,7 +5,7 @@ import type { Actor } from './access.ts';
 import { audit } from './journal.ts';
 import { adminIds, mayMail, notifyUsers, providerIds, realMailEnabled } from './notify.ts';
 import { getSettings } from './settings.ts';
-import { atKyiv, kyiv, kyivDate, nowIso, WorkCalendar } from './time.ts';
+import { addMinutes, atKyiv, kyiv, kyivDate, nowIso, WorkCalendar } from './time.ts';
 import { ApiError, badState, notFound } from './errors.ts';
 import { count, participantsText, quantityText, quote, REQUEST_STATE_WHY, seatsText } from './text.ts';
 
@@ -69,13 +69,14 @@ function schedule(db: Db, code: string, slots: SlotLike[], items: RequestItem[])
   return { st, send, changeDeadline };
 }
 
-function payload(db: Db, b: BookingLike, slots: SlotLike[], items: RequestItem[]) {
+/** `code` — служба: харчові обмеження (дані про здоров'я) отримує лише кейтеринг. */
+function payload(db: Db, code: string, b: BookingLike, slots: SlotLike[], items: RequestItem[]) {
   return {
     booking_number: b.number,
     title: b.title,
     participants: b.participants,
     layout: layoutName(b.layout_type),
-    dietary_notes: b.dietary_notes,
+    ...(code === 'catering' ? { dietary_notes: b.dietary_notes } : {}),
     notes: b.notes,
     responsible: { name: b.responsible_name, phone: b.responsible_phone },
     slots: slots.map((s) => ({ room: s.room_id ? db.get<{ name: string }>('SELECT name FROM rooms WHERE id = $id', { id: s.room_id })?.name : 'зал підбере адміністратор', start_at: s.start_at, end_at: s.end_at })),
@@ -96,8 +97,11 @@ export const describeItems = (db: Db, code: string | null, items: RequestItem[])
 const hm = (iso: string) => kyiv(iso).toFormat('HH:mm');
 const when = (slots: SlotLike[]) => {
   const s = [...slots].sort((a, b) => a.start_at.localeCompare(b.start_at))[0];
-  return s ? `${kyiv(s.start_at).toFormat('dd.MM')} з ${hm(s.start_at)} до ${hm(s.end_at)}` : '';
+  return s ? `${kyiv(s.start_at).toFormat('dd.MM')} з ${hm(s.start_at)} до ${hm(s.end_at)}${slots.length > 1 ? ` і ще ${count(slots.length - 1, 'день', 'дні', 'днів')}` : ''}` : '';
 };
+/** Усі дні заходу з залами — для тексту листа: служба готується до кожного. */
+const whereWhen = (p: { slots?: { room?: string; start_at: string; end_at: string }[] }) =>
+  (p.slots ?? []).map((s) => `${s.room}, ${kyiv(s.start_at).toFormat('dd.MM')} з ${hm(s.start_at)} до ${hm(s.end_at)}`).join('; ');
 
 /** Узгодити запити з бронюванням після підтвердження або зміни. */
 export function syncRequests(db: Db, actor: Actor, b: BookingLike, slots: SlotLike[]) {
@@ -109,7 +113,7 @@ export function syncRequests(db: Db, actor: Actor, b: BookingLike, slots: SlotLi
 
   for (const [code, items] of desired) {
     const { st, send, changeDeadline } = schedule(db, code, slots, items);
-    const p = payload(db, b, slots, items);
+    const p = payload(db, code, b, slots, items);
     const cur = existing.find((e) => e.code === code && !e.is_manual);
     if (!cur) {
       // адміністратор скасував цей запит сам: не повертаємо його, доки заявка просить те саме
@@ -123,10 +127,23 @@ export function syncRequests(db: Db, actor: Actor, b: BookingLike, slots: SlotLi
       if (send <= now) sendRequest(db, actor, id, true);
       continue;
     }
+    applyChange(cur, items, send, changeDeadline, p);
+  }
+  // запити, створені вручну: що саме потрібно, вирішив адміністратор, а зал, день і кількість людей — із заявки
+  for (const cur of existing.filter((e) => e.is_manual && e.status !== 'done')) {
+    const was = parse<any>(db.get<{ payload_json: string }>('SELECT payload_json FROM service_requests WHERE id = $id', { id: cur.id })?.payload_json, {});
+    const items = shiftItems(parse<RequestItem[]>(cur.items_json, []), was?.slots, slots);
+    const { send, changeDeadline } = schedule(db, cur.code, slots, items);
+    applyChange(cur, items, send, changeDeadline, payload(db, cur.code, b, slots, items));
+  }
+
+  /** Запланований запит оновлюємо мовчки, надісланий — позначаємо зміненим і повідомляємо службу. */
+  function applyChange(cur: (typeof existing)[number], items: RequestItem[], send: string, changeDeadline: string | null, p: ReturnType<typeof payload>) {
+    const code = cur.code;
     const before = parse<RequestItem[]>(cur.items_json, []);
     const oldPayload = parse<any>(db.get<{ payload_json: string }>('SELECT payload_json FROM service_requests WHERE id = $id', { id: cur.id })?.payload_json, {});
     const change = payloadChange(db, code, before, items, oldPayload, p);
-    if (!change.redo && !change.info) continue;
+    if (!change.redo && !change.info) return;
     if (cur.status === 'planned') {
       db.update('service_requests', cur.id, { items_json: json(items), scheduled_send_at: send, change_deadline: changeDeadline, payload_json: json(p) });
       if (send <= now) sendRequest(db, actor, cur.id, true);
@@ -140,7 +157,7 @@ export function syncRequests(db: Db, actor: Actor, b: BookingLike, slots: SlotLi
       const sup = cur.channel === 'supplier' ? supplierName(db, cur.supplier_id) : null;
       notifyUsers(db, actor, providerIds(db, code), {
         template: 'service_request_changed', subject: `Змінено запит: ${b.title}`,
-        lines: [`Запит змінено: ${quote(b.title)} (${b.number}).`, change.summary, `Коли: ${when(slots)}.`,
+        lines: [`Запит змінено: ${quote(b.title)} (${b.number}).`, change.summary, `Де і коли: ${whereWhen(p)}.`,
           sup ? `Замовлення виконує постачальник ${quote(sup)}: він отримає зміни, лише коли йому надішлють оновлене замовлення.`
             : change.redo || cur.status === 'sent' ? 'Прийміть зміни в «Моїх завданнях».' : 'Приймати запит ще раз не потрібно.'],
         button: { label: 'Відкрити «Мої завдання»', path: `/tasks?request=${cur.id}`, kind: 'provider' }, entity: { type: 'service_request', id: cur.id },
@@ -164,6 +181,15 @@ export function syncRequests(db: Db, actor: Actor, b: BookingLike, slots: SlotLi
     if (!desired.has(r.code)) db.update('service_requests', r.id, { cancelled_by_hand: 0 });
 }
 
+/** Захід перенесли — час подачі у запиті зсуваємо так само, як зсунувся початок. */
+function shiftItems(items: RequestItem[], was: { start_at: string }[] | undefined, slots: SlotLike[]) {
+  const first = (xs: { start_at: string }[]) => xs.map((s) => s.start_at).sort()[0];
+  const min = was?.length && slots.length ? (new Date(first(slots)).getTime() - new Date(first(was)).getTime()) / 60000 : 0;
+  if (!min) return items;
+  const move = (v: string | null | undefined) => (v && !Number.isNaN(new Date(v).getTime()) ? addMinutes(v, min) : v);
+  return items.map((i) => ({ ...i, ...(i.serve_at ? { serve_at: move(i.serve_at) } : {}), ...(i.until ? { until: move(i.until) } : {}) }));
+}
+
 const st_sla = (db: Db, code: string) => db.get<{ accept_sla_working_hours: number }>('SELECT accept_sla_working_hours FROM service_types WHERE code = $c', { c: code })?.accept_sla_working_hours ?? 8;
 
 const supplierName = (db: Db, id: string | null) => (id ? db.get<{ name: string }>('SELECT name FROM suppliers WHERE id = $id', { id })?.name ?? null : null);
@@ -172,7 +198,7 @@ const supplierName = (db: Db, id: string | null) => (id ? db.get<{ name: string 
 function payloadChange(db: Db, code: string, before: RequestItem[], after: RequestItem[], oldP: any, newP: any) {
   const parts: string[] = [];
   const differs = (k: string) => json(oldP[k]) !== json(newP[k]);
-  if (json(oldP.slots) !== json(newP.slots)) parts.push(`зал і час тепер: ${(newP.slots ?? []).map((s: any) => `${s.room}, ${kyiv(s.start_at).toFormat('dd.MM')} о ${hm(s.start_at)}`).join('; ')}`);
+  if (json(oldP.slots) !== json(newP.slots)) parts.push(`зал і час тепер: ${(newP.slots ?? []).map((s: any) => `${s.room}, ${kyiv(s.start_at).toFormat('dd.MM')} з ${hm(s.start_at)} до ${hm(s.end_at)}`).join('; ')}`);
   if (oldP.participants !== newP.participants) parts.push(`учасників було ${oldP.participants}, стало ${newP.participants}`);
   if (json(before) !== json(after)) parts.push(`послуги тепер: ${describeItems(db, code, after) || 'немає'}`);
   if (code === 'catering' && differs('dietary_notes')) parts.push(newP.dietary_notes ? `харчові обмеження тепер: ${newP.dietary_notes}` : 'харчових обмежень більше немає');
@@ -194,17 +220,17 @@ export function sendRequest(db: Db, actor: Actor, id: string, urgent = false) {
   db.update('service_requests', id, {
     status: 'sent', sent_at: now, is_urgent: isUrgent,
     accept_due_at: new WorkCalendar(db).addWorkingHours(now, r.accept_sla_working_hours),
-    payload_json: json(payload(db, b, slots, parse(r.items_json, []))),
+    payload_json: json(payload(db, r.code, b, slots, parse(r.items_json, []))),
   });
   const items = parse<RequestItem[]>(r.items_json, []);
-  const p = payload(db, b, slots, items);
+  const p = payload(db, r.code, b, slots, items);
   notifyUsers(db, actor, providerIds(db, r.code), {
     template: 'service_request_new',
     subject: `${isUrgent ? 'Терміново: ' : ''}${r.type_name} — ${b.title}, ${when(slots)}`,
     lines: [
       `Новий запит для служби «${r.type_name}»${isUrgent ? ' (терміново: заявку погоджено пізно)' : ''}.`,
       `Захід: ${quote(b.title)} (${b.number}), ${participantsText(b.participants)}.`,
-      `Де і коли: ${(p.slots ?? []).map((s: any) => `${s.room}, ${kyiv(s.start_at).toFormat('dd.MM')} з ${hm(s.start_at)} до ${hm(s.end_at)}`).join('; ') || when(slots)}.`,
+      `Де і коли: ${whereWhen(p) || when(slots)}.`,
       `Що потрібно: ${describeItems(db, r.code, items)}.`,
       ...(b.dietary_notes && r.code === 'catering' ? [`Харчові обмеження: ${b.dietary_notes}.`] : []),
       `Відповідальна особа: ${b.responsible_name}${b.responsible_phone ? ', ' + b.responsible_phone : ''}.`,
@@ -276,7 +302,7 @@ export function createManualRequest(db: Db, actor: Actor, bookingId: string, cod
   const id = newId();
   db.insert('service_requests', {
     id, booking_id: bookingId, service_type_id: st.id, status: 'planned', items_json: json(items), scheduled_send_at: sendNow ? nowIso() : send,
-    change_deadline: changeDeadline, payload_json: json(payload(db, b, slots, items)), created_at: nowIso(), is_manual: 1,
+    change_deadline: changeDeadline, payload_json: json(payload(db, code, b, slots, items)), created_at: nowIso(), is_manual: 1,
   });
   audit(db, actor, { category: 'services', action: 'created', entityType: 'service_request', entityId: id, summary: `Створено запит «${st.name}» вручну` });
   if (sendNow) sendRequest(db, actor, id);
@@ -306,7 +332,7 @@ function mailSupplier(db: Db, actor: Actor, to: string, requestId: string, templ
 }
 const isEmail = (s: string) => /^[^\s@,;:<>()"]+@[^\s@,;:<>()"]+\.[^\s@,;:<>()"]+$/.test(s);
 /** Домени з RFC 2606 — для вигаданих постачальників демо-даних, разом з піддоменами (smak.example.com). */
-const isFictional = (s: string) => /[@.](example\.(com|org|net)|example|test|invalid|localhost)$/i.test(s);
+export const isFictional = (s: string) => /[@.](example\.(com|org|net)|example|test|invalid|localhost)$/i.test(s);
 
 /** Замовлення вже в постачальника, а воно більше не потрібне: лист про скасування йому і нагадування адміністраторам. */
 function withdrawOrder(db: Db, actor: Actor, r: any) {
@@ -316,8 +342,10 @@ function withdrawOrder(db: Db, actor: Actor, r: any) {
   const start = db.get<{ s: string | null }>('SELECT MIN(start_at) AS s FROM booking_slots WHERE booking_id = $b', { b: r.booking_id })?.s;
   const date = start ? kyiv(start).toFormat('dd.MM.yyyy') : '';
   const what = r.type_name.toLowerCase();
-  if (sup.email)
-    mailSupplier(db, actor, sup.email, r.id, 'supplier_order_cancelled', `Скасування замовлення: ${what}${date ? ` на ${date}` : ''} — Академія ДТЕК`, [
+  // скасування — туди, куди пішло замовлення: адресу в довіднику могли відтоді змінити
+  const to = db.get<{ to_email: string }>(`SELECT to_email FROM notifications WHERE entity_type = 'service_request' AND entity_id = $id AND template = 'supplier_order' ORDER BY created_at DESC, rowid DESC LIMIT 1`, { id: r.id })?.to_email ?? sup.email;
+  if (to)
+    mailSupplier(db, actor, to, r.id, 'supplier_order_cancelled', `Скасування замовлення: ${what}${date ? ` на ${date}` : ''} — Академія ДТЕК`, [
       `Добрий день${sup.contact_name ? ', ' + sup.contact_name : ''}!`,
       `Академія ДТЕК скасовує замовлення (${what}) для заходу ${quote(b.title)}${date ? `, ${date}` : ''}.`,
       `Номер замовлення в Академії: ${b.number}.`,
@@ -328,7 +356,7 @@ function withdrawOrder(db: Db, actor: Actor, r: any) {
   notifyUsers(db, actor, adminIds(db), {
     template: 'supplier_order_withdrawn', subject: `Замовлення в постачальника скасовано: ${b.title}`,
     lines: [`Замовлення (${what}) для заходу ${quote(b.title)} (${b.number}) більше не потрібне.`,
-      sup.email ? `Постачальнику ${quote(sup.name)} надіслано лист про скасування. Дочекайтеся підтвердження${sup.phone ? ` або зателефонуйте: ${sup.phone}` : ''}.`
+      to ? `Постачальнику ${quote(sup.name)} надіслано лист про скасування. Дочекайтеся підтвердження${sup.phone ? ` або зателефонуйте: ${sup.phone}` : ''}.`
         : `У постачальника ${quote(sup.name)} не вказано пошту. Повідомте його самі${sup.phone ? `: ${sup.phone}` : ''}.`],
     button: { label: 'Відкрити заявку', path: `/bookings/${b.id}` }, entity: { type: 'booking', id: b.id },
   });
@@ -398,7 +426,7 @@ export function orderRequest(db: Db, actor: Actor, id: string, input: OrderInput
   mailSupplier(db, actor, L.to, id, 'supplier_order', L.subject, L.text);
   db.update('service_requests', id, {
     channel: 'supplier', supplier_id: L.sup.id, ordered_at: now, changed_since_sent: 0,
-    ...(r.status === 'planned' ? { status: 'sent', sent_at: now, payload_json: json(payload(db, L.b, L.slots, L.items)) } : {}),
+    ...(r.status === 'planned' ? { status: 'sent', sent_at: now, payload_json: json(payload(db, r.code, L.b, L.slots, L.items)) } : {}),
   });
   audit(db, actor, { category: 'services', action: 'ordered', entityType: 'service_request', entityId: id, summary: `Замовлення «${r.type_name}» надіслано постачальнику ${L.sup.name} (${L.to})` });
   return { preview: null };

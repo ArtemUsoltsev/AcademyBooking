@@ -22,12 +22,14 @@ function defaultRole(db: Db, userId: string): Role {
   return r;
 }
 
-export function createSession(db: Db, userId: string, via: 'invite' | 'guest' | 'email_link' | 'dev', role?: Role) {
+/** `link` — посилання, за яким увійшли: сесія не живе довше за нього і закривається разом з ним. */
+export function createSession(db: Db, userId: string, via: 'invite' | 'guest' | 'email_link' | 'dev', role?: Role, link?: { id: string; expires_at: string | null }) {
   const token = newToken();
   const now = nowIso();
+  const until = addMinutes(now, SESSION_DAYS * 24 * 60);
   db.insert('sessions', {
-    token_hash: hashToken(token), user_id: userId, active_role: role ?? defaultRole(db, userId), via,
-    created_at: now, expires_at: addMinutes(now, SESSION_DAYS * 24 * 60), last_seen_at: now,
+    token_hash: hashToken(token), user_id: userId, active_role: role ?? defaultRole(db, userId), via, link_id: link?.id ?? null,
+    created_at: now, expires_at: link?.expires_at && link.expires_at < until ? link.expires_at : until, last_seen_at: now,
   });
   return token;
 }
@@ -41,10 +43,11 @@ export function actorFromSession(db: Db, token: string | undefined): (Actor & { 
   const now = nowIso();
   if (!s.last_seen_at || addMinutes(s.last_seen_at, 5) < now) db.run('UPDATE sessions SET last_seen_at = $n WHERE token_hash = $h', { n: now, h: s.token_hash });
   try {
-    const a = buildActor(db, s.user_id, s.active_role, s.via === 'email_link' ? 'email_link' : 'ui');
-    return { ...a, sessionVia: s.via };
+    // лист службі пересилають колегам: вхід з нього — лише «Мої завдання», хоч би які ще ролі мала людина
+    if (s.via === 'email_link') return { ...buildActor(db, s.user_id, 'provider', 'email_link'), roles: ['provider'], sessionVia: s.via };
+    return { ...buildActor(db, s.user_id, s.active_role, 'ui'), sessionVia: s.via };
   } catch (e) {
-    if (e instanceof ApiError && e.status === 403) {
+    if (e instanceof ApiError && e.status === 403 && s.via !== 'email_link') {
       // роль відібрали — переходимо на іншу, яка лишилась
       const role = defaultRole(db, s.user_id);
       db.run('UPDATE sessions SET active_role = $r WHERE token_hash = $h', { r: role, h: s.token_hash });
@@ -56,8 +59,9 @@ export function actorFromSession(db: Db, token: string | undefined): (Actor & { 
 
 export function switchRole(db: Db, token: string, role: Role) {
   if (!ROLES.includes(role)) throw new ApiError(400, 'bad_role', 'Невідома роль');
-  const s = db.get<{ user_id: string }>('SELECT user_id FROM sessions WHERE token_hash = $h', { h: hashToken(token) });
+  const s = db.get<{ user_id: string; via: string }>('SELECT user_id, via FROM sessions WHERE token_hash = $h', { h: hashToken(token) });
   if (!s) throw new ApiError(401, 'unauthorized', 'Увійдіть знову');
+  if (s.via === 'email_link' && role !== 'provider') throw new ApiError(403, 'link_role_only', 'Вхід з листа відкриває лише «Мої завдання». Для інших ролей увійдіть за особистим посиланням');
   buildActor(db, s.user_id, role); // перевіряє, що роль призначена
   db.run('UPDATE sessions SET active_role = $r WHERE token_hash = $h', { r: role, h: hashToken(token) });
 }
@@ -65,17 +69,32 @@ export function switchRole(db: Db, token: string, role: Role) {
 export const logout = (db: Db, token: string) => db.run('DELETE FROM sessions WHERE token_hash = $h', { h: hashToken(token) });
 
 /** Особисте посилання: учасник стенду (invite) або виконавець з листа (provider). */
-export const revokeInvites = (db: Db, userId: string, exceptToken?: string) =>
+export function revokeInvites(db: Db, userId: string, opts: { exceptToken?: string; keepSession?: string } = {}) {
   db.run(`UPDATE access_links SET revoked_at = $n WHERE user_id = $u AND purpose = 'invite' AND revoked_at IS NULL AND token_hash <> $h`,
-    { n: nowIso(), u: userId, h: exceptToken ? hashToken(exceptToken) : '' });
+    { n: nowIso(), u: userId, h: opts.exceptToken ? hashToken(opts.exceptToken) : '' });
+  // посилання замінили — отже, старе могло потрапити не до тих рук: входи за ним теж закриваємо
+  db.run(`DELETE FROM sessions WHERE user_id = $u AND via = 'invite' AND token_hash <> $keep
+      AND (link_id IS NULL OR link_id IN (SELECT id FROM access_links WHERE revoked_at IS NOT NULL))`,
+    { u: userId, keep: opts.keepSession ? hashToken(opts.keepSession) : '' });
+}
+
+/** Закрити всі входи людини: посилання з листів служби й сесії за ними, а з `all` — ще й особисті посилання та решту сесій. */
+export function revokeAccess(db: Db, userId: string, opts: { all?: boolean } = {}) {
+  db.run(`UPDATE access_links SET revoked_at = $n WHERE user_id = $u AND revoked_at IS NULL AND ($all = 1 OR purpose = 'provider')`, { n: nowIso(), u: userId, all: opts.all ? 1 : 0 });
+  db.run(`DELETE FROM sessions WHERE user_id = $u AND ($all = 1 OR via = 'email_link')`, { u: userId, all: opts.all ? 1 : 0 });
+}
+
+/** Прибирання: минулі сесії та гостьові входи, якими тиждень не користувались. */
+export const dropStaleSessions = (db: Db) =>
+  Number(db.run(`DELETE FROM sessions WHERE expires_at <= $n OR (via = 'guest' AND COALESCE(last_seen_at, created_at) <= $week)`, { n: nowIso(), week: addMinutes(nowIso(), -7 * 24 * 60) }).changes);
 export const dropAccessLink = (db: Db, token: string) => db.run('DELETE FROM access_links WHERE token_hash = $h', { h: hashToken(token) });
 
 /** Нове запрошення скасовує попереднє; `keepOld` — для листа: старе діє, доки новий лист справді не пішов. */
-export function createAccessLink(db: Db, userId: string, purpose: 'invite' | 'provider', opts: { keepOld?: boolean } = {}) {
+export function createAccessLink(db: Db, userId: string, purpose: 'invite' | 'provider', opts: { keepOld?: boolean; keepSession?: string } = {}) {
   const token = newToken();
   const now = nowIso();
   const days = purpose === 'provider' ? getSettings(db).provider_link_days : null;
-  if (purpose === 'invite' && !opts.keepOld) revokeInvites(db, userId);
+  if (purpose === 'invite' && !opts.keepOld) revokeInvites(db, userId, { keepSession: opts.keepSession });
   db.insert('access_links', {
     id: newId(), user_id: userId, purpose, token_hash: hashToken(token), created_at: now,
     expires_at: days ? addMinutes(now, days * 24 * 60) : null,
@@ -100,7 +119,7 @@ export function loginByLink(db: Db, token: string, purpose: 'invite' | 'provider
   if (!u?.is_active) throw new ApiError(403, 'user_disabled', 'Доступ вимкнено');
   db.run('UPDATE access_links SET last_used_at = $n WHERE id = $id', { n: now, id: l.id });
   const role: Role | undefined = purpose === 'provider' ? 'provider' : undefined;
-  const sessionToken = createSession(db, l.user_id, purpose === 'invite' ? 'invite' : 'email_link', role);
+  const sessionToken = createSession(db, l.user_id, purpose === 'invite' ? 'invite' : 'email_link', role, l);
   audit(db, buildActor(db, l.user_id, role ?? defaultRole(db, l.user_id)), {
     category: 'access', action: purpose === 'invite' ? 'login_invite' : 'login_link', entityType: 'user', entityId: l.user_id, summary: purpose === 'invite' ? 'Вхід за особистим посиланням' : 'Вхід з листа служби',
   });

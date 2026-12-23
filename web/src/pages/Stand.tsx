@@ -131,7 +131,7 @@ function Participants({ realMail }: { realMail: boolean }) {
       <div className="pad-x">
         <ErrorNotice error={upd.error ?? invite.error ?? test.error} />
         {test.isSuccess && <Notice tone="success">Тестовий лист поставлено в чергу.</Notice>}
-        <p className="muted small">Нове посилання скасовує попереднє. Посилання показується один раз: скопіюйте його одразу.{!realMail && ' Щоб надсилати посилання листом, увімкніть справжні листи в панелі «Листи» вгорі.'}</p>
+        <p className="muted small">Нове посилання скасовує попереднє, посилання з листів і всі входи за ними. Воно показується один раз: скопіюйте його одразу.{!realMail && ' Щоб надсилати посилання листом, увімкніть справжні листи в панелі «Листи» вгорі.'}</p>
       </div>
       <AddParticipant onDone={inv} />
     </Panel>

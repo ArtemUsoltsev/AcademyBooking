@@ -7,6 +7,7 @@ import { serve } from '@hono/node-server';
 import { createApp, missingHandlers } from './app.ts';
 import { Db } from './db/db.ts';
 import { tick } from './domain/jobs.ts';
+import { collectPastContacts, dropDietaryNotes } from './domain/privacy.ts';
 import { importPeople, initStand, isEmpty } from './demo/stand.ts';
 import { mailConfigFromEnv, processMailQueue, smtpSender } from './mail/queue.ts';
 
@@ -27,6 +28,11 @@ if (isEmpty(db)) {
   if (env.PEOPLE_FILE) console.log('Учасників імпортовано:', importPeople(db, env.PEOPLE_FILE).length);
 }
 
+db.tx(() => {
+  collectPastContacts(db);
+  dropDietaryNotes(db);
+});
+
 const mail = mailConfigFromEnv(env);
 const sender = smtpSender(mail);
 const app = createApp(db, {
@@ -36,7 +42,7 @@ const app = createApp(db, {
 
 // Фонові правила щохвилини: відправка запитів службам, ескалації, резерви, проведені заходи, черга листів
 let busy = false;
-setInterval(async () => {
+const timer = setInterval(async () => {
   if (busy) return;
   busy = true;
   try {
@@ -49,4 +55,20 @@ setInterval(async () => {
   }
 }, 60_000);
 
-serve({ fetch: app.fetch, port }, () => console.log(`AcademyBooking API: http://localhost:${port}${basePath}/api (SMTP ${sender ? 'налаштовано' : 'не налаштовано — листи лише в «Скриньці демо»'})`));
+const server = serve({ fetch: app.fetch, port }, () => console.log(`AcademyBooking API: http://localhost:${port}${basePath}/api (SMTP ${sender ? 'налаштовано' : 'не налаштовано — листи лише в «Скриньці демо»'})`));
+
+// Зупинка контейнера: базу закриваємо самі, щоб журнал -wal влився в основний файл, а не лишився поруч зі старими даними
+let stopping = false;
+function stop() {
+  if (stopping) return;
+  stopping = true;
+  clearInterval(timer);
+  const done = () => {
+    try { db.close(); } catch (e) { console.error('Закриття бази:', e); }
+    process.exit(0);
+  };
+  server.close(done);
+  setTimeout(done, 5000).unref(); // хтось тримає з'єднання відкритим — довше не чекаємо
+}
+process.on('SIGTERM', stop);
+process.on('SIGINT', stop);

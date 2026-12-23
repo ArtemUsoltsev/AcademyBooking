@@ -1,6 +1,7 @@
 // Фонові правила, що спрацьовують з часом. tick() викликається щохвилини (і вручну в тестах з підміненим годинником).
 import type { Db } from '../db/db.ts';
 import { SYSTEM_ACTOR } from './access.ts';
+import { dropStaleSessions } from './auth.ts';
 import { audit, bookingEvent } from './journal.ts';
 import { adminIds, notifyUsers } from './notify.ts';
 import { sendRequest } from './services.ts';
@@ -87,6 +88,9 @@ export function tick(db: Db) {
       db.update('change_requests', cr.id, { status: 'rejected', decided_at: now, decision_note: 'Захід уже відбувся або заявку закрито' });
       out.change_requests_closed++;
     }
+
+    // 7. Сесії, що минули
+    dropStaleSessions(db);
   });
   return out;
 }

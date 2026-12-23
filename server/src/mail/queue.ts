@@ -85,11 +85,13 @@ async function drain(db: Db, send: Sender | null, cfg: MailConfig) {
   const batch = db.all<any>(`SELECT * FROM notifications WHERE mail_status = 'queued' AND mail_next_at <= $now ORDER BY created_at LIMIT $l`, { now, l: Math.min(room, 20) });
   for (const n of batch) {
     const personal = n.link_path && n.user_id && n.link_kind !== 'app';
-    const token = personal ? createAccessLink(db, n.user_id, n.link_kind, { keepOld: true }) : undefined;
+    let token: string | undefined;
     try {
+      // усередині try: якщо посилання не створилось, відкладаємо цей лист, а не зупиняємо всю чергу
+      if (personal) token = createAccessLink(db, n.user_id, n.link_kind, { keepOld: true });
       const { html, text } = renderNotification(cfg, n, token);
       await send({ to: n.to_email, subject: n.subject, text, html });
-      if (token && n.link_kind === 'invite') revokeInvites(db, n.user_id, token); // лист пішов — попереднє запрошення більше не діє
+      if (token && n.link_kind === 'invite') revokeInvites(db, n.user_id, { exceptToken: token }); // лист пішов — попереднє запрошення більше не діє
       db.run(`UPDATE notifications SET mail_status = 'sent', mail_sent_at = $t, mail_attempts = mail_attempts + 1, mail_error = NULL WHERE id = $id`, { t: nowIso(), id: n.id });
       out.sent++;
     } catch (e) {

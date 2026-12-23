@@ -239,19 +239,19 @@ function Deputy() {
 type NumKey = Exclude<keyof S['Settings'], 'working_hours_from' | 'working_hours_to' | 'pending_holds_slot' | 'busy_visibility'>;
 /** min/max — як у контракті; pct — у контракті частка 0–1, на екрані відсотки; dec — дозволено дробове. */
 const NUM_FIELDS: { k: NumKey; label: string; unit: string; hint?: string; min: number; max?: number; dec?: boolean; pct?: boolean }[] = [
-  { k: 'buffer_before_default_min', label: 'Буфер до заходу', unit: 'хв', hint: 'Дзен-сад і Тераса мають власні значення в картці залу', min: 0 },
-  { k: 'buffer_after_default_min', label: 'Буфер після заходу', unit: 'хв', min: 0 },
+  { k: 'buffer_before_default_min', label: 'Буфер до заходу', unit: 'хв', hint: 'Дзен-сад і Тераса мають власні значення в картці залу', min: 0, max: 240 },
+  { k: 'buffer_after_default_min', label: 'Буфер після заходу', unit: 'хв', min: 0, max: 240 },
   { k: 'turnover_warn_min', label: 'Щільна зміна: підсвічувати, якщо між заходами в залі менше', unit: 'хв', min: 0, max: 480 },
   { k: 'meal_gap_min', label: 'Розрив між кава-паузами й обідами різних груп в одній зоні', unit: 'хв', min: 0, max: 120 },
   { k: 'utilization_norm_hours', label: 'Норма завантаження залу', unit: 'год на робочий день', hint: 'Відсоток завантаження рахується від норми, помноженої на кількість робочих днів. Заброньовані години рахуються всі, і понад норму', min: 1, max: 24, dec: true },
-  { k: 'admin_response_working_hours', label: 'Строк відповіді адміністратора', unit: 'робочих годин', min: 1 },
-  { k: 'hold_default_working_days', label: 'Резерв за замовчуванням', unit: 'робочих днів', min: 1 },
-  { k: 'hold_extension_working_days', label: 'Продовження резерву', unit: 'робочих днів', min: 1 },
-  { k: 'late_cancellation_working_days', label: 'Скасування вважається пізнім, якщо до заходу менше', unit: 'робочих днів', min: 0 },
-  { k: 'interception_working_days', label: 'Чужий звільнений час зайняли протягом', unit: 'робочих днів', hint: 'Для звіту: скільки часу, що звільнився після скасування, забрав інший бізнес', min: 0 },
-  { k: 'reliability_attention_late_per_quarter', label: 'Позначка «увага»: пізніх скасувань за квартал', unit: 'скасувань', min: 1 },
+  { k: 'admin_response_working_hours', label: 'Строк відповіді адміністратора', unit: 'робочих годин', min: 1, max: 80 },
+  { k: 'hold_default_working_days', label: 'Резерв за замовчуванням', unit: 'робочих днів', min: 1, max: 60 },
+  { k: 'hold_extension_working_days', label: 'Продовження резерву', unit: 'робочих днів', min: 1, max: 60 },
+  { k: 'late_cancellation_working_days', label: 'Скасування вважається пізнім, якщо до заходу менше', unit: 'робочих днів', min: 0, max: 60 },
+  { k: 'interception_working_days', label: 'Чужий звільнений час зайняли протягом', unit: 'робочих днів', hint: 'Для звіту: скільки часу, що звільнився після скасування, забрав інший бізнес', min: 0, max: 60 },
+  { k: 'reliability_attention_late_per_quarter', label: 'Позначка «увага»: пізніх скасувань за квартал', unit: 'скасувань', min: 1, max: 100 },
   { k: 'reliability_attention_cancel_share', label: 'Позначка «увага»: частка скасувань понад', unit: '%', min: 0, max: 100, dec: true, pct: true },
-  { k: 'provider_link_days', label: 'Посилання з листа виконавцю діє', unit: 'днів', min: 1 },
+  { k: 'provider_link_days', label: 'Посилання з листа виконавцю діє', unit: 'днів', min: 1, max: 30 },
 ];
 
 /** Число з налаштувань у рядок для поля: «7.5» → «7,5», частка → відсотки. */

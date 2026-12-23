@@ -319,7 +319,7 @@ paths:
               type: object
               required: [moves]
               properties:
-                moves: { type: array, minItems: 1, items: { type: object, required: [slot_id, room_id], properties: { slot_id: { type: string }, room_id: { type: string }, date: { type: [string, 'null'], format: date, description: 'Перенести на той самий час цього дня (варіант для тих, хто не вміщається)' } } } }
+                moves: { type: array, minItems: 1, maxItems: 100, items: { type: object, required: [slot_id, room_id], properties: { slot_id: { type: string }, room_id: { type: string }, date: { type: [string, 'null'], format: date, description: 'Перенести на той самий час цього дня (варіант для тих, хто не вміщається)' } } } }
                 approve: { type: boolean, description: 'Одразу погодити заявки на погодженні, що після перенесення стали без конфлікту' }
       responses:
         '200':
@@ -513,9 +513,10 @@ paths:
       x-permission: booking.approve
       requestBody:
         required: true
-        content: { application/json: { schema: { type: object, required: [approve], properties: { approve: { type: boolean }, note: { type: [string, 'null'] } } } } }
+        content: { application/json: { schema: { type: object, required: [approve], properties: { approve: { type: boolean }, note: { type: [string, 'null'] }, acknowledge_warnings: { type: boolean, description: 'Погодити попри попередження. Без цього зміна з попередженнями — 409 зі списком у details.violations' } } } } }
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/BookingDetail' } } } }
+        '409': { $ref: '#/components/responses/Conflict' }
   /bookings/{id}/service-requests:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:
@@ -532,7 +533,7 @@ paths:
               required: [service_code, items]
               properties:
                 service_code: { type: string }
-                items: { type: array, minItems: 1, items: { $ref: '#/components/schemas/RequestItem' } }
+                items: { type: array, minItems: 1, maxItems: 50, items: { $ref: '#/components/schemas/RequestItem' } }
                 send_now: { type: boolean, default: false }
       responses:
         '201': { description: Створено, content: { application/json: { schema: { $ref: '#/components/schemas/ServiceRequest' } } } }
@@ -1251,19 +1252,19 @@ components:
         room_id: { type: [string, 'null'], description: 'null — «зал призначить адміністратор» (лише заявка; погодити можна, коли зал призначено)' }
         start_at: { type: string, format: date-time }
         end_at: { type: string, format: date-time }
-        participants: { type: [integer, 'null'], minimum: 1, description: Якщо відрізняється від заявки (наприклад, обід у Дзен-саду) }
+        participants: { type: [integer, 'null'], minimum: 1, maximum: 1000, description: Якщо відрізняється від заявки (наприклад, обід у Дзен-саду) }
     EquipmentRequest:
       type: object
       required: [equipment_type_id, quantity]
       properties:
         equipment_type_id: { type: string }
-        quantity: { type: integer, minimum: 1 }
+        quantity: { type: integer, minimum: 1, maximum: 1000 }
     ItemRequest:
       type: object
       required: [service_item_id]
       properties:
         service_item_id: { type: string }
-        quantity: { type: [integer, 'null'], minimum: 1 }
+        quantity: { type: [integer, 'null'], minimum: 1, maximum: 10000 }
         serve_at: { type: [string, 'null'], format: date-time }
         note: { type: [string, 'null'] }
         zone_id: { type: [string, 'null'], description: 'Зона харчування для кава-паузи чи обіду; null — найменша, куди вміщується група' }
@@ -1297,14 +1298,14 @@ components:
         participants: { type: integer, minimum: 1, maximum: 1000 }
         layout_type: { type: [string, 'null'] }
         layout_note: { type: [string, 'null'] }
-        equipment: { type: array, items: { $ref: '#/components/schemas/EquipmentRequest' } }
-        items: { type: array, items: { $ref: '#/components/schemas/ItemRequest' } }
+        equipment: { type: array, maxItems: 30, items: { $ref: '#/components/schemas/EquipmentRequest' } }
+        items: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/ItemRequest' } }
         dietary_notes: { type: [string, 'null'] }
         notes: { type: [string, 'null'] }
         buffer_extension_min: { type: [integer, 'null'], minimum: 0, maximum: 240 }
         buffer_extension_reason: { type: [string, 'null'] }
         room_keep: { type: boolean, description: 'Бажано зберегти саме цей зал. Без позначки адміністратор може перенести захід в інший зал, щоб розмістити всіх' }
-        slots: { type: array, items: { $ref: '#/components/schemas/SlotInput' } }
+        slots: { type: array, maxItems: 30, description: 'День — не довше трьох діб, дати — у межах двох років від сьогодні', items: { $ref: '#/components/schemas/SlotInput' } }
     BookingInput:
       allOf:
         - { $ref: '#/components/schemas/BookingFields' }
@@ -1317,11 +1318,11 @@ components:
       type: object
       required: [slots, participants]
       properties:
-        slots: { type: array, items: { $ref: '#/components/schemas/SlotInput' } }
-        participants: { type: integer, minimum: 1 }
+        slots: { type: array, maxItems: 30, items: { $ref: '#/components/schemas/SlotInput' } }
+        participants: { type: integer, minimum: 1, maximum: 1000 }
         layout_type: { type: [string, 'null'] }
-        equipment: { type: array, items: { $ref: '#/components/schemas/EquipmentRequest' } }
-        items: { type: array, items: { $ref: '#/components/schemas/ItemRequest' } }
+        equipment: { type: array, maxItems: 30, items: { $ref: '#/components/schemas/EquipmentRequest' } }
+        items: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/ItemRequest' } }
         event_kind: { type: string, enum: [internal, external] }
         exclude_booking_id: { type: [string, 'null'], description: При зміні наявної заявки }
     Violation:
@@ -1655,23 +1656,23 @@ components:
     Settings:
       type: object
       properties:
-        buffer_before_default_min: { type: integer, minimum: 0 }
-        buffer_after_default_min: { type: integer, minimum: 0 }
-        working_hours_from: { type: string, pattern: '^\d{2}:\d{2}$' }
-        working_hours_to: { type: string, pattern: '^\d{2}:\d{2}$' }
-        admin_response_working_hours: { type: integer, minimum: 1 }
+        buffer_before_default_min: { type: integer, minimum: 0, maximum: 240 }
+        buffer_after_default_min: { type: integer, minimum: 0, maximum: 240 }
+        working_hours_from: { type: string, pattern: '^([01]\d|2[0-3]):[0-5]\d$' }
+        working_hours_to: { type: string, pattern: '^([01]\d|2[0-3]):[0-5]\d$' }
+        admin_response_working_hours: { type: integer, minimum: 1, maximum: 80 }
         meal_gap_min: { type: integer, minimum: 0, maximum: 120, description: 'Розрив між кава-паузами / обідами різних груп в одній зоні, хв' }
         turnover_warn_min: { type: integer, minimum: 0, maximum: 480, description: 'Менший розрив між заходами в одному залі підсвічується як щільна зміна, хв' }
         utilization_norm_hours: { type: number, minimum: 1, maximum: 24, description: 'Норма для відсотка завантаження: годин у робочий день' }
-        hold_default_working_days: { type: integer, minimum: 1 }
-        hold_extension_working_days: { type: integer, minimum: 1 }
-        late_cancellation_working_days: { type: integer, minimum: 0 }
+        hold_default_working_days: { type: integer, minimum: 1, maximum: 60 }
+        hold_extension_working_days: { type: integer, minimum: 1, maximum: 60 }
+        late_cancellation_working_days: { type: integer, minimum: 0, maximum: 60 }
         pending_holds_slot: { type: boolean }
         busy_visibility: { type: string, enum: [busy_only, titles] }
-        provider_link_days: { type: integer, minimum: 1 }
-        reliability_attention_late_per_quarter: { type: integer, minimum: 1 }
+        provider_link_days: { type: integer, minimum: 1, maximum: 30 }
+        reliability_attention_late_per_quarter: { type: integer, minimum: 1, maximum: 100 }
         reliability_attention_cancel_share: { type: number, minimum: 0, maximum: 1 }
-        interception_working_days: { type: integer, minimum: 0 }
+        interception_working_days: { type: integer, minimum: 0, maximum: 60 }
     AuditEntry:
       type: object
       properties:

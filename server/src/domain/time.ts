@@ -1,6 +1,7 @@
 // Час: годинник (підмінюється в тестах і генераторі демо-даних), київський час, робочі дні й години.
 import { DateTime } from 'luxon';
 import type { Db } from '../db/db.ts';
+import { ApiError } from './errors.ts';
 
 export const ZONE = 'Europe/Kyiv';
 
@@ -28,6 +29,9 @@ export const addMinutes = (iso: string, min: number) => new Date(new Date(iso).g
 export const hoursBetween = (a: string, b: string) => (new Date(b).getTime() - new Date(a).getTime()) / 3600000;
 export const overlaps = (aFrom: string, aTo: string, bFrom: string, bTo: string) => aFrom < bTo && bFrom < aTo;
 
+/** Найбільший зсув у робочих днях: налаштування дозволяють до 60, решта — помилка у даних. */
+const MAX_SHIFT_DAYS = 1000;
+
 /** Робочий календар: будні + винятки з таблиці work_calendar (свята, перенесені робочі дні). */
 export class WorkCalendar {
   private overrides = new Map<string, boolean>();
@@ -45,6 +49,7 @@ export class WorkCalendar {
 
   /** Зсув на n робочих днів від дати (n < 0 — назад). */
   shiftWorkingDays(date: string, n: number): string {
+    if (!(Math.abs(n) <= MAX_SHIFT_DAYS)) throw new ApiError(400, 'range_too_long', 'Завеликий строк у робочих днях: перевірте налаштування');
     let d = DateTime.fromISO(date, { zone: ZONE });
     const step = n < 0 ? -1 : 1;
     let left = Math.abs(n);
@@ -55,12 +60,12 @@ export class WorkCalendar {
     return d.toISODate()!;
   }
 
-  /** Кількість робочих днів, що повністю лежать між моментами (для «за скільки робочих днів до початку»). */
+  /** Кількість робочих днів, що повністю лежать між моментами (для «за скільки робочих днів до початку»); понад MAX_SHIFT_DAYS не рахуємо. */
   workingDaysBefore(fromIso: string, startIso: string): number {
     const a = kyiv(fromIso).startOf('day');
     const b = kyiv(startIso).startOf('day');
     let n = 0;
-    for (let d = a.plus({ days: 1 }); d < b; d = d.plus({ days: 1 })) if (this.isWorkingDay(d.toISODate()!)) n++;
+    for (let d = a.plus({ days: 1 }); d < b && n < MAX_SHIFT_DAYS; d = d.plus({ days: 1 })) if (this.isWorkingDay(d.toISODate()!)) n++;
     return n;
   }
 

@@ -7,6 +7,8 @@ import { api, ApiError, call, type Role, type S } from '../api/client';
 import { can, homeOf, useMe } from '../api/queries';
 import { ROLE } from '../lib/labels';
 import { dm, relative } from '../lib/format';
+import { clearUnsavedBookings, hasUnsavedBooking } from '../lib/wizardStore';
+import { confirmAction } from '../ui/feedback';
 import { Icon, Skeleton, cx } from '../ui/ui';
 
 type Item = { to: string; label: string; icon: string; count?: number; show: boolean };
@@ -110,8 +112,14 @@ function Header({ me, onMenu, menuOpen, burgerRef }: { me: S['Me']; onMenu: () =
   });
   const logout = useMutation({
     mutationFn: () => call(api.POST('/auth/logout')),
-    onSuccess: () => { qc.clear(); nav('/vhid'); },
+    onSuccess: () => { clearUnsavedBookings(); qc.clear(); nav('/vhid'); },
   });
+  const askLogout = async () => {
+    if (!hasUnsavedBooking() || await confirmAction({
+      title: 'Вийти?', danger: true, confirm: 'Вийти і стерти',
+      body: <p>Є заявка, яку ви почали й не зберегли. Після виходу введене зітреться. Щоб лишити його, поверніться і збережіть чернетку.</p>,
+    })) logout.mutate();
+  };
   return (
     <header className="ab-header app__head">
       <button ref={burgerRef} className="ab-iconbtn app__burger" aria-label="Меню" aria-expanded={menuOpen} aria-controls="app-menu" onClick={onMenu}><Icon name="list" /></button>
@@ -136,7 +144,7 @@ function Header({ me, onMenu, menuOpen, burgerRef }: { me: S['Me']; onMenu: () =
             <span>{ROLE[me.active_role]}</span>
           )}
         </span>
-        <button className="ab-iconbtn" aria-label="Вийти" title="Вийти" onClick={() => logout.mutate()}><Icon name="logout" /></button>
+        <button className="ab-iconbtn" aria-label="Вийти" title="Вийти" onClick={() => { void askLogout(); }}><Icon name="logout" /></button>
       </div>
     </header>
   );

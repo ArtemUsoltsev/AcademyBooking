@@ -5,8 +5,8 @@
 import { useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { api, call, type S } from '../api/client';
-import { can, useInvalidate, useMe, useReference } from '../api/queries';
+import { api, ApiError, call, type S } from '../api/client';
+import { can, roomName, useInvalidate, useMe, useReference, useRooms } from '../api/queries';
 import { CancelDialog, HoldDialog, RejectDialog, WarningsConfirm, useApprove } from '../features/actions';
 import { itemQty, risksFor, waitingFor, when } from '../features/BookingLine';
 import { OrderSupplier, OrderedVia } from '../features/OrderSupplier';
@@ -297,10 +297,14 @@ function Services({ b, me, onAdd }: { b: S['BookingDetail']; me?: S['Me']; onAdd
 
 function ChangeRequests({ b }: { b: S['BookingDetail'] }) {
   const inv = useInvalidate();
+  const names = { ref: useReference().data, rooms: useRooms().data };
   const [note, setNote] = useState('');
+  // зміна порушує правило, яке дозволено обійти: сервер погодить її лише після підтвердження
+  const [warn, setWarn] = useState<{ id: string; list: S['Violation'][] } | null>(null);
   const decide = useMutation({
-    mutationFn: ({ id, approve }: { id: string; approve: boolean }) => call(api.POST('/change-requests/{id}/decision', { params: { path: { id } }, body: { approve, note: note.trim() || null } })),
-    onSuccess: (_d, v) => { setNote(''); inv(); announce(v.approve ? 'Зміну погоджено' : 'Зміну відхилено'); },
+    mutationFn: ({ id, approve, ack }: { id: string; approve: boolean; ack?: boolean }) => call(api.POST('/change-requests/{id}/decision', { params: { path: { id } }, body: { approve, note: note.trim() || null, acknowledge_warnings: ack } })),
+    onSuccess: (_d, v) => { setNote(''); setWarn(null); inv(); announce(v.approve ? 'Зміну погоджено' : 'Зміну відхилено'); },
+    onError: (e, v) => { if (e instanceof ApiError && e.code === 'warnings_not_acknowledged') setWarn({ id: v.id, list: e.violations }); },
   });
   const ask = async (id: string, approve: boolean) => {
     const ok = await confirmAction(approve
@@ -318,11 +322,15 @@ function ChangeRequests({ b }: { b: S['BookingDetail'] }) {
         <div key={c.id} className="cr">
           <div className="row gap-2 wrap"><Badge tone={c.status === 'pending' ? 'warning' : c.status === 'approved' ? 'success' : 'plain'}>{CHANGE_STATUS[c.status] ?? c.status}</Badge><span className="muted small">{c.requested_by_name}, {at(c.requested_at)}</span></div>
           <ul className="plain-list mt-1">
-            {Object.entries(c.changes ?? {}).map(([k, v]) => <li key={k}><b>{FIELD[k] ?? k}:</b> {describe(k, v)}</li>)}
+            {Object.entries(c.changes ?? {}).map(([k, v]) => <li key={k}><b>{FIELD[k] ?? 'Інше'}:</b> {describe(k, v, names)}</li>)}
           </ul>
           {c.reason && <p className="small">Причина: {c.reason}</p>}
           {c.decision_note && <p className="small muted">Відповідь: {c.decision_note}</p>}
-          {c.status === 'pending' && canDecide && (
+          {c.status === 'pending' && canDecide && warn?.id === c.id && (
+            <WarningsConfirm warnings={warn.list} busy={decide.isPending} action="Погодити зміну попри попередження"
+              onConfirm={() => decide.mutate({ id: c.id, approve: true, ack: true })} onCancel={() => { setWarn(null); decide.reset(); }} />
+          )}
+          {c.status === 'pending' && canDecide && warn?.id !== c.id && (
             <div className="cr__decide">
               <div className="ab-input"><input aria-label="Коментар до рішення" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Коментар для автора (необов'язково)" /></div>
               <Btn size="sm" busy={decide.isPending && decide.variables?.approve} onClick={() => ask(c.id, true)}>Погодити зміну</Btn>
@@ -331,13 +339,21 @@ function ChangeRequests({ b }: { b: S['BookingDetail'] }) {
           )}
         </div>
       ))}
-      <ErrorNotice error={decide.error} />
+      {!warn && <ErrorNotice error={decide.error} />}
     </Panel>
   );
 }
 
-function describe(k: string, v: unknown): string {
-  if (k === 'slots' && Array.isArray(v)) return v.map((s: { start_at: string; end_at: string }) => `${dm(s.start_at)} ${hm(s.start_at)}–${hm(s.end_at)}`).join('; ');
+type Names = { ref?: S['Reference']; rooms?: S['Room'][] };
+/** Що саме просять змінити — назвами, а не кількістю позицій: адміністратор вирішує за цим рядком. */
+function describe(k: string, v: unknown, { ref, rooms }: Names): string {
+  if (k === 'slots' && Array.isArray(v)) return v.map((s: S['SlotInput']) => `${dm(s.start_at)} ${hm(s.start_at)}–${hm(s.end_at)}, ${s.room_id ? roomName(rooms, s.room_id) || (rooms ? 'зал, якого вже немає' : '…') : 'зал обере адміністратор'}`).join('; ');
+  if (k === 'items' && Array.isArray(v) && v.length) return v.map((i: S['ItemRequest']) => `${ref?.service_items.find((x) => x.id === i.service_item_id)?.name ?? 'послуга'}${i.quantity ? `: ${i.quantity}` : ''}${i.serve_at ? ` о ${hm(i.serve_at)}` : ''}`).join('; ');
+  if (k === 'equipment' && Array.isArray(v) && v.length) return v.map((e: S['EquipmentRequest']) => `${ref?.equipment_types.find((x) => x.id === e.equipment_type_id)?.name ?? 'техніка'}: ${e.quantity}`).join('; ');
+  if (k === 'layout_type' && v) return ref?.layouts.find((l) => l.code === v)?.name ?? String(v);
+  if (k === 'company_id' && v) { const c = ref?.companies.find((x) => x.id === v); return c?.short_name ?? c?.name ?? 'інша компанія'; }
+  if (k === 'event_kind') return v === 'external' ? 'зовнішній клієнт' : 'внутрішній захід';
+  if (typeof v === 'boolean') return v ? 'так' : 'ні';
   if (k === 'responsible' && v && typeof v === 'object') return (v as { name?: string }).name ?? '';
   if (Array.isArray(v)) return v.length ? `${v.length} ${plural(v.length, 'позиція', 'позиції', 'позицій')}` : 'прибрати все';
   if (v == null || v === '') return 'прибрати';

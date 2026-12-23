@@ -10,7 +10,7 @@ import { Link, useSearchParams } from 'react-router';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { api, call, type S } from '../api/client';
 import { can, useInvalidate, useMe, useReference } from '../api/queries';
-import { at, hm, isPast, kyiv, nowKyiv, people, plural, relative, quote } from '../lib/format';
+import { weekdayDm, at, hm, isPast, kyiv, nowKyiv, people, plural, relative, quote } from '../lib/format';
 import { SR_STATUS } from '../lib/labels';
 import { announce, confirmAction } from '../ui/feedback';
 import { Badge, Btn, Empty, ErrorNotice, Icon, PageHead, Skeleton, TabPanel, Tabs, cx } from '../ui/ui';
@@ -25,6 +25,14 @@ type RefItem = S['Reference']['service_items'][number];
 /** Скільки карток групи показати одразу: адміністратор бачить сотні запитів усіх служб. */
 const SHOWN = { admin: 8, provider: 20 };
 
+/**
+ * День, за яким сортуємо й групуємо: найближчий, що ще не минув, або останній. Захід на три дні
+ * на другий день — «Сьогодні», а не «Прострочено».
+ */
+function dayOf(t: S['Task']) {
+  const slots = ((t.details ?? {}) as Details).slots ?? [];
+  return (slots.find((s) => !isPast(s.end_at)) ?? slots.at(-1))?.start_at ?? t.first_start_at;
+}
 const dayDiff = (iso: string) => kyiv(iso).startOf('day').diff(nowKyiv().startOf('day'), 'days').days;
 
 function groupOf(t: S['Task']): Group {
@@ -32,8 +40,9 @@ function groupOf(t: S['Task']): Group {
   // нове або змінене, що треба прийняти, — над усім іншим
   if (t.allowed_actions?.includes('accept')) return 'await';
   if (t.status === 'sent' && t.accept_due_at && isPast(t.accept_due_at)) return 'overdue';
-  if (!t.first_start_at) return 'later';
-  const diff = dayDiff(t.first_start_at);
+  const day = dayOf(t);
+  if (!day) return 'later';
+  const diff = dayDiff(day);
   if (diff < 0) return t.status === 'accepted' || t.status === 'problem' ? 'overdue' : 'done';
   if (diff === 0) return 'today';
   if (diff === 1) return 'tomorrow';
@@ -57,6 +66,7 @@ function itemText(i: Item, ref: RefItem[] | undefined) {
   return `${i.name}: ${n}`;
 }
 
+const slotText = (s: { start_at: string; end_at: string }) => `${weekdayDm(s.start_at)}, ${hm(s.start_at)}–${hm(s.end_at)}`;
 const serveText = (i: Item) => `${i.name} ${i.until ? `з ${hm(i.serve_at)} до ${hm(i.until)}` : `о ${hm(i.serve_at)}`}${i.place ? `, ${i.place}` : ''}`;
 
 export function Tasks() {
@@ -78,7 +88,7 @@ export function Tasks() {
     refetchInterval: 60_000,
   });
   const focus = sp.get('request');
-  const stale = (t: S['Task']) => view === 'open' && !!t.first_start_at && !isoAfter(t.first_start_at, staleBefore);
+  const stale = (t: S['Task']) => { const day = dayOf(t); return view === 'open' && !!day && !isoAfter(day, staleBefore); };
   const items = (q.data ?? []).filter((t) => !stale(t));
   const staleCount = (q.data ?? []).length - items.length;
   const groups = ORDER
@@ -88,7 +98,7 @@ export function Tasks() {
         g === 'await' ? awaitOrder
           // виконані — новіші першими: щойно позначене видно зверху
           : g === 'done' ? (a, b) => (b.done_at ?? b.first_start_at ?? '').localeCompare(a.done_at ?? a.first_start_at ?? '')
-            : (a, b) => (a.first_start_at ?? '').localeCompare(b.first_start_at ?? '')),
+            : (a, b) => (dayOf(a) ?? '').localeCompare(dayOf(b) ?? '')),
     }))
     .filter((x) => x.list.length);
   // одна жовта кнопка на екран: у картки з листа, інакше в першої, що чекає дії
@@ -177,6 +187,7 @@ function TaskCard({ t, focus, lead, showService, refItems }: { t: S['Task']; foc
   const [problem, setProblem] = useState<string | null>(null);
   const [ordering, setOrdering] = useState(false);
   const d = (t.details ?? {}) as Details;
+  const slots = d.slots ?? [];
   const A = new Set(t.allowed_actions ?? []);
   const title = t.items?.map((i) => itemText(i, refItems)).join('; ') || t.service_name || 'Запит';
   const act = useMutation({
@@ -197,10 +208,11 @@ function TaskCard({ t, focus, lead, showService, refItems }: { t: S['Task']; foc
 
   // «Виконано» не відкотити, тож питаємо; до дня заходу — з окремим попередженням
   const markDone = async () => {
-    const ahead = t.first_start_at && dayDiff(t.first_start_at) > 0;
+    const last = slots.at(-1)?.start_at ?? t.first_start_at;
+    const ahead = last && dayDiff(last) > 0;
     const ok = await confirmAction(ahead ? {
-      title: 'Захід ще не відбувся',
-      body: <p>Захід {quote(t.booking_title)} відбудеться {relative(t.first_start_at)}. Позначайте запит виконаним, коли все подано. Повернути позначку не можна.</p>,
+      title: slots.length > 1 ? 'Попереду ще є дні заходу' : 'Захід ще не відбувся',
+      body: <p>Захід {quote(t.booking_title)}{slots.length > 1 ? ': останній день — ' : ' відбудеться '}{relative(last)}. Позначайте запит виконаним, коли все подано. Повернути позначку не можна.</p>,
       confirm: 'Все одно позначити',
     } : {
       title: 'Позначити виконаним?',
@@ -220,7 +232,6 @@ function TaskCard({ t, focus, lead, showService, refItems }: { t: S['Task']; foc
   }, [problem == null]);
 
   const overdue = t.status === 'sent' && t.accept_due_at && isPast(t.accept_due_at);
-  const slot = d.slots?.[0];
   const serve = t.items?.filter((i) => i.serve_at) ?? [];
   return (
     <article ref={cardRef} tabIndex={-1} aria-labelledby={titleId}
@@ -233,11 +244,16 @@ function TaskCard({ t, focus, lead, showService, refItems }: { t: S['Task']; foc
       </div>
       <div className="ab-task__title" id={titleId}>{title}</div>
       <div className="ab-task__meta">
-        <span><Icon name="clock" size="sm" />{slot ? `${kyiv(slot.start_at).setLocale('uk').toFormat('ccc dd.MM')}, ${hm(slot.start_at)}–${hm(slot.end_at)}` : relative(t.first_start_at)}</span>
-        <span><Icon name="room" size="sm" />{t.rooms}</span>
+        {slots.length < 2 && <span><Icon name="clock" size="sm" />{slots[0] ? slotText(slots[0]) : relative(t.first_start_at)}</span>}
+        {slots.length < 2 && <span><Icon name="room" size="sm" />{t.rooms}</span>}
         {!!d.participants && <span><Icon name="users" size="sm" />{people(d.participants)}</span>}
         {d.layout && <span><Icon name="layout" size="sm" />{d.layout}</span>}
       </div>
+      {slots.length > 1 && (
+        <ul className="plain-list small ab-num" aria-label="Дні заходу">
+          {slots.map((s, i) => <li key={i} className={cx(isPast(s.end_at) && 'muted')}>{slotText(s)}{s.room && ` · ${s.room}`}{isPast(s.end_at) && ' · минув'}</li>)}
+        </ul>
+      )}
       {serve.length > 0 && <div className="small">Подача: {serve.map(serveText).join('; ')}</div>}
       <div className="small muted">Захід: {t.booking_title} · <span className="ab-num">{t.booking_number}</span></div>
       {d.dietary_notes && <div className="small"><b>Харчування:</b> {d.dietary_notes}</div>}

@@ -82,7 +82,7 @@ export function Reports() {
         </label>
       </div>
       <ErrorNotice error={q.error} title="Показники не завантажились" />
-      {!q.data ? <Skeleton rows={10} /> : (
+      {!q.data ? q.isPending && <Skeleton rows={10} /> : (
         <div className={cx('stack', q.isFetching && 'is-stale')}>
           <Totals d={q.data} />
           <Tabs id="reports" label="Розділи звіту" value={tab} onChange={(v) => set({ tab: v === 'load' ? '' : v })} tabs={TABS} />

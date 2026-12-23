@@ -1611,6 +1611,7 @@ export interface components {
             buffer_extension_reason?: string | null;
             /** @description Бажано зберегти саме цей зал. Без позначки адміністратор може перенести захід в інший зал, щоб розмістити всіх */
             room_keep?: boolean;
+            /** @description День — не довше трьох діб, дати — у межах двох років від сьогодні */
             slots?: components["schemas"]["SlotInput"][];
         };
         BookingInput: components["schemas"]["BookingFields"] & Record<string, never>;
@@ -3327,6 +3328,8 @@ export interface operations {
                 "application/json": {
                     approve: boolean;
                     note?: string | null;
+                    /** @description Погодити попри попередження. Без цього зміна з попередженнями — 409 зі списком у details.violations */
+                    acknowledge_warnings?: boolean;
                 };
             };
         };
@@ -3340,6 +3343,7 @@ export interface operations {
                     "application/json": components["schemas"]["BookingDetail"];
                 };
             };
+            409: components["responses"]["Conflict"];
         };
     };
     createServiceRequest: {

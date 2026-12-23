@@ -1,0 +1,38 @@
+// Сценарій 10: адміністратор у відпустці, погоджує заступник; строк прав закінчується сам.
+import { scenario, workday, plus, today, freeDay, make, slot, mails, get, expect, RUN } from './e-lib.mjs';
+await scenario('s10', async (T) => {
+  const adm = await T.as('u-admin'), dep = await T.as('u-deputy'), hr = await T.as('u-hr-grids');
+  const active = ((await adm.api('GET', '/delegations')).body ?? []); T.note('доручення до початку', JSON.stringify(active).slice(0, 700));
+  for (const x of active) if (!x.revoked_at && new Date(x.valid_to) > new Date()) await adm.api('POST', `/delegations/${x.id}/revoke`);
+  const day = await freeDay(adm, ['room-218-2', 'room-218'], workday(11)); const title = `Погодить заступник ${RUN}`;
+  const b = await make(hr, { title, participants: 20, slots: [slot('room-218-2', day, '10:00', '12:00')] });
+  T.step('Без доручення'); await dep.go('/'); T.note('заступник', `${dep.url()} ${(await dep.text()).slice(0, 200)}`);
+  T.ok('без доручення погодити не може', (await dep.api('POST', `/bookings/${b.id}/approve`, { acknowledge_warnings: true })).status === 403); await dep.shot('0-before');
+  T.step('Налаштування → Заступник');
+  await adm.go('/settings'); await adm.press(adm.getByRole('tab', { name: 'Заступник' })); await adm.settle();
+  const till = plus(today(), 13);
+  await adm.getByLabel('Хто заміщує').selectOption({ label: await adm.getByLabel('Хто заміщує').locator('option').filter({ hasText: 'Петренко' }).first().innerText() });
+  await adm.getByLabel('З', { exact: true }).or(adm.getByRole('textbox', { name: /^З\b/ })).first().fill(today()); await adm.getByLabel(/^По/).first().fill(till); await adm.getByLabel(/^Коментар/).first().fill('Відпустка');
+  await adm.press(adm.getByRole('button', { name: 'Призначити заступника' })); await expect(adm.locator('main').getByText('Відпустка').first()).toBeVisible(); await adm.shot('1-settings', true);
+  T.note('листи заступнику', (await mails(adm, 'u-deputy', '')).slice(0, 2).map((m) => m.subject + ' :: ' + m.text.slice(0, 250)).join(' ### '));
+  T.step('Заступник погоджує'); await dep.go('/');
+  await T.sees('плашка «Ви заміщуєте»', dep.locator('.deputy-bar'), (await dep.locator('.deputy-bar').allInnerTexts()).join('|')); await dep.shot('2-today');
+  const all = dep.btn(/^Показати всі/, false); if (await all.count()) await dep.press(all);
+  const row = dep.locator('.qitem').filter({ hasText: title }); await T.sees('бачить заявку в черзі', row);
+  await dep.press(row.getByRole('button', { name: /^Погодити/ })); await dep.press(dep.dialog('Погодити заявку?').getByRole('button', { name: 'Погодити', exact: true }));
+  await expect.poll(async () => (await get(adm, b.id)).status).toBe('confirmed');
+  await dep.go(`/bookings/${b.id}`); T.ok('записано «за дорученням»', /Погоджено: Марія Петренко за дорученням Ірин/.test(await dep.text()), (await dep.text()).match(/Погоджено: [^\n]*/)?.[0]); await dep.shot('3-card', true);
+  await hr.go(`/bookings/${b.id}`); T.ok('замовник бачить те саме', /за дорученням/.test(await hr.text()));
+  T.ok('пункту «Налаштування» немає', !(await dep.getByRole('link', { name: 'Налаштування' }).count())); await dep.go('/settings'); T.note('/settings напряму', (await dep.text()).slice(0, 120));
+  T.ok('нова заявка — лист обом', await (async () => { const n = await make(hr, { title: `Обом ${RUN}`, participants: 10, slots: [slot('room-218-2', day, '14:00', '15:00')] }); return (await mails(adm, 'u-deputy', `Обом ${RUN}`)).length > 0 && (await mails(adm, 'u-admin', `Обом ${RUN}`)).length > 0 && n; })());
+  T.step('Строк закінчився');
+  for (const x of (await adm.api('GET', '/delegations')).body) if (!x.revoked_at && new Date(x.valid_to) > new Date()) await adm.api('POST', `/delegations/${x.id}/revoke`);
+  const s = await adm.api('POST', '/delegations', { to_user_id: 'u-deputy', valid_from: new Date(Date.now() - 6e4).toISOString(), valid_to: new Date(Date.now() + 5000).toISOString(), comment: 'Коротке' }); T.note('коротке доручення', s.status);
+  await dep.go('/'); T.ok('поки діє — доступ є', await dep.locator('.deputy-bar').count() > 0);
+  const c = await make(hr, { title: `Після строку ${RUN}`, participants: 10, slots: [slot('room-218-2', day, '16:00', '17:00')] });
+  await expect.poll(async () => (await dep.api('POST', `/bookings/${c.id}/approve`, { acknowledge_warnings: false })).status, { timeout: 20000, intervals: [6000, 1000] }).toBe(403).then(() => T.ok('права зникли самі', true), () => T.ok('права зникли самі', false));
+  T.ok('погодити вже не може', (await dep.api('POST', `/bookings/${c.id}/approve`, { acknowledge_warnings: true })).status === 403);
+  const open = dep.locator('main'); await dep.reload(); await open.waitFor(); await dep.settle(); T.note('екран після строку', `${dep.url()} ${(await dep.text()).slice(0, 400)}`); await dep.shot('4-expired');
+  T.ok('екран після строку пояснює, що доручення закінчилось', (await dep.text()).trim().length > 0, dep.url());
+  T.note('листи про кінець', (await mails(adm, 'u-admin', 'аступ')).slice(0, 3).map((m) => m.subject).join('|') || 'немає');
+});

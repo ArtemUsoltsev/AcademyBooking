@@ -35,7 +35,8 @@ export function homeOf(me: S['Me']) {
   switch (me.active_role) {
     case 'admin':
     case 'admin_deputy':
-      return '/today';
+      // заступник без чинного доручення погоджувати не може: «Сьогодні» йому закрите
+      return can(me, 'booking.approve') ? '/today' : '/bookings';
     case 'provider':
       return '/tasks';
     case 'viewer':

@@ -41,7 +41,7 @@ export async function call<T>(p: Promise<Result<T>>): Promise<T> {
   }
   if (!r.response.ok) {
     const e = (r.error ?? {}) as Partial<S['Error']>;
-    throw new ApiError(r.response.status, e.code ?? 'error', e.message ?? `Помилка ${r.response.status}`, e.details);
+    throw new ApiError(r.response.status, e.code ?? 'error', e.message ?? (r.response.status === 429 ? 'Забагато запитів поспіль. Зачекайте пів хвилини і спробуйте ще раз.' : `Помилка ${r.response.status}`), e.details);
   }
   return r.data as T;
 }

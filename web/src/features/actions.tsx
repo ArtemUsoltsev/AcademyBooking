@@ -149,7 +149,7 @@ export function HoldDialog({ booking, open, onClose }: { booking: Pick<S['Bookin
 
 function addWorkingDays(d: DateTime, n: number) {
   let x = d;
-  while (n > 0) { x = x.plus({ days: 1 }); if (x.weekday <= 5) n--; }
+  while (n > 0 && x.isValid) { x = x.plus({ days: 1 }); if (x.weekday <= 5) n--; }
   return x;
 }
 function workingDaysUntil(iso: string) {
@@ -164,7 +164,7 @@ export function WarningsConfirm({ warnings, busy, onConfirm, onCancel, action = 
   return (
     <Notice tone="warning" title="Перевірте попередження">
       <ul className="plain-list">{warnings.map((w, i) => <li key={i}>{w.message}</li>)}</ul>
-      <div className="row gap-2 mt-2">
+      <div className="row gap-2 mt-2 wrap">
         <Btn size="sm" busy={busy} onClick={onConfirm}>{action}</Btn>
         <Btn size="sm" kind="ghost" onClick={onCancel}>Повернутися</Btn>
       </div>

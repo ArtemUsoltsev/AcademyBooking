@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   active_role TEXT NOT NULL,
   via TEXT NOT NULL CHECK (via IN ('invite','guest','email_link','dev')),
+  link_id TEXT,                        -- access_links.id, за яким увійшли: замінене посилання закриває й сесію
   created_at TEXT NOT NULL,
   expires_at TEXT NOT NULL,
   last_seen_at TEXT
@@ -81,6 +82,12 @@ CREATE TABLE IF NOT EXISTS access_links (
   expires_at TEXT,
   revoked_at TEXT,
   last_used_at TEXT
+);
+
+-- Контакти справжніх людей, які будь-коли вписували на стенді: гостю їх не показуємо, навіть якщо в заявці вже інші
+CREATE TABLE IF NOT EXISTS private_contacts (
+  value TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('name','contact'))
 );
 
 -- ---------- Аудиторії й обладнання ----------

@@ -33,6 +33,7 @@ export class Db {
       ['service_requests', 'channel', "TEXT CHECK (channel IN ('service','supplier'))"],
       ['service_requests', 'supplier_id', 'TEXT'],
       ['service_requests', 'ordered_at', 'TEXT'],
+      ['sessions', 'link_id', 'TEXT'],
       ['service_requests', 'cancelled_by_hand', 'INTEGER NOT NULL DEFAULT 0'],
     ];
     for (const [t, c, def] of add) {

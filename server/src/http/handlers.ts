@@ -13,14 +13,15 @@ import { peopleMask } from '../domain/privacy.ts';
 import { exportXlsx, type ExportCut } from '../domain/exportXlsx.ts';
 import { tick } from '../domain/jobs.ts';
 import { audit } from '../domain/journal.ts';
+import { checkMoment, checkReportPeriod, checkServeTimes, checkSlots } from '../domain/limits.ts';
 import { adminIds, notifyUsers, providerIds, realMailEnabled } from '../domain/notify.ts';
 import { mealSchedule, zones } from '../domain/meals.ts';
 import { Rules } from '../domain/rules.ts';
-import { canMarkDone, cancelRequest, createManualRequest, layoutName, orderRequest, providerAction, sendRequest } from '../domain/services.ts';
+import { canMarkDone, cancelRequest, createManualRequest, isFictional, layoutName, orderRequest, providerAction, sendRequest } from '../domain/services.ts';
 import { EQUIPMENT_STATUS, EXPORT_CUT, ISSUE_RESOLUTION, quote, settingChangeText } from '../domain/text.ts';
 import { DEFAULT_SETTINGS, getSettings, setSetting, type SettingKey } from '../domain/settings.ts';
 import { dashboard, type StatsFilter } from '../domain/stats.ts';
-import { atKyiv, kyiv, kyivDate, nowIso } from '../domain/time.ts';
+import { addMinutes, atKyiv, kyiv, kyivDate, nowIso } from '../domain/time.ts';
 import { bookingDetail, bookingSummary, calendar, ruleDescription, serviceRequestView } from '../domain/views.ts';
 import {
   inviteParticipant, listBackups, listParticipants, queueWhitelistLetter, resetStand, RESET_CONFIRM, setRealMail, upsertParticipant, type ResetMode,
@@ -72,8 +73,8 @@ const standAdmin = (ctx: Ctx) => {
     throw new ApiError(403, 'stand_admin_only', 'Керувати стендом може адміністратор, що увійшов за особистим посиланням');
   return a;
 };
-/** Гість стенду (вхід без особистого посилання) не бачить імен і контактів справжніх учасників. На локальному запуску — бачить. */
-export const hidesPeople = (ctx: Ctx) => ctx.actor?.sessionVia === 'guest' && !(ctx.cfg.guestStandAdmin && ctx.actor.roles.includes('admin'));
+/** Гість стенду (вхід без особистого посилання) і табло без входу не бачать імен і контактів справжніх учасників. На локальному запуску — бачить. */
+export const hidesPeople = (ctx: Ctx) => !['invite', 'email_link', 'dev'].includes(ctx.actor?.sessionVia ?? '') && !(ctx.cfg.guestStandAdmin && (!ctx.actor || ctx.actor.roles.includes('admin')));
 const bool = (v: unknown) => v === true || v === 'true' || v === 1;
 const list = (v: unknown) => (typeof v === 'string' && v ? v.split(',').map((x) => x.trim()).filter(Boolean) : Array.isArray(v) ? v : []);
 const inList = (prefix: string, xs: string[], p: Record<string, any>) => {
@@ -109,12 +110,26 @@ function startSession(ctx: Ctx, token: string) {
   return meView(ctx.db, a, ctx.cfg);
 }
 
+/** Входи й зміна ролі — у журнал сервера, без імен і посилань: у журналі дій стенду гості лише заважали б. */
+function accessLog(line: string) {
+  if (process.env.NODE_ENV === 'production') console.log(`${nowIso()} доступ: ${line}`);
+}
+function linkLogin(ctx: Ctx, purpose: 'invite' | 'provider') {
+  try {
+    return ctx.db.tx(() => loginByLink(ctx.db, ctx.body.token, purpose));
+  } catch (e) {
+    accessLog(`відмова за посиланням (${purpose}): ${e instanceof ApiError ? e.code : 'помилка'}`);
+    throw e;
+  }
+}
+
 // ---------- Бронювання: вибірка з урахуванням прав ----------
-interface BookingQuery { status?: string[]; from?: string; to?: string; company_id?: string; room_id?: string; mine?: boolean; needs_action?: boolean; q?: string; limit?: number; offset?: number; order?: 'start_asc' | 'start_desc' | 'respond_by' }
+interface BookingQuery { status?: string[]; from?: string; to?: string; company_id?: string; room_id?: string; mine?: boolean; needs_action?: boolean; q?: string; limit?: number; offset?: number; hidePeople?: boolean; order?: 'start_asc' | 'start_desc' | 'respond_by' }
 export function queryBookings(db: Db, a: Actor, f: BookingQuery) {
   if (!(can(a, 'booking.view.all') || can(a, 'booking.view.own_company') || can(a, 'booking.create.own_company'))) return { items: [] as BookingRow[], total: 0 };
   const p: Record<string, any> = { me: a.userId, co: a.companyId };
-  const w: string[] = [`(b.status <> 'draft' OR b.created_by = $me)`];
+  // чернетку, і видалену теж, бачить лише автор
+  const w: string[] = [`(b.submitted_at IS NOT NULL OR b.status NOT IN ('draft','cancelled') OR b.created_by = $me)`];
   if (!can(a, 'booking.view.all'))
     w.push(can(a, 'booking.view.own_company') ? '(b.company_id = $co OR b.created_by = $me OR b.responsible_user_id = $me)' : '(b.created_by = $me OR b.responsible_user_id = $me)');
   if (f.status?.length) w.push(`b.status IN (${inList('st', f.status, p)})`);
@@ -127,7 +142,13 @@ export function queryBookings(db: Db, a: Actor, f: BookingQuery) {
   if (f.room_id) { w.push('EXISTS (SELECT 1 FROM booking_slots s WHERE s.booking_id = b.id AND s.room_id = $room)'); p.room = f.room_id; }
   if (f.mine) w.push('(b.created_by = $me OR b.responsible_user_id = $me)');
   if (f.needs_action) w.push(`(b.status = 'pending' OR (b.status = 'tentative' AND b.needs_review = 1) OR (b.status IN ('confirmed','tentative') AND EXISTS (SELECT 1 FROM change_requests cr WHERE cr.booking_id = b.id AND cr.status = 'pending')))`);
-  if (f.q) { w.push('(ulower(b.title) LIKE $q OR ulower(b.number) LIKE $q OR ulower(b.responsible_name) LIKE $q)'); p.q = `%${f.q.toLowerCase()}%`; }
+  if (f.q) {
+    // гостю ім'я учасника приховано — тож і кількість знайденого не має його підказувати
+    w.push(`(ulower(b.title) LIKE $q OR ulower(b.number) LIKE $q OR (ulower(b.responsible_name) LIKE $q
+      AND ($hide = 0 OR NOT EXISTS (SELECT 1 FROM users x WHERE x.kind = 'participant' AND x.id IN (b.created_by, b.responsible_user_id)))))`);
+    p.hide = f.hidePeople ? 1 : 0;
+    p.q = `%${f.q.toLowerCase()}%`;
+  }
   const base = `FROM (SELECT b.*, (SELECT MIN(start_at) FROM booking_slots s WHERE s.booking_id = b.id${during}) AS fs FROM bookings b) b WHERE ${w.join(' AND ')}`;
   const order = f.order === 'respond_by' ? 'b.respond_by IS NULL, b.respond_by, fs' : f.order === 'start_asc' ? 'fs IS NULL, fs' : 'fs DESC';
   const total = db.get<{ n: number }>(`SELECT COUNT(*) n ${base}`, p)!.n;
@@ -207,7 +228,7 @@ const delegationView = (db: Db, d: any) => ({
   valid_from: d.valid_from, valid_to: d.valid_to, comment: d.comment, revoked_at: d.revoked_at,
   is_active: !d.revoked_at && d.valid_from <= nowIso() && d.valid_to > nowIso(),
 });
-const statsFilter = (q: Record<string, any>): StatsFilter => ({ from: q.from, to: q.to, room_id: q.room_id ?? null, company_id: q.company_id ?? null, user_id: q.user_id ?? null, event_kind: q.event_kind ?? null });
+const statsFilter = (q: Record<string, any>): StatsFilter => (checkReportPeriod(q.from, q.to), { from: q.from, to: q.to, room_id: q.room_id ?? null, company_id: q.company_id ?? null, user_id: q.user_id ?? null, event_kind: q.event_kind ?? null });
 
 function demoStatus(ctx: Ctx) {
   const db = ctx.db;
@@ -231,12 +252,17 @@ const participantView = (db: Db, id: string) => {
 export const handlers: Record<string, Handler> = {
   // ---------- вхід ----------
   getMe: (ctx) => meView(ctx.db, A(ctx), ctx.cfg),
-  loginGuest: (ctx) => startSession(ctx, loginGuest(ctx.db, ctx.body.persona_id)),
-  loginInvite: (ctx) => startSession(ctx, ctx.db.tx(() => loginByLink(ctx.db, ctx.body.token, 'invite'))),
-  loginLink: (ctx) => startSession(ctx, ctx.db.tx(() => loginByLink(ctx.db, ctx.body.token, 'provider'))),
+  loginGuest: (ctx) => {
+    const me = startSession(ctx, loginGuest(ctx.db, ctx.body.persona_id));
+    accessLog(`гість увійшов як ${me.user.id}`);
+    return me;
+  },
+  loginInvite: (ctx) => startSession(ctx, linkLogin(ctx, 'invite')),
+  loginLink: (ctx) => startSession(ctx, linkLogin(ctx, 'provider')),
   switchRole: (ctx) => {
     A(ctx);
     switchRole(ctx.db, ctx.token!, ctx.body.role as Role);
+    accessLog(`${ctx.actor!.userId} змінив роль: ${ctx.body.role}`);
     return meView(ctx.db, actorFromSession(ctx.db, ctx.token)!, ctx.cfg);
   },
   logout: (ctx) => {
@@ -349,6 +375,7 @@ export const handlers: Record<string, Handler> = {
   },
   listUsers: (ctx) => {
     const a = A(ctx);
+    need(a, 'users.manage', 'booking.view.all', 'booking.view.own_company', 'booking.create.own_company'); // виконавцю служби перелік людей не потрібен
     const all = can(a, 'users.manage') || can(a, 'booking.view.all');
     const rows = ctx.db.all<any>(`SELECT * FROM users WHERE is_active = 1 AND kind <> 'system'
         AND ($all = 1 OR company_id = $co) AND ($company IS NULL OR company_id = $company)
@@ -432,6 +459,8 @@ export const handlers: Record<string, Handler> = {
   checkAvailability: (ctx) => {
     const a = A(ctx);
     const b = ctx.body;
+    checkSlots(b.slots);
+    checkServeTimes(b.items);
     // замовник може подати заявку з конфліктом або без залу — їх розв'яже адміністратор; той, хто підтверджує одразу, бачить конфлікт як блок
     const own = b.exclude_booking_id ? ctx.db.all<{ start_at: string }>(`SELECT s.start_at FROM booking_slots s JOIN bookings b ON b.id = s.booking_id WHERE b.id = $id AND b.status <> 'draft'`, { id: b.exclude_booking_id }) : [];
     const res = new Rules(ctx.db).check({ ...b, started: own.map((s) => s.start_at), exclude_booking_id: b.exclude_booking_id ?? null, soft_conflicts: !can(a, 'booking.auto_confirm_always') });
@@ -443,6 +472,8 @@ export const handlers: Record<string, Handler> = {
   applyPlacement: (ctx) => applyPlacement(ctx.db, A(ctx), ctx.body.moves, { approve: ctx.body.approve }),
   getCalendar: (ctx) => {
     const a = A(ctx);
+    checkMoment(ctx.query.from, 'Початок періоду');
+    checkMoment(ctx.query.to, 'Кінець періоду');
     const from = new Date(ctx.query.from).toISOString();
     const to = new Date(ctx.query.to).toISOString();
     if (to <= from) throw new ApiError(400, 'bad_range', 'Кінець періоду має бути пізніше за початок');
@@ -456,7 +487,7 @@ export const handlers: Record<string, Handler> = {
     const q = ctx.query;
     const { items, total } = queryBookings(ctx.db, a, {
       status: list(q.status), from: q.from, to: q.to, company_id: q.company_id, room_id: q.room_id, mine: bool(q.mine), needs_action: bool(q.needs_action),
-      q: q.q, limit: q.limit, offset: q.offset, order: bool(q.needs_action) ? 'respond_by' : q.from ? 'start_asc' : 'start_desc',
+      q: q.q, hidePeople: hidesPeople(ctx), limit: q.limit, offset: q.offset, order: bool(q.needs_action) ? 'respond_by' : q.from ? 'start_asc' : 'start_desc',
     });
     return { items: items.map((b) => bookingSummary(ctx.db, b, a)), total };
   },
@@ -498,7 +529,7 @@ export const handlers: Record<string, Handler> = {
   decideChange: (ctx) => {
     const cr = ctx.db.get<{ booking_id: string }>('SELECT booking_id FROM change_requests WHERE id = $id', { id: ctx.params.id });
     if (!cr) throw notFound('Запит на зміну');
-    decideChange(ctx.db, A(ctx), ctx.params.id, ctx.body.approve, ctx.body.note ?? null);
+    decideChange(ctx.db, A(ctx), ctx.params.id, ctx.body.approve, ctx.body.note ?? null, !!ctx.body.acknowledge_warnings);
     return bookingDetail(ctx.db, A(ctx), cr.booking_id);
   },
   createServiceRequest: (ctx) => {
@@ -556,6 +587,8 @@ export const handlers: Record<string, Handler> = {
     need(a, 'settings.manage');
     const b = ctx.body;
     if (!ctx.db.get('SELECT 1 FROM service_types WHERE code = $c', { c: b.service_code })) throw new ApiError(400, 'bad_service', 'Невідома служба');
+    if (!b.name.trim()) throw new ApiError(400, 'name_required', 'Вкажіть назву постачальника');
+    guestSupplierEmail(ctx, null);
     const id = `sup-${newId().slice(0, 8)}`;
     ctx.db.tx(() => {
       ctx.db.insert('suppliers', { id, service_code: b.service_code, name: b.name.trim(), contact_name: b.contact_name ?? null, email: b.email?.trim() || null, phone: b.phone ?? null, note: b.note ?? null, is_active: b.is_active ?? true,
@@ -570,6 +603,8 @@ export const handlers: Record<string, Handler> = {
     const id = ctx.params.supplier_id;
     const before = ctx.db.get<any>('SELECT * FROM suppliers WHERE id = $id', { id });
     if (!before) throw notFound('Постачальника');
+    if (ctx.body.name !== undefined && !ctx.body.name.trim()) throw new ApiError(400, 'name_required', 'Вкажіть назву постачальника');
+    guestSupplierEmail(ctx, before.email);
     const patch: Record<string, string | number | null> = {};
     for (const k of ['name', 'contact_name', 'email', 'phone', 'note'] as const) if (ctx.body[k] !== undefined) patch[k] = typeof ctx.body[k] === 'string' ? ctx.body[k].trim() || null : null;
     if (ctx.body.is_active !== undefined) patch.is_active = ctx.body.is_active ? 1 : 0;
@@ -691,6 +726,8 @@ export const handlers: Record<string, Handler> = {
     need(a, 'delegation.manage');
     const b = ctx.body;
     if (!ctx.db.get(`SELECT 1 FROM user_roles WHERE user_id = $u AND role = 'admin_deputy'`, { u: b.to_user_id })) throw new ApiError(400, 'not_deputy', 'Доручити можна лише людині з роллю заступника');
+    checkMoment(b.valid_from, 'Початок доручення');
+    checkMoment(b.valid_to, 'Кінець доручення');
     const from = new Date(b.valid_from).toISOString();
     const to = new Date(b.valid_to).toISOString();
     if (to <= from) throw new ApiError(400, 'bad_range', 'Кінець доручення має бути пізніше за початок');
@@ -730,6 +767,8 @@ export const handlers: Record<string, Handler> = {
     const a = A(ctx);
     need(a, 'settings.manage');
     const before = getSettings(ctx.db) as Record<string, unknown>;
+    const day = { ...before, ...ctx.body } as Record<string, string>;
+    if (day.working_hours_from >= day.working_hours_to) throw new ApiError(400, 'bad_range', 'Кінець звичайного часу заходів має бути пізніше за початок');
     // у журнал — лише те, що справді змінилось, людськими словами: «щільна зміна: було 120 хв, стало 90 хв»
     const changed = Object.entries(ctx.body).filter(([k, v]) => k in DEFAULT_SETTINGS && JSON.stringify(v) !== JSON.stringify(before[k]));
     if (changed.length) ctx.db.tx(() => {
@@ -801,6 +840,15 @@ export const handlers: Record<string, Handler> = {
     if (!r) throw notFound('Зал');
     const eq = ctx.body.equipment_item_id ? db.get<any>('SELECT i.id, t.name FROM equipment_items i JOIN equipment_types t ON t.id = i.type_id WHERE i.id = $id AND i.room_id = $r', { id: ctx.body.equipment_item_id, r: r.id }) : null;
     if (ctx.body.equipment_item_id && !eq) throw notFound('Обладнання');
+    // табло відкрите всім: про ту саму річ — одне повідомлення, доки його не розглянуто; про зал без обладнання — не частіше ніж тричі за 10 хвилин
+    const open = eq ? db.get<any>(`SELECT * FROM issue_reports WHERE equipment_item_id = $e AND status IN ('new','confirmed') ORDER BY created_at DESC LIMIT 1`, { e: eq.id }) : null;
+    if (open) {
+      const extra = ctx.body.comment?.trim();
+      if (extra && !(open.comment ?? '').includes(extra)) db.update('issue_reports', open.id, { comment: [open.comment, extra].filter(Boolean).join('; ').slice(0, 500) });
+      return issueView(db, db.get<any>('SELECT * FROM issue_reports WHERE id = $id', { id: open.id }));
+    }
+    if (!eq && db.get<{ n: number }>('SELECT COUNT(*) n FROM issue_reports WHERE room_id = $r AND equipment_item_id IS NULL AND created_at > $since', { r: r.id, since: addMinutes(nowIso(), -10) })!.n >= 3)
+      throw new ApiError(429, 'too_many_reports', 'Про цей зал уже повідомили кілька разів. Адміністратор побачить ці повідомлення');
     const id = newId();
     db.tx(() => {
       db.insert('issue_reports', { id, room_id: r.id, equipment_item_id: eq?.id ?? null, source: 'display', comment: ctx.body.comment ?? null, status: 'new', created_at: nowIso() });
@@ -837,7 +885,7 @@ export const handlers: Record<string, Handler> = {
   inviteParticipant: (ctx) => {
     const a = standAdmin(ctx);
     if (ctx.body?.send_mail && !realMailEnabled(ctx.db)) throw new ApiError(409, 'real_mail_off', 'Справжні листи вимкнено. Увімкніть їх у налаштуваннях стенду або скопіюйте посилання');
-    return ctx.db.tx(() => inviteParticipant(ctx.db, ctx.params.id, ctx.cfg.publicUrl, !!ctx.body?.send_mail, a));
+    return ctx.db.tx(() => inviteParticipant(ctx.db, ctx.params.id, ctx.cfg.publicUrl, !!ctx.body?.send_mail, a, ctx.params.id === a.userId ? ctx.token : undefined));
   },
   listOutbox: (ctx) => {
     const a = A(ctx);
@@ -877,7 +925,8 @@ export const handlers: Record<string, Handler> = {
   resetDemo: (ctx) => {
     const a = standAdmin(ctx);
     if (ctx.body.confirm !== RESET_CONFIRM) throw new ApiError(400, 'confirm_required', `Для підтвердження введіть слово ${RESET_CONFIRM}`);
-    const res = resetStand(ctx.db, ctx.body.mode as ResetMode, ctx.cfg.backupDir, ctx.body.mode === 'full' ? undefined : a);
+    const res = resetStand(ctx.db, ctx.body.mode as ResetMode, ctx.cfg.backupDir, a);
+    accessLog(`${a.userId} очистив стенд (${ctx.body.mode})`);
     if (ctx.body.mode === 'full') ctx.clearSession();
     return res;
   },
@@ -892,6 +941,16 @@ export const handlers: Record<string, Handler> = {
     return { jobs, mail };
   },
 };
+
+/**
+ * Стенд відкритий: гість у ролі адміністратора править постачальників для показу, але справжньої адреси не впише —
+ * на неї пішов би лист від імені учасника. Вигадані адреси (example.com) — будь ласка.
+ */
+function guestSupplierEmail(ctx: Ctx, before: string | null) {
+  const email = ctx.body.email?.trim() || null;
+  if (hidesPeople(ctx) && email && email !== before && !isFictional(email))
+    throw new ApiError(403, 'supplier_email_people_only', 'Справжню пошту постачальника на демо-стенді вказує лише учасник, що увійшов за особистим посиланням. Для показу впишіть адресу на example.com');
+}
 
 const ROOM_PATCH_FIELDS = ['status', 'maintenance_from', 'maintenance_to', 'maintenance_note', 'buffer_before_min', 'buffer_after_min', 'max_parallel', 'description', 'capacity'];
 

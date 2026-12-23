@@ -9,7 +9,7 @@
 | База | `/srv/academybooking-data/academybooking.sqlite` (700, uid 1000) |
 | Копії | `/srv/academybooking-backup` (700): 48 погодинних, 14 щоденних, 5 перед викладкою, 10 перед очищенням стенду |
 | Налаштування | `/root/academybooking/.env` (600), зразок — `deploy/env.example` |
-| nginx | сайт `games`, блок з `deploy/nginx-games-booking.conf` перед `location /`; `/booking/healthz` → 404, особисті посилання не пишуться в журнал |
+| nginx | сайт `games`, блок з `deploy/nginx-games-booking.conf` перед `location /`; `/booking/healthz` → 404, особисті посилання не пишуться в журнали, вхід і звіти — не частіше 1 запиту за секунду з однієї адреси із запасом 60 і 30 |
 | ServerHub | `deploy/services.yml.snippet` → `/root/serverhub/services.yml` |
 
 ## Перша викладка (один раз) — зроблено 2026-12-21
@@ -18,7 +18,7 @@
 
 1. На сервері: `.env` за зразком `deploy/env.example`, `chmod 600`.
 2. `sh deploy/deploy.sh` з ПК (Git Bash, з кореня репозиторію): копіює код, збирає образ (у збірці тести), запускає, перевіряє `healthz`. Порожня база заповнюється демо-даними сама.
-3. nginx: блок у `/etc/nginx/sites-available/games` (копія сайту до зміни — `games.bak-<дата>`), `nginx -t`, `systemctl reload nginx`.
+3. nginx: спершу `deploy/nginx-booking-limits.conf` → `/etc/nginx/conf.d/booking-limits.conf` (зони обмеження частоти), потім блок у `/etc/nginx/sites-available/games` (копія сайту до зміни — `games.bak-<дата>`), `nginx -t`, `systemctl reload nginx`. Обмеження частоти додано 2026-12-23, на сервері ще не застосовано.
 4. cron root: `37 * * * * /root/academybooking/deploy/backup.sh >> /var/log/academybooking-backup.log 2>&1`.
 5. ServerHub: запис у `services.yml`.
 6. Перший адміністратор стенду: файл `/srv/academybooking-data/people.json` (лише на сервері), потім
@@ -31,4 +31,17 @@
 
 ## Відкат
 
-Попередній код: `git checkout <коміт>` на ПК і `sh deploy/deploy.sh`. База: зупинити контейнер, скопіювати потрібну копію з `/srv/academybooking-backup` на місце `academybooking.sqlite` (власник 1000), запустити.
+Попередній код: `git checkout <коміт>` на ПК і `sh deploy/deploy.sh`.
+
+База — лише скриптом, на сервері:
+
+1. `sh /root/academybooking/deploy/restore.sh` — перелік копій, нові перші;
+2. `sh /root/academybooking/deploy/restore.sh <файл копії>` — перевіряє копію, зупиняє стенд, відкладає поточну базу в `/srv/academybooking-backup/before-restore-<час>`, ставить копію, запускає й чекає `healthz`. Якщо сервер не відповів, друкує команду повернення.
+
+**Не копіювати файл поверх `academybooking.sqlite` руками.** Поруч лишаються `-wal` і `-shm` попередньої бази, SQLite накладає їх на копію, і база псується (відтворено 2026-12-23).
+
+Після відновлення:
+- посилання й учасники стають такими, якими були в копії: перевірити на стенді «Учасники й дані», чи не ожили закриті посилання;
+- теку `before-restore-…` прибрати вручну, коли все гаразд: у ній дані учасників.
+
+Перевірка скрипта без сервера: `bash docs/audit/2026-12-23/tools/h-restore.sh`.

@@ -79,6 +79,19 @@ Settings, WorkCalendarDay — глобальні
 | expires_at | дата-час | +30 днів, оновлюється з кожним листом |
 | revoked_at, last_used_at | дата-час | |
 
+### Session — вхід
+| Поле | Тип | Примітка |
+|---|---|---|
+| token_hash | текст | Зберігаємо хеш, не сам токен |
+| user_id | ⟶ User | |
+| active_role | код | Для входу з листа — завжди `provider` |
+| via | код | `invite`, `email_link`, `guest`, `dev` |
+| link_id | ⟶ посилання | За яким увійшли: вхід не живе довше за нього |
+| created_at, expires_at, last_seen_at | дата-час | Гостьовий вхід без діла тиждень прибирається |
+
+### PrivateContact — лише для демо-стенду
+Імена й контакти справжніх людей, які колись вписали в заявку (`value`, `kind`: ім'я чи контакт). За цим переліком стенд ховає їх від гостей у журналі й старих листах. У продукті не потрібна: там немає гостьового входу.
+
 ### Role, Permission
 Роль — назва + набір дозволів. Дозволи — фіксований список кодів, наприклад: `booking.view.all`, `booking.view.titles`, `booking.view.own_company`, `booking.view.busy_only`, `booking.create.any`, `booking.create.own_company`, `booking.approve`, `booking.tentative`, `booking.cancel.any`, `booking.cancel.own_company`, `booking.change_request`, `service.view.all`, `service.update.own_type`, `room.manage`, `equipment.update_status`, `settings.manage`, `users.manage`, `reports.view`, `reports.export`, `audit.view`, `approval_rules.manage`, `delegation.manage`. Ролі прототипу: `admin`, `admin_deputy`, `academy_staff`, `customer`, `provider`, `viewer`.
 
