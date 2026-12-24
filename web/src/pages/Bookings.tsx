@@ -7,6 +7,7 @@ import { can, isAdminLike, useMe, useReference, useRooms } from '../api/queries'
 import { BookingLine } from '../features/BookingLine';
 import { nowKyiv } from '../lib/format';
 import { Btn, Empty, ErrorNotice, Icon, PageHead, Skeleton, Tabs } from '../ui/ui';
+import { MAX } from '../lib/limits';
 
 type Tab = 'action' | 'upcoming' | 'past' | 'cancelled' | 'drafts';
 const PAGE = 40;
@@ -59,7 +60,7 @@ export function Bookings() {
         <label className="ab-input filters__q">
           <Icon name="search" size="sm" />
           <span className="sr-only">Пошук</span>
-          <input type="search" name="q" enterKeyHint="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Назва, номер або відповідальна особа" />
+          <input type="search" name="q" maxLength={MAX.search} enterKeyHint="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Назва, номер або відповідальна особа" />
         </label>
         {(admin || me.data?.active_role === 'viewer' || me.data?.active_role === 'academy_staff') && (
           <label className="ab-input">

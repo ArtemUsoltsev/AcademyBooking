@@ -27,7 +27,7 @@ export const useInvalidate = () => {
   return () => invalidateBookings(qc);
 };
 
-export const can = (me: S['Me'] | undefined, p: string) => !!me?.permissions.includes(p);
+export const can = (me: S['Me'] | undefined, p: S['Permission']) => !!me?.permissions.includes(p);
 export const isAdminLike = (me?: S['Me']) => me?.active_role === 'admin' || me?.active_role === 'admin_deputy';
 
 /** Стартовий екран ролі (docs/20-screens.md, п. 1). */

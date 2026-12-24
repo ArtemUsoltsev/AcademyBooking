@@ -48,7 +48,7 @@ const ADMIN_WORK: Permission[] = [
   'reports.view', 'reports.export', 'audit.view',
 ];
 
-const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
+export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   admin: [...PERMISSIONS],
   // Права заступника діють лише під час чинного делегування; поза ним — як у фахівця Академії [П-37]
   admin_deputy: ADMIN_WORK,

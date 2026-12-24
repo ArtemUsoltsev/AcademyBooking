@@ -15,6 +15,7 @@ import { CHANGE_STATUS, FIELD, SR_STATUS, VIA } from '../lib/labels';
 import { useOnce } from '../lib/useOnce';
 import { Badge, Btn, Dialog, ErrorNotice, Field, Icon, Notice, PageHead, Panel, Skeleton, StatusBadge, cx } from '../ui/ui';
 import { announce, confirmAction } from '../ui/feedback';
+import { MAX } from '../lib/limits';
 
 export function BookingCard() {
   const { id = '' } = useParams();
@@ -382,7 +383,7 @@ function AddServiceDialog({ b, onClose }: { b: S['BookingDetail']; onClose: () =
         {(id) => <div className="ab-input"><select id={id} value={code} onChange={(e) => setCode(e.target.value)}>{ref.data?.service_types.map((t) => <option key={t.code} value={t.code}>{t.name}</option>)}</select><Icon name="chevron-down" size="sm" /></div>}
       </Field>
       <Field label="Що потрібно" req>
-        {(id) => <div className="ab-input"><input id={id} value={text} onChange={(e) => setText(e.target.value)} placeholder="Черговий адміністратор з 18:00 до 21:00" aria-required /></div>}
+        {(id) => <div className="ab-input"><input id={id} maxLength={MAX.requestItem} value={text} onChange={(e) => setText(e.target.value)} placeholder="Черговий адміністратор з 18:00 до 21:00" aria-required /></div>}
       </Field>
       <Field label="Кількість" error={qtyBad && qty !== '' ? 'Вкажіть ціле число від 1.' : null}>
         {(id) => <div className={cx('ab-input field-narrow', qtyBad && qty !== '' && 'ab-input--invalid')}><input id={id} inputMode="numeric" value={qty} onChange={(e) => setQty(e.target.value.replace(/\D/g, ''))} onFocus={(e) => e.target.select()} aria-invalid={(qtyBad && qty !== '') || undefined} /></div>}

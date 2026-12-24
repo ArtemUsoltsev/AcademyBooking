@@ -12,7 +12,7 @@ import { handlers } from '../src/http/handlers.ts';
 import { SYSTEM_ACTOR } from '../src/domain/access.ts';
 import { notifyUsers } from '../src/domain/notify.ts';
 import { mailConfigFromEnv } from '../src/mail/queue.ts';
-import { NOW } from './helpers.ts';
+import { errorProblems, NOW } from './helpers.ts';
 
 const ops = new Map(operations().map((o) => [o.id, o]));
 const backupDir = mkdtempSync(join(tmpdir(), 'ab-backup-'));
@@ -40,6 +40,7 @@ async function call(opId: string, path: string, init: { method?: string; body?: 
   const data = text && res.headers.get('content-type')?.includes('json') ? JSON.parse(text) : text;
   expect(res.status, `${opId}: ${text.slice(0, 300)}`).toBe(expected);
   if (res.status < 300) expect(validateResponse(ops.get(opId)!, data), opId).toEqual([]);
+  else expect(errorProblems(opId, res.status, data), opId).toEqual([]);
   return { data, cookie: res.headers.get('set-cookie')?.split(';')[0] };
 }
 async function login(persona: string) {

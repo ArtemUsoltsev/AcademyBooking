@@ -16,6 +16,7 @@ import { ZONE, at, dmy, nowKyiv } from '../lib/format';
 import { VIA } from '../lib/labels';
 import { announce, confirmAction } from '../ui/feedback';
 import { Badge, Btn, Empty, ErrorNotice, Field, Icon, Notice, PageHead, Panel, Skeleton, TabPanel, Tabs, cx } from '../ui/ui';
+import { MAX } from '../lib/limits';
 
 type Tab = 'rules' | 'deputy' | 'settings' | 'catalog' | 'clients' | 'suppliers' | 'audit';
 
@@ -145,7 +146,7 @@ function NewRule({ onDone }: { onDone: () => void }) {
             </select><Icon name="chevron-down" size="sm" /></div>
           )}
         </Field>
-        <Field label="Коментар" opt>{(id) => <div className="ab-input"><input id={id} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Чому без погодження" /></div>}</Field>
+        <Field label="Коментар" opt>{(id) => <div className="ab-input"><input id={id} maxLength={MAX.text} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Чому без погодження" /></div>}</Field>
         <div className="ab-field span-2">
           <label className="ab-switch"><input type="checkbox" checked={period} onChange={(e) => setPeriod(e.target.checked)} />Лише на період</label>
         </div>
@@ -224,7 +225,7 @@ function Deputy() {
             </Field>
             <Field label="З">{(id) => <div className="ab-input"><input id={id} type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div>}</Field>
             <Field label="По">{(id) => <div className="ab-input"><input id={id} type="date" value={until} onChange={(e) => setUntil(e.target.value)} /></div>}</Field>
-            <Field label="Коментар" opt className="span-3">{(id) => <div className="ab-input"><input id={id} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Наприклад: відпустка" /></div>}</Field>
+            <Field label="Коментар" opt className="span-3">{(id) => <div className="ab-input"><input id={id} maxLength={MAX.text} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Наприклад: відпустка" /></div>}</Field>
           </div>
           <ErrorNotice error={create.error ?? revoke.error} />
           <div className="mt-3"><Btn type="submit" kind="primary" busy={create.isPending} disabled={!to}>Призначити заступника</Btn></div>

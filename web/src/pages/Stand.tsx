@@ -11,6 +11,7 @@ import { at, num } from '../lib/format';
 import { ROLE } from '../lib/labels';
 import { Btn, Dialog, Empty, ErrorNotice, Field, Icon, Notice, PageHead, Panel, Skeleton } from '../ui/ui';
 import { announce } from '../ui/feedback';
+import { MAX } from '../lib/limits';
 
 const ROLES: Role[] = ['admin', 'admin_deputy', 'academy_staff', 'customer', 'provider', 'viewer'];
 const MODES: { mode: 'regenerate' | 'keep_participants' | 'full'; title: string; text: string }[] = [
@@ -149,7 +150,7 @@ function AddParticipant({ onDone }: { onDone: () => void }) {
   const okEmail = /.+@.+\..+/.test(email.trim());
   return (
     <form className="add-row" onSubmit={(e) => { e.preventDefault(); if (name.trim() && okEmail) m.mutate(); }}>
-      <Field label="Ім'я та прізвище" req>{(id) => <div className="ab-input"><input id={id} name="full_name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" /></div>}</Field>
+      <Field label="Ім'я та прізвище" req>{(id) => <div className="ab-input"><input id={id} name="full_name" maxLength={MAX.person} value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" /></div>}</Field>
       <Field label="Робоча пошта" req error={email.trim() && !okEmail ? 'Перевірте адресу: має бути на кшталт name@dtek.com' : null}>{(id) => <div className="ab-input"><input id={id} name="email" type="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" /></div>}</Field>
       <Field label="Роль">{(id) => <div className="ab-input"><select id={id} value={role} onChange={(e) => setRole(e.target.value as Role)}>{ROLES.map((r) => <option key={r} value={r}>{ROLE[r]}</option>)}</select><Icon name="chevron-down" size="sm" /></div>}</Field>
       <Btn type="submit" busy={m.isPending} disabled={!name.trim() || !okEmail} icon="plus">Додати</Btn>

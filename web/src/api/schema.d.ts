@@ -444,7 +444,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Список заявок за правами — свої, свого бізнесу або всі */
+        /**
+         * Список заявок за правами — свої, свого бізнесу або всі
+         * @description Порядок: без from — за першим днем, найпізніші спершу; з from — за першим днем, найраніші спершу; з needs_action — за строком відповіді, найтерміновіші спершу. from і to — дні за Києвом, включно; заявка потрапляє у вибірку за будь-яким своїм днем
+         */
         get: operations["listBookings"];
         put?: never;
         /** Створити чернетку */
@@ -672,7 +675,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** «Мої завдання» — запити своєї служби (адміністратор бачить усі) */
+        /**
+         * «Мої завдання» — запити своєї служби (адміністратор бачить усі)
+         * @description Порядок: спершу надіслані, далі з проблемою, прийняті, решта; усередині — за датою заходу. Не більше 300 записів, ознаки обрізання немає: для довших періодів звужувати from і to
+         */
         get: operations["listTasks"];
         put?: never;
         post?: never;
@@ -820,7 +826,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Стрічка сповіщень поточної людини */
+        /**
+         * Стрічка сповіщень поточної людини
+         * @description Порядок: новіші спершу
+         */
         get: operations["listNotifications"];
         put?: never;
         post?: never;
@@ -947,7 +956,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Журнал змін — хто, що, коли, від чийого імені */
+        /**
+         * Журнал змін — хто, що, коли, від чийого імені
+         * @description Порядок: новіші спершу. from і to — дні за Києвом, включно
+         */
         get: operations["listAudit"];
         put?: never;
         post?: never;
@@ -1231,18 +1243,45 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         Error: {
-            /**
-             * @example conflict
-             * @example warnings_not_acknowledged
-             * @example forbidden
-             * @example not_found
-             * @example validation_error
-             * @example invalid_state
-             */
-            code: string;
+            code: components["schemas"]["ErrorCode"];
+            /** @description Текст українською, який фронт показує людині як є */
             message: string;
-            details?: unknown;
+            details?: components["schemas"]["ErrorDetails"];
         };
+        /**
+         * @description Машинний код помилки. Умови й статуси — у `x-codes`; які коди повертає операція — у її `x-error-codes`.
+         *     Спільні коди в операціях не повторено: `on: input` — кожна операція з параметрами чи тілом, `on: body` — з тілом, `on: session` — кожна, що потребує входу, `on: any` — усі.
+         *     Новий код — сумісна зміна: невідомий код фронт показує текстом із `message`.
+         * @enum {string}
+         */
+        ErrorCode: "validation_error" | "bad_json" | "bad_reference" | "bad_date" | "date_out_of_range" | "slot_too_long" | "bad_range" | "range_too_long" | "nothing_to_change" | "title_required" | "company_required" | "company_not_found" | "company_kind_mismatch" | "responsible_not_found" | "room_not_found" | "reason_required" | "comment_required" | "unknown_service" | "service_type_unknown" | "bad_service" | "name_required" | "supplier_required" | "bad_supplier" | "supplier_no_email" | "supplier_bad_email" | "not_external" | "rule_target" | "user_not_found" | "not_deputy" | "unauthorized" | "link_invalid" | "link_revoked" | "link_expired" | "forbidden" | "external_admin_only" | "own_company_only" | "role_not_assigned" | "link_role_only" | "no_roles" | "user_disabled" | "not_found" | "conflict" | "warnings_not_acknowledged" | "invalid_state" | "change_request_required" | "already_created" | "body_too_large" | "too_many_reports" | "internal" | "stand_admin_only" | "mailbox_forbidden" | "supplier_email_people_only" | "real_mail_off";
+        /** @description Подробиці; яке поле заповнене — залежить від коду */
+        ErrorDetails: {
+            /** @description conflict, warnings_not_acknowledged — порушені правила */
+            violations?: components["schemas"]["Violation"][];
+            /** @description change_request_required — поля, які змінюються через запит на зміну */
+            fields?: string[];
+            /** @description already_created — id вже створеної заявки */
+            booking_id?: string;
+            /** @description validation_error — що саме не пройшло перевірку. За path і missingProperty фронт називає поле людині */
+            errors?: {
+                /** @description Де в запиті: /slots/0/start_at. Для відсутнього поля — об'єкт, у якому його бракує (/ — корінь) */
+                path: string;
+                /** @description Технічний текст для розробника */
+                message?: string;
+                params?: {
+                    /** @description Назва обов'язкового поля */
+                    missingProperty?: string;
+                } & {
+                    [key: string]: unknown;
+                };
+            }[];
+        };
+        /**
+         * @description Дозвіл. Фронт порівнює ці рядки буквально; набір для кожної ролі — у `x-roles` на початку документа
+         * @enum {string}
+         */
+        Permission: "booking.view.all" | "booking.view.own_company" | "booking.create.any" | "booking.create.own_company" | "booking.approve" | "booking.tentative" | "booking.cancel.any" | "booking.cancel.own_company" | "booking.change_request" | "booking.auto_confirm_always" | "service.view.all" | "service.view.own_type" | "service.update.own_type" | "service.manage" | "equipment.update_status" | "rooms.manage" | "settings.manage" | "users.manage" | "approval_rules.manage" | "delegation.manage" | "reports.view" | "reports.export" | "audit.view";
         TokenInput: {
             token: string;
         };
@@ -1269,7 +1308,8 @@ export interface components {
                 role: components["schemas"]["Role"];
                 label: string;
             }[];
-            permissions: string[];
+            /** @description Дозволи активної ролі зараз. Для заступника — з урахуванням чинного доручення */
+            permissions: components["schemas"]["Permission"][];
             /** @description Заступник діє за дорученням */
             on_behalf_of?: {
                 user_id?: string;
@@ -1578,8 +1618,12 @@ export interface components {
         RequestItem: {
             name: string;
             quantity?: number | null;
+            /** Format: date-time */
             serve_at?: string | null;
-            /** @description Кінець кава-паузи чи обіду */
+            /**
+             * Format: date-time
+             * @description Кінець кава-паузи чи обіду
+             */
             until?: string | null;
             /** @description Зона харчування */
             place?: string | null;
@@ -1601,6 +1645,7 @@ export interface components {
             company_id?: string | null;
             responsible?: components["schemas"]["Responsible"];
             participants?: number;
+            /** @description Код з Reference.layouts */
             layout_type?: string | null;
             layout_note?: string | null;
             equipment?: components["schemas"]["EquipmentRequest"][];
@@ -1627,6 +1672,7 @@ export interface components {
         CheckInput: {
             slots: components["schemas"]["SlotInput"][];
             participants: number;
+            /** @description Код з Reference.layouts */
             layout_type?: string | null;
             equipment?: components["schemas"]["EquipmentRequest"][];
             items?: components["schemas"]["ItemRequest"][];
@@ -1675,7 +1721,8 @@ export interface components {
             ok: boolean;
             violations: components["schemas"]["Violation"][];
             slots: {
-                room_id?: string;
+                /** @description null — зал ще не обрано */
+                room_id?: string | null;
                 start_at?: string;
                 end_at?: string;
                 blocked_from?: string;
@@ -1753,8 +1800,8 @@ export interface components {
                 summary?: string;
             }[];
             provider_comment?: string | null;
-            /** @description Що бачить служба — захід */
-            details?: Record<string, never> | null;
+            /** @description Що бачить служба. Знімок на час надсилання: наступні зміни — у changes */
+            details?: components["schemas"]["TaskDetails"] | null;
             /**
              * @description Як замовлено: service — через Д.Сервіс (служба виконує), supplier — листом напряму постачальнику
              * @enum {string|null}
@@ -1767,6 +1814,30 @@ export interface components {
             } | null;
             /** @description Коли лист-замовлення пішов постачальнику */
             ordered_at?: string | null;
+        };
+        /** @description Картка завдання виконавця. На ній тримається екран «Мої завдання» */
+        TaskDetails: {
+            booking_number: string;
+            title: string;
+            participants: number;
+            /** @description Розстановка словами: «Клас» */
+            layout?: string | null;
+            /** @description Харчові обмеження — дані про здоров'я: приходять лише службі кейтерингу */
+            dietary_notes?: string | null;
+            notes?: string | null;
+            responsible: {
+                name?: string;
+                phone?: string | null;
+            };
+            slots: {
+                /** @description Назва залу або «зал підбере адміністратор» */
+                room: string;
+                /** Format: date-time */
+                start_at: string;
+                /** Format: date-time */
+                end_at: string;
+            }[];
+            items: components["schemas"]["RequestItem"][];
         };
         Supplier: {
             id?: string;
@@ -1840,8 +1911,7 @@ export interface components {
                 /** Format: date-time */
                 requested_at?: string;
                 reason?: string | null;
-                /** @description Ті самі поля, що в BookingPatch */
-                changes?: Record<string, never>;
+                changes?: components["schemas"]["BookingPatch"];
                 /** Format: date-time */
                 decided_at?: string | null;
                 decision_note?: string | null;
@@ -1855,6 +1925,20 @@ export interface components {
                 action?: string;
                 summary?: string;
             }[];
+            /**
+             * @description Що може зробити ця людина з цією заявкою зараз. Фронт показує кнопки лише за цим переліком.
+             *     - `edit` — updateBooking, усі поля: чернетка, на погодженні; з booking.approve — ще резерв і погоджена
+             *     - `edit_safe_fields` — updateBooking, лише поля з x-access операції: погоджена або резерв, без booking.approve
+             *     - `submit` — submitBooking: чернетка
+             *     - `approve`, `reject` — approveBooking, rejectBooking: на погодженні або резерв
+             *     - `hold` — holdBooking: на погодженні
+             *     - `extend_hold` — extendHold: резерв
+             *     - `change_request` — requestChange: погоджена або резерв, без booking.approve
+             *     - `decide_change` — decideChange: є запит на зміну, що чекає рішення
+             *     - `add_service_request` — createServiceRequest: погоджена
+             *     - `cancel` — cancelBooking: усе, крім завершених, відхилених і скасованих (чернетку — видалити)
+             *     - `copy` — copyBooking: будь-який статус
+             */
             allowed_actions: ("edit" | "submit" | "approve" | "reject" | "hold" | "extend_hold" | "cancel" | "copy" | "change_request" | "edit_safe_fields" | "add_service_request" | "decide_change")[];
         };
         Calendar: {
@@ -1869,7 +1953,11 @@ export interface components {
                 parent_room_id?: string | null;
                 requires_room_id?: string | null;
                 has_auto_confirm_rule?: boolean;
-                maintenance?: Record<string, never> | null;
+                maintenance?: {
+                    from?: string | null;
+                    to?: string | null;
+                    note?: string | null;
+                } | null;
             }[];
             events: {
                 slot_id: string;
@@ -2258,6 +2346,15 @@ export interface components {
         };
     };
     responses: {
+        /** @description Запит некоректний: повторювати без змін марно */
+        BadRequest: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
         /** @description Потрібен вхід */
         Unauthorized: {
             headers: {
@@ -2276,7 +2373,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description Не знайдено */
+        /** @description Запису немає або людина не має його бачити */
         NotFound: {
             headers: {
                 [name: string]: unknown;
@@ -2285,8 +2382,35 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description Конфлікт правил або попередження без підтвердження — details.violations */
+        /** @description Дію не дозволяють правила, непідтверджені попередження або стан запису */
         Conflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description Тіло запиту понад 128 КБ */
+        TooLarge: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description Забагато запитів. Повторити пізніше */
+        TooMany: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description Інша помилка: 500 з кодом internal. Якщо відповів проксі (429, 502, 503), тіла у форматі Error може не бути */
+        Unexpected: {
             headers: {
                 [name: string]: unknown;
             };
@@ -2325,6 +2449,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            default: components["responses"]["Unexpected"];
         };
     };
     loginGuest: {
@@ -2351,7 +2476,11 @@ export interface operations {
                     "application/json": components["schemas"]["Me"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            413: components["responses"]["TooLarge"];
+            default: components["responses"]["Unexpected"];
         };
     };
     loginInvite: {
@@ -2376,7 +2505,11 @@ export interface operations {
                     "application/json": components["schemas"]["Me"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["TooLarge"];
+            default: components["responses"]["Unexpected"];
         };
     };
     loginLink: {
@@ -2401,7 +2534,11 @@ export interface operations {
                     "application/json": components["schemas"]["Me"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["TooLarge"];
+            default: components["responses"]["Unexpected"];
         };
     };
     switchRole: {
@@ -2428,7 +2565,11 @@ export interface operations {
                     "application/json": components["schemas"]["Me"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            413: components["responses"]["TooLarge"];
+            default: components["responses"]["Unexpected"];
         };
     };
     logout: {
@@ -2447,6 +2588,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            default: components["responses"]["Unexpected"];
         };
     };
     getReference: {
@@ -2467,6 +2609,8 @@ export interface operations {
                     "application/json": components["schemas"]["Reference"];
                 };
             };
+            401: components["responses"]["Unauthorized"];
+            default: components["responses"]["Unexpected"];
         };
     };
     createCompany: {
@@ -2491,6 +2635,11 @@ export interface operations {
                     "application/json": components["schemas"]["Company"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["TooLarge"];
+            default: components["responses"]["Unexpected"];
         };
     };
     updateCompany: {
@@ -2517,6 +2666,12 @@ export interface operations {
                     "application/json": components["schemas"]["Company"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["TooLarge"];
+            default: components["responses"]["Unexpected"];
         };
     };
     listSuppliers: {
@@ -2539,6 +2694,10 @@ export interface operations {
                     "application/json": components["schemas"]["Supplier"][];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            default: components["responses"]["Unexpected"];
         };
     };
     createSupplier: {
@@ -2563,6 +2722,11 @@ export interface operations {
                     "application/json": components["schemas"]["Supplier"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["TooLarge"];
+            default: components["responses"]["Unexpected"];
         };
     };
     updateSupplier: {
@@ -2589,6 +2753,12 @@ export interface operations {
                     "application/json": components["schemas"]["Supplier"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["TooLarge"];
+            default: components["responses"]["Unexpected"];
         };
     };
     createServiceItem: {
@@ -2613,6 +2783,11 @@ export interface operations {
                     "application/json": components["schemas"]["ServiceItem"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["TooLarge"];
+            default: components["responses"]["Unexpected"];
         };
     };
     updateServiceItem: {
@@ -2639,6 +2814,12 @@ export interface operations {
                     "application/json": components["schemas"]["ServiceItem"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["TooLarge"];
+            default: components["responses"]["Unexpected"];
         };
     };
     getMealSchedule: {
@@ -2661,6 +2842,10 @@ export interface operations {
                     "application/json": components["schemas"]["MealSchedule"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            default: components["responses"]["Unexpected"];
         };
     };
     listUsers: {
@@ -2685,6 +2870,10 @@ export interface operations {
                     "application/json": components["schemas"]["UserBrief"][];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            default: components["responses"]["Unexpected"];
         };
     };
     listRooms: {
@@ -2707,6 +2896,9 @@ export interface operations {
                     "application/json": components["schemas"]["Room"][];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            default: components["responses"]["Unexpected"];
         };
     };
     getRoom: {
@@ -2729,7 +2921,10 @@ export interface operations {
                     "application/json": components["schemas"]["Room"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+            default: components["responses"]["Unexpected"];
         };
     };
     updateRoom: {
@@ -2756,6 +2951,12 @@ export interface operations {
                     "application/json": components["schemas"]["Room"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["TooLarge"];
+            default: components["responses"]["Unexpected"];
         };
     };
     listEquipment: {
@@ -2779,6 +2980,9 @@ export interface operations {
                     "application/json": components["schemas"]["EquipmentItem"][];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            default: components["responses"]["Unexpected"];
         };
     };
     updateEquipmentStatus: {
@@ -2810,6 +3014,12 @@ export interface operations {
                     "application/json": components["schemas"]["EquipmentItem"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["TooLarge"];
+            default: components["responses"]["Unexpected"];
         };
     };
     listIssues: {
@@ -2832,6 +3042,10 @@ export interface operations {
                     "application/json": components["schemas"]["Issue"][];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            default: components["responses"]["Unexpected"];
         };
     };
     resolveIssue: {
@@ -2861,6 +3075,12 @@ export interface operations {
                     "application/json": components["schemas"]["Issue"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["TooLarge"];
+            default: components["responses"]["Unexpected"];
         };
     };
     checkAvailability: {
@@ -2885,6 +3105,10 @@ export interface operations {
                     "application/json": components["schemas"]["CheckResult"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            413: components["responses"]["TooLarge"];
+            default: components["responses"]["Unexpected"];
         };
     };
     getPlacement: {
@@ -2911,6 +3135,10 @@ export interface operations {
                     "application/json": components["schemas"]["Placement"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            default: components["responses"]["Unexpected"];
         };
     };
     applyPlacement: {
@@ -2958,6 +3186,13 @@ export interface operations {
                     };
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            default: components["responses"]["Unexpected"];
         };
     };
     getCalendar: {
@@ -2983,6 +3218,9 @@ export interface operations {
                     "application/json": components["schemas"]["Calendar"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            default: components["responses"]["Unexpected"];
         };
     };
     listBookings: {
@@ -3019,6 +3257,9 @@ export interface operations {
                     };
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            default: components["responses"]["Unexpected"];
         };
     };
     createBooking: {
@@ -3043,8 +3284,12 @@ export interface operations {
                     "application/json": components["schemas"]["BookingDetail"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            default: components["responses"]["Unexpected"];
         };
     };
     getBooking: {
@@ -3067,7 +3312,10 @@ export interface operations {
                     "application/json": components["schemas"]["BookingDetail"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+            default: components["responses"]["Unexpected"];
         };
     };
     updateBooking: {
@@ -3094,7 +3342,13 @@ export interface operations {
                     "application/json": components["schemas"]["BookingDetail"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            default: components["responses"]["Unexpected"];
         };
     };
     submitBooking: {
@@ -3128,7 +3382,13 @@ export interface operations {
                     "application/json": components["schemas"]["BookingDetail"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            default: components["responses"]["Unexpected"];
         };
     };
     approveBooking: {
@@ -3158,7 +3418,13 @@ export interface operations {
                     "application/json": components["schemas"]["BookingDetail"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            default: components["responses"]["Unexpected"];
         };
     };
     rejectBooking: {
@@ -3187,6 +3453,13 @@ export interface operations {
                     "application/json": components["schemas"]["BookingDetail"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            default: components["responses"]["Unexpected"];
         };
     };
     holdBooking: {
@@ -3216,6 +3489,13 @@ export interface operations {
                     "application/json": components["schemas"]["BookingDetail"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            default: components["responses"]["Unexpected"];
         };
     };
     extendHold: {
@@ -3238,6 +3518,12 @@ export interface operations {
                     "application/json": components["schemas"]["BookingDetail"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            default: components["responses"]["Unexpected"];
         };
     };
     cancelBooking: {
@@ -3267,6 +3553,13 @@ export interface operations {
                     "application/json": components["schemas"]["BookingDetail"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            default: components["responses"]["Unexpected"];
         };
     };
     copyBooking: {
@@ -3289,6 +3582,11 @@ export interface operations {
                     "application/json": components["schemas"]["BookingDetail"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            default: components["responses"]["Unexpected"];
         };
     };
     requestChange: {
@@ -3318,7 +3616,13 @@ export interface operations {
                     "application/json": components["schemas"]["BookingDetail"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            default: components["responses"]["Unexpected"];
         };
     };
     decideChange: {
@@ -3350,7 +3654,13 @@ export interface operations {
                     "application/json": components["schemas"]["BookingDetail"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            default: components["responses"]["Unexpected"];
         };
     };
     createServiceRequest: {
@@ -3382,6 +3692,13 @@ export interface operations {
                     "application/json": components["schemas"]["ServiceRequest"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            default: components["responses"]["Unexpected"];
         };
     };
     listTasks: {
@@ -3408,6 +3725,10 @@ export interface operations {
                     "application/json": components["schemas"]["Task"][];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            default: components["responses"]["Unexpected"];
         };
     };
     acceptTask: {
@@ -3430,6 +3751,12 @@ export interface operations {
                     "application/json": components["schemas"]["Task"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            default: components["responses"]["Unexpected"];
         };
     };
     completeTask: {
@@ -3458,6 +3785,13 @@ export interface operations {
                     "application/json": components["schemas"]["Task"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            default: components["responses"]["Unexpected"];
         };
     };
     reportTaskProblem: {
@@ -3486,6 +3820,13 @@ export interface operations {
                     "application/json": components["schemas"]["Task"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            default: components["responses"]["Unexpected"];
         };
     };
     sendServiceRequestNow: {
@@ -3508,6 +3849,12 @@ export interface operations {
                     "application/json": components["schemas"]["ServiceRequest"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            default: components["responses"]["Unexpected"];
         };
     };
     orderServiceRequest: {
@@ -3549,6 +3896,13 @@ export interface operations {
                     };
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            default: components["responses"]["Unexpected"];
         };
     };
     cancelServiceRequest: {
@@ -3577,6 +3931,12 @@ export interface operations {
                     "application/json": components["schemas"]["ServiceRequest"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["TooLarge"];
+            default: components["responses"]["Unexpected"];
         };
     };
     getToday: {
@@ -3597,6 +3957,8 @@ export interface operations {
                     "application/json": components["schemas"]["Today"];
                 };
             };
+            401: components["responses"]["Unauthorized"];
+            default: components["responses"]["Unexpected"];
         };
     };
     listNotifications: {
@@ -3623,6 +3985,9 @@ export interface operations {
                     };
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            default: components["responses"]["Unexpected"];
         };
     };
     markNotificationsRead: {
@@ -3648,6 +4013,10 @@ export interface operations {
                 };
                 content?: never;
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            413: components["responses"]["TooLarge"];
+            default: components["responses"]["Unexpected"];
         };
     };
     listApprovalRules: {
@@ -3668,6 +4037,9 @@ export interface operations {
                     "application/json": components["schemas"]["ApprovalRule"][];
                 };
             };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            default: components["responses"]["Unexpected"];
         };
     };
     createApprovalRule: {
@@ -3692,6 +4064,11 @@ export interface operations {
                     "application/json": components["schemas"]["ApprovalRule"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["TooLarge"];
+            default: components["responses"]["Unexpected"];
         };
     };
     deleteApprovalRule: {
@@ -3712,6 +4089,11 @@ export interface operations {
                 };
                 content?: never;
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            default: components["responses"]["Unexpected"];
         };
     };
     updateApprovalRule: {
@@ -3738,6 +4120,12 @@ export interface operations {
                     "application/json": components["schemas"]["ApprovalRule"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["TooLarge"];
+            default: components["responses"]["Unexpected"];
         };
     };
     listDelegations: {
@@ -3758,6 +4146,9 @@ export interface operations {
                     "application/json": components["schemas"]["Delegation"][];
                 };
             };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            default: components["responses"]["Unexpected"];
         };
     };
     createDelegation: {
@@ -3789,6 +4180,11 @@ export interface operations {
                     "application/json": components["schemas"]["Delegation"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["TooLarge"];
+            default: components["responses"]["Unexpected"];
         };
     };
     revokeDelegation: {
@@ -3811,6 +4207,12 @@ export interface operations {
                     "application/json": components["schemas"]["Delegation"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            default: components["responses"]["Unexpected"];
         };
     };
     getSettings: {
@@ -3831,6 +4233,8 @@ export interface operations {
                     "application/json": components["schemas"]["Settings"];
                 };
             };
+            401: components["responses"]["Unauthorized"];
+            default: components["responses"]["Unexpected"];
         };
     };
     updateSettings: {
@@ -3855,6 +4259,11 @@ export interface operations {
                     "application/json": components["schemas"]["Settings"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["TooLarge"];
+            default: components["responses"]["Unexpected"];
         };
     };
     listAudit: {
@@ -3887,6 +4296,10 @@ export interface operations {
                     };
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            default: components["responses"]["Unexpected"];
         };
     };
     getDashboard: {
@@ -3914,6 +4327,10 @@ export interface operations {
                     "application/json": components["schemas"]["Dashboard"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            default: components["responses"]["Unexpected"];
         };
     };
     exportReport: {
@@ -3943,6 +4360,10 @@ export interface operations {
                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            default: components["responses"]["Unexpected"];
         };
     };
     getDisplay: {
@@ -3965,7 +4386,9 @@ export interface operations {
                     "application/json": components["schemas"]["Display"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             404: components["responses"]["NotFound"];
+            default: components["responses"]["Unexpected"];
         };
     };
     reportIssueFromDisplay: {
@@ -3995,6 +4418,11 @@ export interface operations {
                     "application/json": components["schemas"]["Issue"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["TooLarge"];
+            429: components["responses"]["TooMany"];
+            default: components["responses"]["Unexpected"];
         };
     };
     getDemoStatus: {
@@ -4015,6 +4443,7 @@ export interface operations {
                     "application/json": components["schemas"]["DemoStatus"];
                 };
             };
+            default: components["responses"]["Unexpected"];
         };
     };
     listPersonas: {
@@ -4035,6 +4464,7 @@ export interface operations {
                     "application/json": components["schemas"]["Persona"][];
                 };
             };
+            default: components["responses"]["Unexpected"];
         };
     };
     listParticipants: {
@@ -4055,6 +4485,9 @@ export interface operations {
                     "application/json": components["schemas"]["Participant"][];
                 };
             };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            default: components["responses"]["Unexpected"];
         };
     };
     createParticipant: {
@@ -4079,6 +4512,11 @@ export interface operations {
                     "application/json": components["schemas"]["Participant"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["TooLarge"];
+            default: components["responses"]["Unexpected"];
         };
     };
     updateParticipant: {
@@ -4105,6 +4543,12 @@ export interface operations {
                     "application/json": components["schemas"]["Participant"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["TooLarge"];
+            default: components["responses"]["Unexpected"];
         };
     };
     inviteParticipant: {
@@ -4137,6 +4581,13 @@ export interface operations {
                     };
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            default: components["responses"]["Unexpected"];
         };
     };
     listOutbox: {
@@ -4160,6 +4611,10 @@ export interface operations {
                     "application/json": components["schemas"]["OutboxMail"][];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            default: components["responses"]["Unexpected"];
         };
     };
     updateDemoSettings: {
@@ -4186,6 +4641,11 @@ export interface operations {
                     "application/json": components["schemas"]["DemoStatus"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["TooLarge"];
+            default: components["responses"]["Unexpected"];
         };
     };
     sendTestMail: {
@@ -4210,6 +4670,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            default: components["responses"]["Unexpected"];
         };
     };
     resetDemo: {
@@ -4245,6 +4712,11 @@ export interface operations {
                     };
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["TooLarge"];
+            default: components["responses"]["Unexpected"];
         };
     };
     listBackups: {
@@ -4270,6 +4742,9 @@ export interface operations {
                     }[];
                 };
             };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            default: components["responses"]["Unexpected"];
         };
     };
     runJobs: {
@@ -4290,6 +4765,9 @@ export interface operations {
                     "application/json": Record<string, never>;
                 };
             };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            default: components["responses"]["Unexpected"];
         };
     };
 }

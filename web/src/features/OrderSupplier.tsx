@@ -9,6 +9,7 @@ import { can, useMe } from '../api/queries';
 import { at, quote } from '../lib/format';
 import { Btn, ErrorNotice, Field, Icon, Seg } from '../ui/ui';
 import { announce } from '../ui/feedback';
+import { MAX } from '../lib/limits';
 
 type Req = { id: string; service_code: string; status: string; channel?: string | null; supplier?: { id?: string; name?: string; email?: string | null } | null; ordered_at?: string | null };
 
@@ -61,7 +62,7 @@ export function OrderSupplier({ r, onDone, onClose }: { r: Req; onDone: () => vo
             {chosen && <div className="small order__sup">{chosen.email ?? 'пошту не вказано'}{chosen.phone ? ` · ${chosen.phone}` : ''}{chosen.note && <span className="muted"> · {chosen.note}</span>}</div>}
           </div>
           <Field label="Додати в лист" opt hint="Наприклад, де накрити або побажання щодо меню">{(id) => (
-            <div className="ab-input ab-input--area"><textarea id={id} value={note} onChange={(e) => { setNote(e.target.value); preview.reset(); }} /></div>
+            <div className="ab-input ab-input--area"><textarea id={id} maxLength={MAX.orderNote} value={note} onChange={(e) => { setNote(e.target.value); preview.reset(); }} /></div>
           )}</Field>
           {letter && (
             <div className="order__letter" aria-label="Лист постачальнику">

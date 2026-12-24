@@ -9,6 +9,7 @@ import { ZONE, at, dm, hm, maintenanceState, nowKyiv, plural } from '../lib/form
 import { EQ_STATUS } from '../lib/labels';
 import { Badge, Btn, Empty, ErrorNotice, Field, Icon, Notice, PageHead, Panel, Skeleton, TabPanel, Tabs, cx } from '../ui/ui';
 import { announce, confirmAction } from '../ui/feedback';
+import { MAX } from '../lib/limits';
 
 const NB = '\u00A0'; // нерозривний пробіл між числом і одиницею
 
@@ -200,7 +201,7 @@ function Maintenance({ r, onDone }: { r: S['Room']; onDone: () => void }) {
           <div className="form-grid">
             <Field label="З">{(id) => <div className="ab-input"><input id={id} type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div>}</Field>
             <Field label="По" error={badRange ? 'Кінець має бути не раніше за початок' : null}>{(id) => <div className={cx('ab-input', badRange && 'ab-input--invalid')}><input id={id} type="date" min={from} value={to} onChange={(e) => setTo(e.target.value)} /></div>}</Field>
-            <Field label="Що відбувається" opt className="span-2">{(id) => <div className="ab-input"><input id={id} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Наприклад: заміна проєктора" /></div>}</Field>
+            <Field label="Що відбувається" opt className="span-2">{(id) => <div className="ab-input"><input id={id} maxLength={MAX.text} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Наприклад: заміна проєктора" /></div>}</Field>
           </div>
           <div><Btn type="submit" busy={m.isPending} disabled={badRange}>Закрити на обслуговування</Btn></div>
         </form>

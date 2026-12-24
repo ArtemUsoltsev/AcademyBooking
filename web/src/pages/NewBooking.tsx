@@ -22,6 +22,7 @@ import { itemQty } from '../features/BookingLine';
 import { ZONE, closedDuring, dm, hm, isoDate, nowKyiv, people, plural, quote, toIso, until } from '../lib/format';
 import { Btn, Dialog, ErrorNotice, Field, Icon, Notice, PageHead, Panel, Skeleton, Stepper, cx, focusFirstInvalid } from '../ui/ui';
 import { announce } from '../ui/feedback';
+import { MAX } from '../lib/limits';
 
 type Slot = { room_id: string; date: string; start: string; end: string }; // room_id '*' — зал підбере адміністратор
 const ANY_ROOM = '*';
@@ -427,13 +428,13 @@ function StepEvent({ form, upd, refd, me, admin, errs }: { form: Form; upd: (p: 
       <Panel title="Відповідальна особа на місці">
         <div className="form-grid form-grid--3">
           <Field label="Ім'я" req error={errs.resp}>
-            {(id) => <div className={cx('ab-input', errs.resp && 'ab-input--invalid')}><input id={id} name="name" value={form.resp_name} onChange={(e) => upd({ resp_name: e.target.value })} autoComplete="name" /></div>}
+            {(id) => <div className={cx('ab-input', errs.resp && 'ab-input--invalid')}><input id={id} name="name" maxLength={MAX.person} value={form.resp_name} onChange={(e) => upd({ resp_name: e.target.value })} autoComplete="name" /></div>}
           </Field>
           <Field label="Телефон" hint="Його побачать служби в день заходу">
-            {(id) => <div className="ab-input"><Icon name="phone" size="sm" /><input id={id} name="tel" type="tel" value={form.resp_phone} onChange={(e) => upd({ resp_phone: e.target.value })} placeholder="+380" autoComplete="tel" /></div>}
+            {(id) => <div className="ab-input"><Icon name="phone" size="sm" /><input id={id} name="tel" type="tel" maxLength={MAX.phone} value={form.resp_phone} onChange={(e) => upd({ resp_phone: e.target.value })} placeholder="+380" autoComplete="tel" /></div>}
           </Field>
           <Field label="Пошта" opt>
-            {(id) => <div className="ab-input"><input id={id} name="email" type="email" value={form.resp_email} onChange={(e) => upd({ resp_email: e.target.value })} autoComplete="email" /></div>}
+            {(id) => <div className="ab-input"><input id={id} name="email" type="email" maxLength={MAX.person} value={form.resp_email} onChange={(e) => upd({ resp_email: e.target.value })} autoComplete="email" /></div>}
           </Field>
         </div>
       </Panel>
@@ -460,7 +461,7 @@ function StepEvent({ form, upd, refd, me, admin, errs }: { form: Form; upd: (p: 
           </div>
           {form.layout_type && (
             <Field label="Побажання до розстановки" opt className="span-2">
-              {(id) => <div className="ab-input"><input id={id} value={form.layout_note} onChange={(e) => upd({ layout_note: e.target.value })} placeholder="Наприклад: стіл спікера ліворуч від екрана" /></div>}
+              {(id) => <div className="ab-input"><input id={id} maxLength={MAX.text} value={form.layout_note} onChange={(e) => upd({ layout_note: e.target.value })} placeholder="Наприклад: стіл спікера ліворуч від екрана" /></div>}
             </Field>
           )}
           <div className="ab-field span-2">
@@ -479,7 +480,7 @@ function StepEvent({ form, upd, refd, me, admin, errs }: { form: Form; upd: (p: 
             <span className="ab-hint">Якщо в залі техніка в ремонті, ви побачите попередження до надсилання.</span>
           </div>
           <Field label="Коментар для адміністратора" opt className="span-2">
-            {(id) => <div className="ab-input ab-input--area"><textarea id={id} name="notes" value={form.notes} onChange={(e) => upd({ notes: e.target.value })} /></div>}
+            {(id) => <div className="ab-input ab-input--area"><textarea id={id} name="notes" maxLength={MAX.text} value={form.notes} onChange={(e) => upd({ notes: e.target.value })} /></div>}
           </Field>
         </div>
       </Panel>
@@ -762,7 +763,7 @@ function StepServices({ form, upd, refd, rooms, check, errs }: { form: Form; upd
       {hasCatering && (
         <Panel title="Харчування">
           <Field label="Харчові обмеження і побажання" opt hint="Наприклад: 3 вегетаріанські порції, без лактози">
-            {(id) => <div className="ab-input ab-input--area"><textarea id={id} value={form.dietary_notes} onChange={(e) => upd({ dietary_notes: e.target.value })} /></div>}
+            {(id) => <div className="ab-input ab-input--area"><textarea id={id} maxLength={MAX.text} value={form.dietary_notes} onChange={(e) => upd({ dietary_notes: e.target.value })} /></div>}
           </Field>
         </Panel>
       )}
@@ -861,7 +862,7 @@ function StepReview({ form, upd, refd, rooms, admin, mode, check, checking, reas
       {mode === 'change' ? (
         <Panel title="Що змінюється і чому">
           <Field label="Причина зміни" opt hint="Адміністратор побачить її разом зі змінами.">
-            {(id) => <div className="ab-input ab-input--area"><textarea id={id} value={reason} onChange={(e) => setReason(e.target.value)} /></div>}
+            {(id) => <div className="ab-input ab-input--area"><textarea id={id} maxLength={MAX.text} value={reason} onChange={(e) => setReason(e.target.value)} /></div>}
           </Field>
         </Panel>
       ) : mode !== 'edit' && check && blocks.length === 0 && (

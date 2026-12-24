@@ -8,6 +8,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { api, call } from '../api/client';
 import { hm, kyiv, nowKyiv } from '../lib/format';
 import { Btn, ErrorNotice, Icon, Notice } from '../ui/ui';
+import { MAX } from '../lib/limits';
 
 export function DisplayPage() {
   const { code = '' } = useParams();
@@ -98,7 +99,7 @@ function ReportIssue({ code, equipment, onClose }: { code: string; equipment: { 
         {numbered(equipment).map((e) => <button key={e.id} type="button" className="ab-choice sign-choice" aria-pressed={eq === e.id} onClick={() => setEq(e.id!)}>{e.label}</button>)}
         <button type="button" className="ab-choice sign-choice" aria-pressed={eq === null} onClick={() => setEq(null)}>Інше</button>
       </div>
-      <label className="ab-input ab-input--area"><span className="sr-only">Коментар</span><textarea value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Коротко, що сталося (необов'язково)" /></label>
+      <label className="ab-input ab-input--area"><span className="sr-only">Коментар</span><textarea maxLength={MAX.issue} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Коротко, що сталося (необов'язково)" /></label>
       <ErrorNotice error={m.error} />
       <div className="row gap-2 wrap">
         <Btn type="submit" kind="primary" size="lg" busy={m.isPending}><Icon name="mail" size="sm" />Надіслати повідомлення</Btn>

@@ -45,6 +45,7 @@
 - GitHub: `origin` = github.com/ArtemUsoltsev/AcademyBooking. Коміт і пуш — лише за командою власника.
 - Стек ІТ ще не відомий; прототип — React + TS + Vite, рішення в `docs/00-plan.md`.
 - Нова операція API: спершу в `api/openapi.yaml`, потім обробник з тим самим `operationId` у `server/src/http/handlers.ts` — тест падає, якщо одного з двох бракує. Потім `npm run gen:api -w web`.
+- Контракт описує й помилки (`ErrorCode.x-codes`, `x-error-codes` операції), права (`x-permission`, `x-access`, `x-roles`) і межі полів: новий `ApiError`, дозвіл чи поле запиту — одразу туди, інакше падає `server/test/contract.test.ts`. Межі текстових полів фронту — `web/src/lib/limits.ts`, ті самі числа.
 - Копія бази поза сервером: `deploy/pull-backup.ps1`, щодня о 10:00 (планувальник Windows) → `C:\Claude\_data\academybooking-backups`; у копіях імена, у репозиторій не класти.
 - Відкат стенду: на сервері `deploy/rollback.sh` (попередня версія за секунди), з ПК `sh deploy/deploy.sh <коміт>` (старіша).
 - Викладка: лише закомічене (`git archive HEAD`); контейнер `academybooking-web` на 127.0.0.1:8190, база в `/srv/academybooking-data`. Імена й пошти учасників — лише в базі на сервері й `/srv/academybooking-data/people.json`.

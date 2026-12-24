@@ -10,6 +10,7 @@ import { useInvalidate, useReference } from '../api/queries';
 import { Btn, Dialog, ErrorNotice, Field, Notice } from '../ui/ui';
 import { announce, confirmAction } from '../ui/feedback';
 import { ZONE, dm, quote, toIso } from '../lib/format';
+import { MAX } from '../lib/limits';
 
 export const useSettings = () =>
   useQuery({ queryKey: ['settings'], queryFn: () => call(api.GET('/settings')), staleTime: 5 * 60_000 });
@@ -66,7 +67,7 @@ export function RejectDialog({ booking, open, onClose }: { booking: Pick<S['Book
       <Field label="Причина" req error={invalid ? 'Напишіть причину: автор побачить її в сповіщенні.' : null}>
         {(id) => (
           <div className={`ab-input ab-input--area${invalid ? ' ab-input--invalid' : ''}`}>
-            <textarea id={id} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Наприклад: зал зайнятий для програми Академії, вільний Unity" aria-invalid={invalid || undefined} aria-required />
+            <textarea id={id} maxLength={MAX.text} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Наприклад: зал зайнятий для програми Академії, вільний Unity" aria-invalid={invalid || undefined} aria-required />
           </div>
         )}
       </Field>
@@ -119,7 +120,7 @@ export function CancelDialog({ booking, open, onClose }: { booking: Pick<S['Book
         )}
       </Field>
       <Field label="Коментар" opt>
-        {(id) => <div className="ab-input ab-input--area"><textarea id={id} value={comment} onChange={(e) => setComment(e.target.value)} /></div>}
+        {(id) => <div className="ab-input ab-input--area"><textarea id={id} maxLength={MAX.text} value={comment} onChange={(e) => setComment(e.target.value)} /></div>}
       </Field>
       <ErrorNotice error={m.error} />
     </Dialog>

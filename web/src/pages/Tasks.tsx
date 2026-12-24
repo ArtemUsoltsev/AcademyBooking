@@ -14,11 +14,12 @@ import { weekdayDm, at, hm, isPast, kyiv, nowKyiv, people, plural, relative, quo
 import { SR_STATUS } from '../lib/labels';
 import { announce, confirmAction } from '../ui/feedback';
 import { Badge, Btn, Empty, ErrorNotice, Icon, PageHead, Skeleton, TabPanel, Tabs, cx } from '../ui/ui';
+import { MAX } from '../lib/limits';
 
 type Group = 'await' | 'overdue' | 'today' | 'tomorrow' | 'week' | 'later' | 'done';
 const GROUP: Record<Group, string> = { await: 'Чекають вашої відповіді', overdue: 'Прострочено', today: 'Сьогодні', tomorrow: 'Завтра', week: 'Цей тиждень', later: 'Пізніше', done: 'Виконано' };
 const ORDER: Group[] = ['await', 'overdue', 'today', 'tomorrow', 'week', 'later', 'done'];
-type Details = { participants?: number; layout?: string | null; dietary_notes?: string | null; notes?: string | null; responsible?: { name?: string; phone?: string | null }; slots?: { room?: string; start_at: string; end_at: string }[] };
+type Details = Partial<S['TaskDetails']>;
 type Item = NonNullable<S['Task']['items']>[number];
 type RefItem = S['Reference']['service_items'][number];
 
@@ -279,7 +280,7 @@ function TaskCard({ t, focus, lead, showService, refItems }: { t: S['Task']; foc
 
       {problem != null ? (
         <div className="stack stack--tight">
-          <label className="ab-input ab-input--area"><span className="sr-only">Що не так</span><textarea autoFocus rows={3} value={problem} onChange={(e) => setProblem(e.target.value)} placeholder="Що не так і що можете запропонувати" /></label>
+          <label className="ab-input ab-input--area"><span className="sr-only">Що не так</span><textarea autoFocus rows={3} maxLength={MAX.text} value={problem} onChange={(e) => setProblem(e.target.value)} placeholder="Що не так і що можете запропонувати" /></label>
           <div className="ab-task__actions" ref={actionsRef}>
             <Btn kind="danger" busy={act.isPending} disabled={!problem.trim()} aria-describedby={titleId} onClick={() => act.mutate('problem')}>Повідомити про проблему</Btn>
             <Btn kind="ghost" onClick={() => setProblem(null)}>Назад</Btn>
