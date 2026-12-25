@@ -19,6 +19,7 @@ export function bookingSummary(db: Db, b: BookingRow, a?: Actor) {
     number: b.number,
     title: b.title,
     status: b.status,
+    version: b.version,
     needs_review: !!b.needs_review,
     event_kind: b.event_kind,
     event_format: b.event_format,

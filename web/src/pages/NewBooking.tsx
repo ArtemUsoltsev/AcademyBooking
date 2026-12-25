@@ -11,15 +11,17 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useBlocker, useNavigate, useParams, useSearchParams } from 'react-router';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DateTime } from 'luxon';
 import { api, ApiError, call, type S } from '../api/client';
 import { useOnce } from '../lib/useOnce';
+import { rebase } from '../lib/rebase';
 import { wizardKey } from '../lib/wizardStore';
 import { isAdminLike, useInvalidate, useMe, useReference, useRooms } from '../api/queries';
 import { useSettings } from '../features/actions';
 import { itemQty } from '../features/BookingLine';
-import { ZONE, closedDuring, dm, hm, isoDate, nowKyiv, people, plural, quote, toIso, until } from '../lib/format';
+import { STATUS } from '../lib/labels';
+import { ZONE, at, closedDuring, dm, hm, isoDate, nowKyiv, people, plural, quote, toIso, until } from '../lib/format';
 import { Btn, Dialog, ErrorNotice, Field, Icon, Notice, PageHead, Panel, Skeleton, Stepper, cx, focusFirstInvalid } from '../ui/ui';
 import { announce } from '../ui/feedback';
 import { MAX } from '../lib/limits';
@@ -110,8 +112,20 @@ const forget = (storage: string) => [storage, draftKey(storage), requestKey(stor
 const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
 /** Скільки часу після появи кроку жовта кнопка не приймає натискань: друге натискання подвійного дотику призначене ще попередньому кроку. */
 const SETTLE_MS = 500;
-function readStored(key: string): Form | null {
-  try { const v = sessionStorage.getItem(key); return v ? JSON.parse(v) as Form : null; } catch { return null; }
+/** Незбережене введення. Для наявної заявки — разом з тим, від чого людина почала: після перезавантаження видно, чи заявку відтоді змінили. */
+type Stored = { form: Form; base: Form; version?: number };
+function readStored(key: string): Stored | null {
+  try { const v = JSON.parse(sessionStorage.getItem(key) ?? 'null') as Stored | null; return v?.form ? v : null; } catch { return null; }
+}
+
+/** Що змінилось у заявці, поки людина заповнювала форму. */
+type Merge = { fresh: S['BookingDetail']; theirs: Form; taken: (keyof Form)[]; clash: (keyof Form)[]; status: boolean };
+const isStale = (e: unknown) => e instanceof ApiError && e.code === 'stale_version';
+
+/** Окремий екземпляр на кожну заявку: інакше «Нова заявка» після зміни відкрилась би з чужими даними. */
+export function EditBooking() {
+  const { id } = useParams();
+  return <NewBooking key={id} />;
 }
 
 export function NewBooking() {
@@ -123,28 +137,58 @@ export function NewBooking() {
   const existing = useQuery({ queryKey: ['booking', id], queryFn: () => call(api.GET('/bookings/{id}', { params: { path: { id: id! } } })), enabled: !!id });
   const [form, setForm] = useState<Form | null>(null);
   const [base, setBase] = useState<string>('');
+  const [booking, setBooking] = useState<S['BookingDetail']>(); // заявка, з якої почато форму; свіжішу приймає лише takeFresh
+  const [merge, setMerge] = useState<Merge | null>(null);
   const [restored, setRestored] = useState(false);
+  const leaving = useRef(false);
   useEffect(() => {
     if (form || !me.data) return;
     if (id && !existing.data) return;
     const initial = id ? fromDetail(existing.data!) : emptyForm(me.data, sp);
     const stored = readStored(wizardKey(me.data.user.id, id));
     setBase(JSON.stringify(initial));
-    setForm(stored ?? initial);
-    setRestored(!!stored && JSON.stringify(stored) !== JSON.stringify(initial));
+    setBooking(existing.data);
+    setRestored(!!stored && JSON.stringify(stored.form) !== JSON.stringify(initial));
+    if (stored && existing.data && stored.version !== existing.data.version) {
+      const r = rebase(stored.base, stored.form, initial);
+      setForm(r.form);
+      if (r.taken.length || r.clash.length) setMerge({ fresh: existing.data, theirs: initial, taken: r.taken, clash: r.clash, status: false });
+    } else setForm(stored?.form ?? initial);
   }, [form, me.data, id, existing.data, sp]);
+
+  /** Прийняти свіжу заявку: чужі зміни — у форму, свої лишаються. Повертає true, якщо людині є що переглянути. */
+  const now = useRef({ form, base, booking }); // відповідь сервера приходить, коли людина вже могла дописати: зводимо з тим, що у формі зараз
+  now.current = { form, base, booking };
+  const takeFresh = (fresh: S['BookingDetail']) => {
+    const { form, base, booking } = now.current;
+    if (!form || !booking) return false;
+    const theirs = fromDetail(fresh);
+    const r = rebase(JSON.parse(base) as Form, form, theirs);
+    const status = fresh.status !== booking.status;
+    setBase(JSON.stringify(theirs)); setBooking(fresh); setForm(r.form);
+    const differs = status || r.taken.length > 0 || r.clash.length > 0;
+    if (differs) setMerge({ fresh, theirs, taken: r.taken, clash: r.clash, status });
+    return differs;
+  };
+  // Екран сам довантажив нову версію (повернення на вкладку): показати зміни одразу, не чекаючи збереження.
+  const latest = existing.data;
+  useEffect(() => {
+    if (latest && booking && latest.version > booking.version && !leaving.current) takeFresh(latest);
+  }, [latest]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!me.data || !ref.data || !rooms.data || !form) return <div className="page"><PageHead title={id ? 'Зміна заявки' : 'Нова заявка'} /><ErrorNotice error={existing.error} /><Skeleton rows={8} /></div>;
   const storage = wizardKey(me.data.user.id, id);
   return (
-    <Wizard me={me.data} refd={ref.data} rooms={rooms.data} form={form} setForm={setForm} booking={existing.data} base={base} storage={storage}
-      restored={restored} onRestart={() => { forget(storage); setRestored(false); setForm(JSON.parse(base) as Form); }} />
+    <Wizard me={me.data} refd={ref.data} rooms={rooms.data} form={form} setForm={setForm} booking={booking} base={base} storage={storage} leaving={leaving}
+      merge={merge} takeFresh={takeFresh} onSaved={(b) => { setBooking(b); setBase(JSON.stringify(fromDetail(b))); setMerge(null); }}
+      restored={restored} onRestart={() => { forget(storage); setRestored(false); setMerge(null); setForm(JSON.parse(base) as Form); }} />
   );
 }
 
-function Wizard({ me, refd, rooms, form, setForm, booking, base, storage, restored, onRestart }: {
+function Wizard({ me, refd, rooms, form, setForm, booking, base, storage, leaving, merge, takeFresh, onSaved, restored, onRestart }: {
   me: S['Me']; refd: S['Reference']; rooms: S['Room'][]; form: Form; setForm: (f: Form) => void; booking?: S['BookingDetail'];
-  base: string; storage: string; restored: boolean; onRestart: () => void;
+  base: string; storage: string; leaving: RefObject<boolean>; restored: boolean; onRestart: () => void;
+  merge: Merge | null; takeFresh: (b: S['BookingDetail']) => boolean; onSaved: (b: S['BookingDetail']) => void;
 }) {
   const nav = useNavigate();
   const inv = useInvalidate();
@@ -158,7 +202,7 @@ function Wizard({ me, refd, rooms, form, setForm, booking, base, storage, restor
   const [focusTick, setFocusTick] = useState(0);
   const formRef = useRef<HTMLFormElement>(null);
   const pickRef = useRef<HTMLHeadingElement>(null);
-  const leaving = useRef(false);
+  const qc = useQueryClient();
   const once = useOnce();
   const shown = useRef({ step, at: -Infinity }); // коли з'явився поточний крок
   const upd = (p: Partial<Form>) => setForm({ ...form, ...p });
@@ -171,8 +215,8 @@ function Wizard({ me, refd, rooms, form, setForm, booking, base, storage, restor
   const dirty = JSON.stringify(form) !== base;
   useEffect(() => {
     if (leaving.current) return;
-    if (dirty) sessionStorage.setItem(storage, JSON.stringify(form)); else sessionStorage.removeItem(storage);
-  }, [form, dirty, storage]);
+    if (dirty) sessionStorage.setItem(storage, JSON.stringify({ form, base: JSON.parse(base), version: booking?.version } satisfies Stored)); else sessionStorage.removeItem(storage);
+  }, [form, dirty, storage, base, booking?.version]);
   useEffect(() => {
     if (!dirty) return;
     const h = (e: BeforeUnloadEvent) => { e.preventDefault(); };
@@ -259,9 +303,26 @@ function Wizard({ me, refd, rooms, form, setForm, booking, base, storage, restor
   };
   const onSubmit = (e: FormEvent) => { e.preventDefault(); if (step < 3 && settled(e)) go(step + 1); };
 
+  /**
+   * Зберегти поверх тієї версії, яку людина бачила. Заявку відтоді змінили — дочитуємо її й зводимо правки у формі;
+   * надсилає людина ще раз, уже побачивши зміни. Якщо показувати нічого (наш же запит дійшов, а відповідь загубилась) — повторюємо самі.
+   */
+  const onFresh = async <T,>(run: (b: S['BookingDetail']) => Promise<T>): Promise<T> => {
+    try { return await run(booking!); } catch (e) {
+      if (!isStale(e)) throw e;
+      const fresh = await call(api.GET('/bookings/{id}', { params: { path: { id: booking!.id } } }));
+      if (takeFresh(fresh)) { setWarn(null); qc.setQueryData(['booking', fresh.id], fresh); throw e; }
+      return run(fresh);
+    }
+  };
   const save = useMutation({
     mutationFn: async (ack: boolean): Promise<S['BookingDetail']> => {
-      const id = booking?.id ?? sessionStorage.getItem(draftKey(storage));
+      if (booking) {
+        const saved = await onFresh((b) => call(api.PATCH('/bookings/{id}', { params: { path: { id: b.id } }, body: { ...input, acknowledge_warnings: ack, version: b.version } })));
+        onSaved(saved); // далі ще надсилання: якщо воно не вдасться, наступна спроба піде вже від збереженого
+        return saved;
+      }
+      const id = sessionStorage.getItem(draftKey(storage));
       if (id) return call(api.PATCH('/bookings/{id}', { params: { path: { id } }, body: { ...input, acknowledge_warnings: ack } }));
       const earlier = sessionStorage.getItem(requestKey(storage));
       const key = earlier ?? newKey();
@@ -275,15 +336,17 @@ function Wizard({ me, refd, rooms, form, setForm, booking, base, storage, restor
   const submit = useMutation({
     mutationFn: async (ack: boolean) => {
       if (mode === 'change') {
-        const changes = diffPatch(booking!, input);
-        const onlySafe = Object.keys(changes).every((k) => SAFE.includes(k));
-        if (onlySafe && booking!.allowed_actions.includes('edit_safe_fields'))
-          return call(api.PATCH('/bookings/{id}', { params: { path: { id: booking!.id } }, body: { ...changes, acknowledge_warnings: ack } }));
-        return call(api.POST('/bookings/{id}/change-requests', { params: { path: { id: booking!.id } }, body: { changes, reason: reason.trim() || null } }));
+        return onFresh<S['BookingDetail']>((b) => {
+          const changes = diffPatch(b, input);
+          const onlySafe = Object.keys(changes).every((k) => SAFE.includes(k));
+          if (onlySafe && b.allowed_actions.includes('edit_safe_fields'))
+            return call(api.PATCH('/bookings/{id}', { params: { path: { id: b.id } }, body: { ...changes, acknowledge_warnings: ack, version: b.version } }));
+          return call(api.POST('/bookings/{id}/change-requests', { params: { path: { id: b.id } }, body: { changes, reason: reason.trim() || null, version: b.version } }));
+        });
       }
       const saved = await save.mutateAsync(ack);
       if (mode === 'edit') return saved;
-      return call(api.POST('/bookings/{id}/submit', { params: { path: { id: saved.id } }, body: { acknowledge_warnings: ack, hold_until: admin && form.hold && form.hold_until ? toIso(form.hold_until, '18:00') : null } }));
+      return call(api.POST('/bookings/{id}/submit', { params: { path: { id: saved.id } }, body: { acknowledge_warnings: ack, version: saved.version, hold_until: admin && form.hold && form.hold_until ? toIso(form.hold_until, '18:00') : null } }));
     },
     onSuccess: (b) => { done(); inv(); nav(`/bookings/${b.id}`, { state: { justSubmitted: true } }); },
     onError: (e) => { if (e instanceof ApiError && e.code === 'warnings_not_acknowledged') setWarn(e.violations); },
@@ -312,6 +375,7 @@ function Wizard({ me, refd, rooms, form, setForm, booking, base, storage, restor
           Сторінку перезавантажили до надсилання заявки, тож дані з форми збережено.
         </Notice>
       )}
+      {merge && <MergeNotice merge={merge} own={dirty} form={form} refd={refd} rooms={rooms} upd={upd} />}
       <ol className="ab-steps" aria-label="Кроки">
         {STEPS.map((s, i) => (
           <li key={s} data-n={i + 1} aria-current={i === step ? 'step' : undefined} data-state={i < step ? 'done' : undefined}>
@@ -332,10 +396,10 @@ function Wizard({ me, refd, rooms, form, setForm, booking, base, storage, restor
         )}
 
         {warn && <WarnBox warnings={warn} busy={submit.isPending} onConfirm={() => send(true)} onCancel={() => setWarn(null)} />}
-        {submit.error && !(submit.error instanceof ApiError && submit.error.code === 'warnings_not_acknowledged') && (
+        {submit.error && !(submit.error instanceof ApiError && submit.error.code === 'warnings_not_acknowledged') && !isStale(submit.error) && (
           <ConflictBox error={submit.error} />
         )}
-        <ErrorNotice error={draft.error} title="Чернетку не збережено" />
+        <ErrorNotice error={isStale(draft.error) ? null : draft.error} title="Чернетку не збережено" />
 
         <div className="wizard-foot">
           <p className="wizard-foot__err" role="status">{errNote && <><Icon name="x-circle" size="sm" />{errNote}</>}</p>
@@ -366,6 +430,50 @@ function Wizard({ me, refd, rooms, form, setForm, booking, base, storage, restor
         {canDraft && !draftOk && <p className="muted small">Щоб зберегти чернетку, лишіться й вкажіть назву і формат заходу.</p>}
         <ErrorNotice error={save.error} title="Чернетку не збережено" />
       </Dialog>, document.body)}
+    </div>
+  );
+}
+
+const FORM_LABEL: Partial<Record<keyof Form, string>> = {
+  title: 'Назва', event_format: 'Формат', company_id: 'Компанія', resp_name: 'Відповідальна особа', resp_email: 'Пошта', resp_phone: 'Телефон',
+  participants: 'Учасники', layout_type: 'Розстановка', layout_note: 'Примітка до розстановки', equipment: 'Техніка', items: 'Послуги',
+  dietary_notes: 'Харчові обмеження', notes: 'Коментар', slots: 'Зал і час', room_keep: 'Зберегти саме цей зал',
+};
+/** Значення поля форми словами — щоб порівняти своє з чужим. */
+function fieldText(f: Form, k: keyof Form, refd: S['Reference'], rooms: S['Room'][]): string {
+  const v = f[k];
+  if (k === 'slots') return f.slots.map((s) => `${dm(toIso(s.date, s.start))} ${s.start}–${s.end}, ${roomLabel(rooms, s.room_id)}`).join('; ') || 'не вказано';
+  if (k === 'items') return Object.entries(f.items).map(([id, s]) => `${refd.service_items.find((i) => i.id === id)?.name ?? 'послуга'}: ${s.quantity}${s.time ? ` о ${s.time}` : ''}`).join('; ') || 'немає';
+  if (k === 'equipment') return Object.entries(f.equipment).filter(([, q]) => q > 0).map(([id, q]) => `${refd.equipment_types.find((e) => e.id === id)?.name ?? 'техніка'}: ${q}`).join('; ') || 'немає';
+  if (k === 'layout_type') return refd.layouts.find((l) => l.code === v)?.name ?? 'не вказано';
+  if (k === 'company_id') { const c = refd.companies.find((x) => x.id === v); return c?.short_name ?? c?.name ?? 'не вказано'; }
+  if (typeof v === 'boolean') return v ? 'так' : 'ні';
+  return String(v) || 'не вказано';
+}
+const EDITS = ['updated', 'moved', 'submitted', 'confirmed', 'auto_confirmed', 'approved', 'rejected', 'held', 'hold_extended', 'cancelled', 'change_approved'];
+
+/** Заявку змінили, поки людина заповнювала форму: хто, що підставлено, що лишилося своїм. Фокус — сюди, бо кнопка внизу нічого не надіслала. */
+function MergeNotice({ merge, own, form, refd, rooms, upd }: { merge: Merge; own: boolean; form: Form; refd: S['Reference']; rooms: S['Room'][]; upd: (p: Partial<Form>) => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => { box.current?.focus({ preventScroll: true }); box.current?.scrollIntoView({ block: 'center' }); }, [merge]);
+  const last = merge.fresh.history.find((h) => EDITS.includes(h.action ?? ''));
+  const text = (f: Form, k: keyof Form) => fieldText(f, k, refd, rooms);
+  const clash = merge.clash.filter((k) => text(form, k) !== text(merge.theirs, k)); // «Взяти із заявки» або те саме значення — питання зняте
+  return (
+    <div ref={box} tabIndex={-1} className="merge-note">
+      <Notice tone="warning" title={own ? 'Заявку тим часом змінили, ваші правки ще не збережено' : 'Заявку тим часом змінили'}>
+        {last && <p>Остання зміна: {last.actor_name}, {at(last.at)}.</p>}
+        {merge.status && <p>Стан заявки тепер: {STATUS[merge.fresh.status].toLowerCase()}.</p>}
+        {merge.taken.length > 0 && <><p>Ми оновили у формі:</p><ul className="plain-list">{merge.taken.map((k) => <li key={k}><b>{FORM_LABEL[k]}:</b> {text(merge.theirs, k)}</li>)}</ul></>}
+        {clash.length > 0 && (
+          <><p>Це змінили й ви, і хтось інший. У формі лишилося ваше:</p>
+            <ul className="plain-list">{clash.map((k) => (
+              <li key={k}><b>{FORM_LABEL[k]}:</b> у вас — {text(form, k)}; у заявці — {text(merge.theirs, k)}{' '}
+                <Btn size="sm" kind="ghost" aria-label={`Взяти із заявки: ${FORM_LABEL[k]}`} onClick={() => upd({ [k]: merge.theirs[k] })}>Взяти із заявки</Btn></li>
+            ))}</ul></>
+        )}
+        {own && <p>Перевірте й збережіть ще раз.</p>}
+      </Notice>
     </div>
   );
 }

@@ -9,7 +9,7 @@ import { Login, InviteLogin, LinkLogin } from '../pages/Login';
 import { Today } from '../pages/Today';
 import { CalendarPage } from '../pages/Calendar';
 import { Placement } from '../pages/Placement';
-import { NewBooking } from '../pages/NewBooking';
+import { EditBooking, NewBooking } from '../pages/NewBooking';
 import { Bookings } from '../pages/Bookings';
 import { BookingCard } from '../pages/BookingCard';
 import { Rooms, RoomCard } from '../pages/Rooms';
@@ -35,10 +35,10 @@ export const router = createBrowserRouter(
         { path: 'today', Component: guard(approver, Today, true) },
         { path: 'calendar', Component: CalendarPage },
         { path: 'placement', Component: guard(approver, Placement) },
-        { path: 'new', Component: NewBooking },
+        { path: 'new', element: <NewBooking key="new" /> },
         { path: 'bookings', Component: Bookings },
         { path: 'bookings/:id', Component: BookingCard },
-        { path: 'bookings/:id/edit', Component: NewBooking },
+        { path: 'bookings/:id/edit', element: <EditBooking /> },
         { path: 'rooms', Component: Rooms },
         { path: 'rooms/:id', Component: RoomCard },
         { path: 'tasks', Component: guard((m) => can(m, 'service.update.own_type') || can(m, 'service.manage'), Tasks) },

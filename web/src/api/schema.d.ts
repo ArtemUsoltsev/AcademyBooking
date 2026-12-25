@@ -1254,13 +1254,15 @@ export interface components {
          *     Новий код — сумісна зміна: невідомий код фронт показує текстом із `message`.
          * @enum {string}
          */
-        ErrorCode: "validation_error" | "bad_json" | "bad_reference" | "bad_date" | "date_out_of_range" | "slot_too_long" | "bad_range" | "range_too_long" | "nothing_to_change" | "title_required" | "company_required" | "company_not_found" | "company_kind_mismatch" | "responsible_not_found" | "room_not_found" | "reason_required" | "comment_required" | "unknown_service" | "service_type_unknown" | "bad_service" | "name_required" | "supplier_required" | "bad_supplier" | "supplier_no_email" | "supplier_bad_email" | "not_external" | "rule_target" | "user_not_found" | "not_deputy" | "unauthorized" | "link_invalid" | "link_revoked" | "link_expired" | "forbidden" | "external_admin_only" | "own_company_only" | "role_not_assigned" | "link_role_only" | "no_roles" | "user_disabled" | "not_found" | "conflict" | "warnings_not_acknowledged" | "invalid_state" | "change_request_required" | "already_created" | "body_too_large" | "too_many_reports" | "internal" | "stand_admin_only" | "mailbox_forbidden" | "supplier_email_people_only" | "real_mail_off";
+        ErrorCode: "validation_error" | "bad_json" | "bad_reference" | "bad_date" | "date_out_of_range" | "slot_too_long" | "bad_range" | "range_too_long" | "nothing_to_change" | "title_required" | "company_required" | "company_not_found" | "company_kind_mismatch" | "responsible_not_found" | "room_not_found" | "reason_required" | "comment_required" | "unknown_service" | "service_type_unknown" | "bad_service" | "name_required" | "supplier_required" | "bad_supplier" | "supplier_no_email" | "supplier_bad_email" | "not_external" | "rule_target" | "user_not_found" | "not_deputy" | "unauthorized" | "link_invalid" | "link_revoked" | "link_expired" | "forbidden" | "external_admin_only" | "own_company_only" | "role_not_assigned" | "link_role_only" | "no_roles" | "user_disabled" | "not_found" | "conflict" | "warnings_not_acknowledged" | "invalid_state" | "stale_version" | "change_request_required" | "already_created" | "body_too_large" | "too_many_reports" | "internal" | "stand_admin_only" | "mailbox_forbidden" | "supplier_email_people_only" | "real_mail_off";
         /** @description Подробиці; яке поле заповнене — залежить від коду */
         ErrorDetails: {
             /** @description conflict, warnings_not_acknowledged — порушені правила */
             violations?: components["schemas"]["Violation"][];
             /** @description change_request_required — поля, які змінюються через запит на зміну */
             fields?: string[];
+            /** @description stale_version — нинішня версія заявки */
+            version?: number;
             /** @description already_created — id вже створеної заявки */
             booking_id?: string;
             /** @description validation_error — що саме не пройшло перевірку. За path і missingProperty фронт називає поле людині */
@@ -1666,8 +1668,14 @@ export interface components {
              */
             request_key?: string;
         };
+        /**
+         * @description `version` заявки, яку людина бачила, коли відкрила форму чи натиснула кнопку. Якщо заявку відтоді змінили — 409 `stale_version`, нічого не збережено.
+         *     Фронт надсилає завжди; без поля сервер перевірки не робить (для службових викликів).
+         */
+        SeenVersion: number;
         BookingPatch: components["schemas"]["BookingFields"] & {
             acknowledge_warnings?: boolean;
+            version?: components["schemas"]["SeenVersion"];
         };
         CheckInput: {
             slots: components["schemas"]["SlotInput"][];
@@ -1743,6 +1751,8 @@ export interface components {
         BookingStatus: "draft" | "pending" | "tentative" | "confirmed" | "completed" | "rejected" | "cancelled";
         BookingSummary: {
             id: string;
+            /** @description Росте з кожною зміною змісту або статусу заявки. Запити службам, запит на зміну без рішення й нагадування її не змінюють */
+            version: number;
             number: string;
             title: string;
             status: components["schemas"]["BookingStatus"];
@@ -3364,6 +3374,7 @@ export interface operations {
             content: {
                 "application/json": {
                     acknowledge_warnings?: boolean;
+                    version?: components["schemas"]["SeenVersion"];
                     /**
                      * Format: date-time
                      * @description Лише адміністратор — поставити резерв
@@ -3405,6 +3416,7 @@ export interface operations {
                 "application/json": {
                     comment?: string | null;
                     acknowledge_warnings?: boolean;
+                    version?: components["schemas"]["SeenVersion"];
                 };
             };
         };
@@ -3440,6 +3452,7 @@ export interface operations {
             content: {
                 "application/json": {
                     reason: string;
+                    version?: components["schemas"]["SeenVersion"];
                 };
             };
         };
@@ -3476,6 +3489,7 @@ export interface operations {
                 "application/json": {
                     /** Format: date-time */
                     hold_until?: string | null;
+                    version?: components["schemas"]["SeenVersion"];
                 };
             };
         };
@@ -3603,6 +3617,7 @@ export interface operations {
                 "application/json": {
                     changes: components["schemas"]["BookingPatch"];
                     reason?: string | null;
+                    version?: components["schemas"]["SeenVersion"];
                 };
             };
         };
@@ -3639,6 +3654,7 @@ export interface operations {
                 "application/json": {
                     approve: boolean;
                     note?: string | null;
+                    version?: components["schemas"]["SeenVersion"];
                     /** @description Погодити попри попередження. Без цього зміна з попередженнями — 409 зі списком у details.violations */
                     acknowledge_warnings?: boolean;
                 };

@@ -506,11 +506,11 @@ export const handlers: Record<string, Handler> = {
     return bookingDetail(ctx.db, A(ctx), ctx.params.id);
   },
   rejectBooking: (ctx) => {
-    rejectBooking(ctx.db, A(ctx), ctx.params.id, ctx.body.reason);
+    rejectBooking(ctx.db, A(ctx), ctx.params.id, ctx.body.reason, ctx.body.version);
     return bookingDetail(ctx.db, A(ctx), ctx.params.id);
   },
   holdBooking: (ctx) => {
-    holdBooking(ctx.db, A(ctx), ctx.params.id, ctx.body?.hold_until ?? null);
+    holdBooking(ctx.db, A(ctx), ctx.params.id, ctx.body?.hold_until ?? null, ctx.body?.version);
     return bookingDetail(ctx.db, A(ctx), ctx.params.id);
   },
   extendHold: (ctx) => {
@@ -523,13 +523,13 @@ export const handlers: Record<string, Handler> = {
   },
   copyBooking: (ctx) => bookingDetail(ctx.db, A(ctx), copyBooking(ctx.db, A(ctx), ctx.params.id)),
   requestChange: (ctx) => {
-    requestChange(ctx.db, A(ctx), ctx.params.id, ctx.body.changes, ctx.body.reason ?? null);
+    requestChange(ctx.db, A(ctx), ctx.params.id, ctx.body.changes, ctx.body.reason ?? null, ctx.body.version);
     return bookingDetail(ctx.db, A(ctx), ctx.params.id);
   },
   decideChange: (ctx) => {
     const cr = ctx.db.get<{ booking_id: string }>('SELECT booking_id FROM change_requests WHERE id = $id', { id: ctx.params.id });
     if (!cr) throw notFound('Запит на зміну');
-    decideChange(ctx.db, A(ctx), ctx.params.id, ctx.body.approve, ctx.body.note ?? null, !!ctx.body.acknowledge_warnings);
+    decideChange(ctx.db, A(ctx), ctx.params.id, ctx.body.approve, ctx.body.note ?? null, !!ctx.body.acknowledge_warnings, ctx.body.version);
     return bookingDetail(ctx.db, A(ctx), cr.booking_id);
   },
   createServiceRequest: (ctx) => {

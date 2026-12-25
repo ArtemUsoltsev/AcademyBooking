@@ -587,3 +587,9 @@ details summary{cursor:pointer}
   .wizard-foot{position:static;background:none}
 }
 .clients-note{margin:0;padding-bottom:0}
+
+/* Зведення з чужими змінами: фокус ставить програма, тож рамка не потрібна */
+.merge-note { margin-bottom: var(--space-4); }
+.merge-note:focus { outline: none; }
+.merge-note p + ul { margin-top: 0; }
+.merge-note li b { display: inline; }

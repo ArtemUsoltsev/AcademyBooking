@@ -230,6 +230,7 @@ CREATE TABLE IF NOT EXISTS bookings (
   created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
+  version INTEGER NOT NULL DEFAULT 1,        -- росте з кожною зміною updated_at (тригер bookings_version у db.ts); за нею видно, що форма застаріла
   submitted_at TEXT,
   approved_by TEXT, approved_on_behalf_of TEXT, approved_at TEXT,
   approval_rule_id TEXT,

@@ -2,7 +2,7 @@
  * Дії з заявкою, які треба захистити діалогом: відхилити, скасувати, поставити резерв.
  * Правила (пізнє скасування, строк резерву) рахує бекенд; тут лише пояснюємо наслідок до натискання.
  */
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { DateTime } from 'luxon';
 import { api, ApiError, call, type S } from '../api/client';
@@ -15,50 +15,66 @@ import { MAX } from '../lib/limits';
 export const useSettings = () =>
   useQuery({ queryKey: ['settings'], queryFn: () => call(api.GET('/settings')), staleTime: 5 * 60_000 });
 
+/** Екран показує застарілий стан: перечитати його, щоб людина побачила, що змінилось (повідомлення про помилку лишається). */
+export const useRefreshStale = () => {
+  const inv = useInvalidate();
+  return (e: unknown) => { if (e instanceof ApiError && e.stale) inv(); };
+};
+
+/** Версія заявки на мить, коли відкрили діалог: рішення стосується того, що людина бачила, а не того, що довантажилось за діалогом. */
+function useSeen(open: boolean, version: number, reset: () => void) {
+  const seen = useRef(version);
+  useEffect(() => { if (open) { seen.current = version; reset(); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  return seen;
+}
+
 /**
  * Погодити (або підтвердити резерв). Перед першою спробою питаємо підтвердження: після погодження замовник отримує лист,
  * а служби — запити, повернути це не можна. Якщо бекенд повернув попередження — показуємо їх (WarningsConfirm),
  * і повторне approve(true) вже не питає вдруге. Після успіху — announce; фокус переводить той, хто викликав (onDone).
  */
-export function useApprove(id: string, opts?: { title?: string; status?: string; onDone?: (b: S['BookingDetail']) => void } | ((b: S['BookingDetail']) => void)) {
-  const o = typeof opts === 'function' ? { onDone: opts } : opts ?? {};
+export function useApprove(o: Pick<S['BookingSummary'], 'id' | 'version' | 'title' | 'status'>, onDone?: (b: S['BookingDetail']) => void) {
   const inv = useInvalidate();
+  const refreshStale = useRefreshStale();
   const [warnings, setWarnings] = useState<S['Violation'][] | null>(null);
-  const confirmed = useRef(false);
+  const confirmed = useRef<number | null>(null); // версія, яку людина погодилась затвердити
   const m = useMutation({
-    mutationFn: (ack: boolean) => call(api.POST('/bookings/{id}/approve', { params: { path: { id } }, body: { acknowledge_warnings: ack } })),
+    mutationFn: (ack: boolean) => call(api.POST('/bookings/{id}/approve', { params: { path: { id: o.id } }, body: { acknowledge_warnings: ack, version: confirmed.current ?? o.version } })),
     onSuccess: (b) => {
-      setWarnings(null); confirmed.current = false; inv();
+      setWarnings(null); confirmed.current = null; inv();
       announce(o.status === 'tentative' ? `Резерв підтверджено: ${b.title}` : `Заявку погоджено: ${b.title}`);
-      o.onDone?.(b);
+      onDone?.(b);
     },
-    onError: (e) => { if (e instanceof ApiError && e.code === 'warnings_not_acknowledged') setWarnings(e.violations); else confirmed.current = false; },
+    onError: (e) => { if (e instanceof ApiError && e.code === 'warnings_not_acknowledged') setWarnings(e.violations); else { setWarnings(null); confirmed.current = null; refreshStale(e); } },
   });
   const approve = async (ack = false) => {
-    if (!confirmed.current) {
+    if (confirmed.current === null) {
+      const seen = o.version;
       const hold = o.status === 'tentative';
       const ok = await confirmAction({
         title: hold ? 'Підтвердити резерв?' : 'Погодити заявку?',
-        body: <p>{o.title ? `${quote(o.title)}. ` : ''}Замовник отримає лист, служби — запити у свій строк. Скасувати погодження не можна, лише скасувати саму заявку.</p>,
+        body: <p>{quote(o.title)}. Замовник отримає лист, служби — запити у свій строк. Скасувати погодження не можна, лише скасувати саму заявку.</p>,
         confirm: hold ? 'Підтвердити резерв' : 'Погодити',
       });
       if (!ok) return;
-      confirmed.current = true;
+      confirmed.current = seen;
     }
     m.mutate(ack);
   };
   const blocking = m.error instanceof ApiError && m.error.code !== 'warnings_not_acknowledged' ? m.error : null;
-  return { approve: (ack = false) => { void approve(ack); }, busy: m.isPending, warnings, error: blocking, reset: () => { setWarnings(null); confirmed.current = false; m.reset(); } };
+  return { approve: (ack = false) => { void approve(ack); }, busy: m.isPending, warnings, error: blocking, reset: () => { setWarnings(null); confirmed.current = null; m.reset(); } };
 }
 
-export function RejectDialog({ booking, open, onClose }: { booking: Pick<S['BookingSummary'], 'id' | 'title'>; open: boolean; onClose: () => void }) {
+export function RejectDialog({ booking, open, onClose }: { booking: Pick<S['BookingSummary'], 'id' | 'title' | 'version'>; open: boolean; onClose: () => void }) {
   const inv = useInvalidate();
   const [reason, setReason] = useState('');
   const [touched, setTouched] = useState(false);
   const m = useMutation({
-    mutationFn: () => call(api.POST('/bookings/{id}/reject', { params: { path: { id: booking.id } }, body: { reason: reason.trim() } })),
+    mutationFn: () => call(api.POST('/bookings/{id}/reject', { params: { path: { id: booking.id } }, body: { reason: reason.trim(), version: seen.current } })),
+    onError: useRefreshStale(),
     onSuccess: () => { inv(); setReason(''); onClose(); announce(`Заявку відхилено: ${booking.title}`); },
   });
+  const seen = useSeen(open, booking.version, m.reset);
   const invalid = touched && !reason.trim();
   return (
     <Dialog open={open} title="Відхилити заявку" onClose={onClose}
@@ -127,15 +143,17 @@ export function CancelDialog({ booking, open, onClose }: { booking: Pick<S['Book
   );
 }
 
-export function HoldDialog({ booking, open, onClose }: { booking: Pick<S['BookingSummary'], 'id' | 'title'>; open: boolean; onClose: () => void }) {
+export function HoldDialog({ booking, open, onClose }: { booking: Pick<S['BookingSummary'], 'id' | 'title' | 'version'>; open: boolean; onClose: () => void }) {
   const inv = useInvalidate();
   const settings = useSettings();
   const days = settings.data?.hold_default_working_days ?? 5;
   const [date, setDate] = useState(() => addWorkingDays(DateTime.now().setZone(ZONE), days).toISODate()!);
   const m = useMutation({
-    mutationFn: () => call(api.POST('/bookings/{id}/hold', { params: { path: { id: booking.id } }, body: { hold_until: toIso(date, '18:00') } })),
+    mutationFn: () => call(api.POST('/bookings/{id}/hold', { params: { path: { id: booking.id } }, body: { hold_until: toIso(date, '18:00'), version: seen.current } })),
+    onError: useRefreshStale(),
     onSuccess: () => { inv(); onClose(); announce(`Резерв поставлено до ${dm(toIso(date, '18:00'))}: ${booking.title}`); },
   });
+  const seen = useSeen(open, booking.version, m.reset);
   return (
     <Dialog open={open} title="Поставити резерв" onClose={onClose}
       footer={<><Btn onClick={onClose}>Не ставити</Btn><Btn kind="primary" busy={m.isPending} onClick={() => m.mutate()}>Поставити резерв до {dm(toIso(date, '18:00'))}</Btn></>}>

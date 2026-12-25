@@ -7,7 +7,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { api, ApiError, call, type S } from '../api/client';
 import { can, roomName, useInvalidate, useMe, useReference, useRooms } from '../api/queries';
-import { CancelDialog, HoldDialog, RejectDialog, WarningsConfirm, useApprove } from '../features/actions';
+import { CancelDialog, HoldDialog, RejectDialog, WarningsConfirm, useApprove, useRefreshStale } from '../features/actions';
 import { itemQty, risksFor, waitingFor, when } from '../features/BookingLine';
 import { OrderSupplier, OrderedVia } from '../features/OrderSupplier';
 import { at, dm, hm, isPast, kyiv, people, plural, quote, until } from '../lib/format';
@@ -33,7 +33,7 @@ function Card({ b }: { b: S['BookingDetail'] }) {
   const statusRef = useRef<HTMLDivElement>(null);
   const [dlg, setDlg] = useState<null | 'reject' | 'cancel' | 'hold' | 'service'>(null);
   // Після погодження кнопка зникає: фокус переводимо на блок стану, де видно новий етап.
-  const ap = useApprove(b.id, { title: b.title, status: b.status, onDone: () => requestAnimationFrame(() => statusRef.current?.focus()) });
+  const ap = useApprove(b, () => requestAnimationFrame(() => statusRef.current?.focus()));
   const A = new Set(b.allowed_actions);
   const approver = can(me.data, 'booking.approve');
   const extend = useMutation({
@@ -303,17 +303,19 @@ function ChangeRequests({ b }: { b: S['BookingDetail'] }) {
   const names = { ref: useReference().data, rooms: useRooms().data };
   const [note, setNote] = useState('');
   // зміна порушує правило, яке дозволено обійти: сервер погодить її лише після підтвердження
-  const [warn, setWarn] = useState<{ id: string; list: S['Violation'][] } | null>(null);
+  const [warn, setWarn] = useState<{ id: string; version: number; list: S['Violation'][] } | null>(null);
+  const refreshStale = useRefreshStale();
   const decide = useMutation({
-    mutationFn: ({ id, approve, ack }: { id: string; approve: boolean; ack?: boolean }) => call(api.POST('/change-requests/{id}/decision', { params: { path: { id } }, body: { approve, note: note.trim() || null, acknowledge_warnings: ack } })),
+    mutationFn: ({ id, approve, version, ack }: { id: string; approve: boolean; version: number; ack?: boolean }) => call(api.POST('/change-requests/{id}/decision', { params: { path: { id } }, body: { approve, note: note.trim() || null, version, acknowledge_warnings: ack } })),
     onSuccess: (_d, v) => { setNote(''); setWarn(null); inv(); announce(v.approve ? 'Зміну погоджено' : 'Зміну відхилено'); },
-    onError: (e, v) => { if (e instanceof ApiError && e.code === 'warnings_not_acknowledged') setWarn({ id: v.id, list: e.violations }); },
+    onError: (e, v) => { if (e instanceof ApiError && e.code === 'warnings_not_acknowledged') setWarn({ id: v.id, version: v.version, list: e.violations }); else { setWarn(null); refreshStale(e); } },
   });
   const ask = async (id: string, approve: boolean) => {
+    const version = b.version; // рішення — про заявку, яку видно зараз
     const ok = await confirmAction(approve
       ? { title: 'Погодити зміну?', body: <p>Заявку {quote(b.title)} буде змінено, автор отримає лист. Служби отримають оновлені запити.</p>, confirm: 'Погодити зміну' }
       : { title: 'Відхилити зміну?', danger: true, body: <p>Автор отримає лист{note.trim() ? ' з вашим коментарем' : ''}. Заявка лишиться без змін.</p>, confirm: 'Відхилити зміну' });
-    if (ok) decide.mutate({ id, approve });
+    if (ok) decide.mutate({ id, approve, version });
   };
   const list = b.change_requests ?? [];
   if (!list.length) return null;
@@ -331,11 +333,11 @@ function ChangeRequests({ b }: { b: S['BookingDetail'] }) {
           {c.decision_note && <p className="small muted">Відповідь: {c.decision_note}</p>}
           {c.status === 'pending' && canDecide && warn?.id === c.id && (
             <WarningsConfirm warnings={warn.list} busy={decide.isPending} action="Погодити зміну попри попередження"
-              onConfirm={() => decide.mutate({ id: c.id, approve: true, ack: true })} onCancel={() => { setWarn(null); decide.reset(); }} />
+              onConfirm={() => decide.mutate({ id: c.id, approve: true, version: warn.version, ack: true })} onCancel={() => { setWarn(null); decide.reset(); }} />
           )}
           {c.status === 'pending' && canDecide && warn?.id !== c.id && (
             <div className="cr__decide">
-              <div className="ab-input"><input aria-label="Коментар до рішення" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Коментар для автора (необов'язково)" /></div>
+              <div className="ab-input"><input aria-label="Коментар до рішення" maxLength={MAX.text} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Коментар для автора (необов'язково)" /></div>
               <Btn size="sm" busy={decide.isPending && decide.variables?.approve} onClick={() => ask(c.id, true)}>Погодити зміну</Btn>
               <Btn size="sm" busy={decide.isPending && !decide.variables?.approve} onClick={() => ask(c.id, false)}>Відхилити зміну</Btn>
             </div>

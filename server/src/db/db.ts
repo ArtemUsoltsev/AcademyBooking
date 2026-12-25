@@ -36,11 +36,16 @@ export class Db {
       ['sessions', 'link_id', 'TEXT'],
       ['service_requests', 'cancelled_by_hand', 'INTEGER NOT NULL DEFAULT 0'],
       ['bookings', 'request_key', 'TEXT'],
+      ['bookings', 'version', 'INTEGER NOT NULL DEFAULT 1'],
     ];
     for (const [t, c, def] of add) {
       const cols = this.raw.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[];
       if (!cols.some((x) => x.name === c)) this.raw.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${def}`);
     }
+    // Версія заявки росте сама з кожною зміною змісту чи статусу: усі вони пишуть updated_at.
+    // Службові позначки (нагадування, «потребує перевірки») його не чіпають, тож форму не застарюють.
+    this.raw.exec(`CREATE TRIGGER IF NOT EXISTS bookings_version AFTER UPDATE OF updated_at ON bookings
+      BEGIN UPDATE bookings SET version = OLD.version + 1 WHERE id = NEW.id; END`);
     // індекс — після стовпця: у старій базі його щойно додано
     this.raw.exec('CREATE UNIQUE INDEX IF NOT EXISTS bookings_request_key ON bookings(created_by, request_key) WHERE request_key IS NOT NULL');
     // зал у слоті став необов'язковим (заявка «зал призначить адміністратор»): SQLite змінює NOT NULL лише перебудовою таблиці

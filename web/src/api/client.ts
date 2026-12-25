@@ -22,6 +22,8 @@ export class ApiError extends Error {
     this.code = code;
     this.details = details;
   }
+  /** Заявку змінили, поки людина на неї дивилась: показане на екрані застаріло. */
+  get stale() { return this.code === 'stale_version' || this.code === 'invalid_state'; }
   /** Порушення правил з 409 (`conflict`, `warnings_not_acknowledged`). */
   get violations(): S['Violation'][] {
     const d = this.details as { violations?: S['Violation'][] } | undefined;

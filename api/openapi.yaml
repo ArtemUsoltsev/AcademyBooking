@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AcademyBooking API
-  version: 0.5.0
+  version: 0.6.0
   summary: Бронювання аудиторій і послуг Академії ДТЕК
   description: |
     Контракт між інтерфейсом і бекендом. Інтерфейс звертається лише до цих операцій,
@@ -18,7 +18,8 @@ info:
     ## Помилки
     Кожна відповідь 4xx і 5xx — схема `Error`: машинний `code` і людський `message` українською, який фронт показує як є.
     Усі коди, їхні статуси й умови — `ErrorCode.x-codes`. Які з них повертає операція — її `x-error-codes`; спільні для всіх у ній не повторено.
-    Фронт розгалужується за кодом у трьох випадках: `warnings_not_acknowledged` — показує попередження і повторює запит з `acknowledge_warnings`;
+    Фронт розгалужується за кодом у чотирьох випадках: `stale_version` — дочитує заявку й зводить правки;
+    `warnings_not_acknowledged` — показує попередження і повторює запит з `acknowledge_warnings`;
     `validation_error` — називає поля з `details.errors`; 401 — відкриває вхід. Решту показує текстом `message`.
     Спершу перевіряються вхід (401) і форма запиту (400), а вже потім дозвіл, запис, його стан і правила; порядок між цими чотирма не гарантовано.
 
@@ -26,6 +27,11 @@ info:
     `x-permission` операції: коди через `|` — досить будь-якого з них; `signed_in` — кожен, хто увійшов; `stand_admin` — лише демо-стенд.
     Операція без `x-permission` відкрита без входу (`security: []`). `x-access` — уточнення: чиї записи, які поля, що приходить без дозволу.
     Права залежать від дозволу, а не від назви ролі. Набори — у `x-roles`; пояснення словами — docs/10-roles-journeys.md.
+
+    ## Одночасні зміни
+    Заявка має `version`. Зміна, надсилання, погодження, відхилення, резерв, запит на зміну й рішення щодо нього передають версію, яку бачила людина;
+    якщо заявку відтоді змінили — 409 `stale_version`. Так ніхто не затирає чужих правок і не погоджує не те, що бачив. Скасування й продовження резерву версії не питають.
+    Якщо в IT Enterprise є власний механізм (позначка часу чи версія запису), досить віддавати його значення числом, що змінюється з кожною правкою.
 
     ## Межі
     Межі полів — у схемах запитів (`maxLength`, `maxItems`, `maximum`); перевищення — 400 `validation_error`. Те, чого схема не виразить:
@@ -619,7 +625,7 @@ paths:
       summary: Змінити заявку. Замовник у підтвердженій змінює лише назву, примітки, відповідального; решта — через запит на зміну
       x-permission: booking.approve | booking.create.own_company
       x-access: 'Без booking.approve — автор або свій бізнес; у погодженій заявці й резерві — лише title, notes, responsible, dietary_notes, layout_note, event_format, room_keep'
-      x-error-codes: [title_required, company_required, company_not_found, company_kind_mismatch, responsible_not_found, room_not_found, bad_date, date_out_of_range, slot_too_long, external_admin_only, own_company_only, forbidden, not_found, invalid_state, change_request_required, conflict, warnings_not_acknowledged]
+      x-error-codes: [title_required, company_required, company_not_found, company_kind_mismatch, responsible_not_found, room_not_found, bad_date, date_out_of_range, slot_too_long, external_admin_only, own_company_only, forbidden, not_found, invalid_state, stale_version, change_request_required, conflict, warnings_not_acknowledged]
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: '#/components/schemas/BookingPatch' } } }
@@ -640,7 +646,7 @@ paths:
       summary: Надіслати чернетку. Адмін — одразу підтверджено (або резерв), за правилом «без погодження» — підтверджено автоматично, інакше — на погодження
       x-permission: booking.approve | booking.create.own_company
       x-access: 'Лише автор: чужої чернетки не видно (404). hold_until діє лише з booking.auto_confirm_always'
-      x-error-codes: [bad_date, date_out_of_range, forbidden, not_found, invalid_state, conflict, warnings_not_acknowledged]
+      x-error-codes: [bad_date, date_out_of_range, forbidden, not_found, invalid_state, stale_version, conflict, warnings_not_acknowledged]
       requestBody:
         content:
           application/json:
@@ -648,6 +654,7 @@ paths:
               type: object
               properties:
                 acknowledge_warnings: { type: boolean }
+                version: { $ref: '#/components/schemas/SeenVersion' }
                 hold_until: { type: [string, 'null'], format: date-time, description: Лише адміністратор — поставити резерв }
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/BookingDetail' } } } }
@@ -665,9 +672,9 @@ paths:
       tags: [bookings]
       summary: Погодити заявку або резерв
       x-permission: booking.approve
-      x-error-codes: [forbidden, not_found, invalid_state, conflict, warnings_not_acknowledged]
+      x-error-codes: [forbidden, not_found, invalid_state, stale_version, conflict, warnings_not_acknowledged]
       requestBody:
-        content: { application/json: { schema: { type: object, properties: { comment: { type: [string, 'null'], maxLength: 2000 }, acknowledge_warnings: { type: boolean } } } } }
+        content: { application/json: { schema: { type: object, properties: { comment: { type: [string, 'null'], maxLength: 2000 }, acknowledge_warnings: { type: boolean }, version: { $ref: '#/components/schemas/SeenVersion' } } } } }
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/BookingDetail' } } } }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -684,10 +691,10 @@ paths:
       tags: [bookings]
       summary: Відхилити з причиною
       x-permission: booking.approve
-      x-error-codes: [reason_required, forbidden, not_found, invalid_state]
+      x-error-codes: [reason_required, forbidden, not_found, invalid_state, stale_version]
       requestBody:
         required: true
-        content: { application/json: { schema: { type: object, required: [reason], properties: { reason: { type: string, minLength: 1, maxLength: 2000 } } } } }
+        content: { application/json: { schema: { type: object, required: [reason], properties: { reason: { type: string, minLength: 1, maxLength: 2000 }, version: { $ref: '#/components/schemas/SeenVersion' } } } } }
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/BookingDetail' } } } }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -704,9 +711,9 @@ paths:
       tags: [bookings]
       summary: Перевести в резерв до дати (за замовчуванням — 5 робочих днів)
       x-permission: booking.tentative
-      x-error-codes: [bad_date, date_out_of_range, forbidden, not_found, invalid_state, conflict]
+      x-error-codes: [bad_date, date_out_of_range, forbidden, not_found, invalid_state, stale_version, conflict]
       requestBody:
-        content: { application/json: { schema: { type: object, properties: { hold_until: { type: [string, 'null'], format: date-time } } } } }
+        content: { application/json: { schema: { type: object, properties: { hold_until: { type: [string, 'null'], format: date-time }, version: { $ref: '#/components/schemas/SeenVersion' } } } } }
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/BookingDetail' } } } }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -777,7 +784,7 @@ paths:
       summary: Запит замовника на зміну підтвердженого бронювання
       x-permission: booking.change_request | booking.approve
       x-access: 'Без booking.approve — автор або свій бізнес'
-      x-error-codes: [room_not_found, bad_date, date_out_of_range, slot_too_long, forbidden, external_admin_only, own_company_only, not_found, invalid_state, conflict]
+      x-error-codes: [room_not_found, bad_date, date_out_of_range, slot_too_long, forbidden, external_admin_only, own_company_only, not_found, invalid_state, stale_version, conflict]
       requestBody:
         required: true
         content:
@@ -788,6 +795,7 @@ paths:
               properties:
                 changes: { $ref: '#/components/schemas/BookingPatch' }
                 reason: { type: [string, 'null'], maxLength: 2000 }
+                version: { $ref: '#/components/schemas/SeenVersion' }
       responses:
         '201': { description: Створено, content: { application/json: { schema: { $ref: '#/components/schemas/BookingDetail' } } } }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -804,10 +812,10 @@ paths:
       tags: [bookings]
       summary: Погодити або відхилити запит на зміну
       x-permission: booking.approve
-      x-error-codes: [title_required, company_not_found, company_kind_mismatch, responsible_not_found, room_not_found, bad_date, date_out_of_range, slot_too_long, forbidden, not_found, invalid_state, conflict, warnings_not_acknowledged]
+      x-error-codes: [title_required, company_not_found, company_kind_mismatch, responsible_not_found, room_not_found, bad_date, date_out_of_range, slot_too_long, forbidden, not_found, invalid_state, stale_version, conflict, warnings_not_acknowledged]
       requestBody:
         required: true
-        content: { application/json: { schema: { type: object, required: [approve], properties: { approve: { type: boolean }, note: { type: [string, 'null'], maxLength: 2000 }, acknowledge_warnings: { type: boolean, description: 'Погодити попри попередження. Без цього зміна з попередженнями — 409 зі списком у details.violations' } } } } }
+        content: { application/json: { schema: { type: object, required: [approve], properties: { approve: { type: boolean }, note: { type: [string, 'null'], maxLength: 2000 }, version: { $ref: '#/components/schemas/SeenVersion' }, acknowledge_warnings: { type: boolean, description: 'Погодити попри попередження. Без цього зміна з попередженнями — 409 зі списком у details.violations' } } } } }
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/BookingDetail' } } } }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -1578,6 +1586,7 @@ components:
         - conflict
         - warnings_not_acknowledged
         - invalid_state
+        - stale_version
         - change_request_required
         - already_created
         - body_too_large
@@ -1632,6 +1641,7 @@ components:
         conflict: { status: 409, when: 'Правила блокують дію: details.violations з level = block. Повторювати без змін марно' }
         warnings_not_acknowledged: { status: 409, when: 'Є попередження: details.violations. Показати людині й повторити запит з acknowledge_warnings = true' }
         invalid_state: { status: 409, when: 'Стан запису вже не дозволяє цієї дії (заявку закрито, запит розглянуто, завдання ще не можна закрити). Оновити картку' }
+        stale_version: { status: 409, when: 'Заявку змінили після того, як людина її відкрила: details.version — нинішня версія. Нічого не збережено. Прочитати заявку, показати зміни й дати людині повторити' }
         change_request_required: { status: 409, when: 'Замовник змінює погоджену заявку напряму: details.fields — поля, які йдуть через запит на зміну' }
         already_created: { status: 409, when: 'Повтор request_key, коли заявку вже надіслано: details.booking_id — її id' }
         body_too_large: { status: 413, on: body, when: 'Тіло запиту понад 128 КБ' }
@@ -1647,6 +1657,7 @@ components:
       properties:
         violations: { type: array, description: 'conflict, warnings_not_acknowledged — порушені правила', items: { $ref: '#/components/schemas/Violation' } }
         fields: { type: array, description: 'change_request_required — поля, які змінюються через запит на зміну', items: { type: string } }
+        version: { type: integer, description: 'stale_version — нинішня версія заявки' }
         booking_id: { type: string, description: 'already_created — id вже створеної заявки' }
         errors:
           type: array
@@ -2006,10 +2017,17 @@ components:
               description: |
                 Ключ повтору: випадковий рядок, який фронт створює один раз для нової заявки. Повторний запит тієї самої людини з тим самим ключем
                 (подвійне натискання, обрив зв'язку) повертає вже створену чернетку і не заводить другої; якщо її вже надіслано — 409 `already_created`.
+    SeenVersion:
+      type: integer
+      minimum: 1
+      maximum: 1000000000
+      description: |
+        `version` заявки, яку людина бачила, коли відкрила форму чи натиснула кнопку. Якщо заявку відтоді змінили — 409 `stale_version`, нічого не збережено.
+        Фронт надсилає завжди; без поля сервер перевірки не робить (для службових викликів).
     BookingPatch:
       allOf:
         - { $ref: '#/components/schemas/BookingFields' }
-        - { type: object, properties: { acknowledge_warnings: { type: boolean } } }
+        - { type: object, properties: { acknowledge_warnings: { type: boolean }, version: { $ref: '#/components/schemas/SeenVersion' } } }
     CheckInput:
       type: object
       required: [slots, participants]
@@ -2079,9 +2097,10 @@ components:
     BookingStatus: { type: string, enum: [draft, pending, tentative, confirmed, completed, rejected, cancelled] }
     BookingSummary:
       type: object
-      required: [id, number, title, status, participants, slots]
+      required: [id, number, title, status, version, participants, slots]
       properties:
         id: { type: string }
+        version: { type: integer, description: 'Росте з кожною зміною змісту або статусу заявки. Запити службам, запит на зміну без рішення й нагадування її не змінюють' }
         number: { type: string }
         title: { type: string }
         status: { $ref: '#/components/schemas/BookingStatus' }

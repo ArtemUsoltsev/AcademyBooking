@@ -124,7 +124,7 @@ function QueueItem({ b, onDialog }: { b: S['BookingSummary']; onDialog: (kind: '
   const [el, setEl] = useState<HTMLDivElement | null>(null);
   const hold = b.status === 'tentative' && b.needs_review;
   // підтвердження й оголошення результату робить useApprove; тут — лише фокус на наступний рядок
-  const ap = useApprove(b.id, { title: b.title, status: b.status, onDone: () => focusNext(el) });
+  const ap = useApprove(b, () => focusNext(el));
   const inv = useInvalidate();
   const extend = useMutation({
     mutationFn: () => call(api.POST('/bookings/{id}/extend-hold', { params: { path: { id: b.id } } })),

@@ -30,6 +30,8 @@ export interface BookingInput {
   /** Бажано зберегти саме цей зал; без позначки адміністратор може перенести захід в інший зал, щоб розмістити всіх */
   room_keep?: boolean;
   slots?: SlotDraft[];
+  /** Версія, яку людина бачила (лише при зміні): застаріла — 409 `stale_version` */
+  version?: number;
   /** Ключ повтору (лише при створенні): той самий запит удруге повертає вже створену чернетку */
   request_key?: string;
 }
@@ -104,6 +106,12 @@ export function canSeeDetails(a: Actor, b: { company_id: string; created_by: str
   if (b.status === 'draft' || (b.status === 'cancelled' && b.submitted_at === null)) return b.created_by === a.userId; // чернетку, і видалену, бачить лише автор, як і в списку
   return can(a, 'booking.view.all') || b.created_by === a.userId || b.responsible_user_id === a.userId ||
     (can(a, 'booking.view.own_company') && !!a.companyId && b.company_id === a.companyId);
+}
+
+/** Людина діє з тим, що бачила: якщо заявку відтоді змінили, спершу показати нове. Без `version` перевірки немає. */
+function mustBeFresh(b: BookingRow, version: number | null | undefined) {
+  if (version != null && version !== b.version)
+    throw new ApiError(409, 'stale_version', 'Заявку тим часом змінили. Перегляньте її і повторіть дію', { version: b.version });
 }
 
 function canManageOwn(a: Actor, b: BookingRow) {
@@ -222,13 +230,14 @@ export function createBooking(db: Db, a: Actor, input: BookingInput): string {
   });
 }
 
-export function updateBooking(db: Db, a: Actor, id: string, input: BookingInput & { acknowledge_warnings?: boolean }, opts: { notify?: boolean; oldSlots?: ReturnType<typeof getSlots> } = {}): string[] {
+export function updateBooking(db: Db, a: Actor, id: string, { version, ...input }: BookingInput & { acknowledge_warnings?: boolean }, opts: { notify?: boolean; oldSlots?: ReturnType<typeof getSlots> } = {}): string[] {
   return db.tx(() => {
     const b = getBooking(db, id);
     if (!b || !canSeeDetails(a, b)) throw notFound('Заявку');
     if (!ACTIVE.includes(b.status)) throw badState('Заявку закрито, змінити її вже не можна');
     const admin = can(a, 'booking.approve');
     if (!admin && !canManageOwn(a, b)) throw new ApiError(403, 'forbidden', 'Змінювати може автор, свій бізнес або адміністратор');
+    mustBeFresh(b, version); // до перевірки «лише через запит на зміну»: якщо заявку щойно погодили, форма має це показати
     if (!admin && ['confirmed', 'tentative'].includes(b.status)) {
       const extra = Object.keys(input).filter((k) => !SAFE_FIELDS.includes(k) && k !== 'acknowledge_warnings');
       if (extra.length) throw new ApiError(409, 'change_request_required', 'Зал, час, кількість учасників і послуги погодженої заявки змінюються через запит на зміну', { fields: extra });
@@ -281,12 +290,13 @@ export function previewOutcome(db: Db, a: Actor, b: { event_kind: string; slots:
   return { outcome: 'pending' as const, rule_ids: [] as string[], respond_by: respondBy };
 }
 
-export function submitBooking(db: Db, a: Actor, id: string, opts: { acknowledge_warnings?: boolean; hold_until?: string | null }) {
+export function submitBooking(db: Db, a: Actor, id: string, opts: { acknowledge_warnings?: boolean; hold_until?: string | null; version?: number }) {
   return db.tx(() => {
     const b = getBooking(db, id);
     if (!b || !canSeeDetails(a, b)) throw notFound('Заявку');
     if (b.status !== 'draft') throw badState('Заявку вже надіслано: надіслати можна лише чернетку');
     if (!canManageOwn(a, b)) throw new ApiError(403, 'forbidden', 'Надіслати може автор або адміністратор');
+    mustBeFresh(b, opts.version);
     checkMoment(opts.hold_until, 'Резерв');
     const slots = getSlots(db, id);
     // адміністратор, що підтверджує одразу, розводить конфлікти сам; решта подає і з конфліктом — він піде на погодження
@@ -339,12 +349,13 @@ export function submitBooking(db: Db, a: Actor, id: string, opts: { acknowledge_
   });
 }
 
-export function approveBooking(db: Db, a: Actor, id: string, opts: { comment?: string | null; acknowledge_warnings?: boolean }) {
+export function approveBooking(db: Db, a: Actor, id: string, opts: { comment?: string | null; acknowledge_warnings?: boolean; version?: number }) {
   need(a, 'booking.approve');
   return db.tx(() => {
     const b = getBooking(db, id);
     if (!b) throw notFound('Заявку');
     if (!['pending', 'tentative'].includes(b.status)) throw badState('Погодити можна заявку на погодженні або резерв');
+    mustBeFresh(b, opts.version);
     enforce(checkFor(db, b), !!opts.acknowledge_warnings);
     const now = nowIso();
     db.update('bookings', id, { status: 'confirmed', approved_by: a.userId, approved_on_behalf_of: a.onBehalfOf, approved_at: now, needs_review: 0, updated_at: now });
@@ -360,13 +371,14 @@ export function approveBooking(db: Db, a: Actor, id: string, opts: { comment?: s
   });
 }
 
-export function rejectBooking(db: Db, a: Actor, id: string, reason: string) {
+export function rejectBooking(db: Db, a: Actor, id: string, reason: string, version?: number) {
   need(a, 'booking.approve');
   if (!reason?.trim()) throw new ApiError(400, 'reason_required', 'Вкажіть причину відхилення');
   return db.tx(() => {
     const b = getBooking(db, id);
     if (!b) throw notFound('Заявку');
     if (!['pending', 'tentative'].includes(b.status)) throw badState('Відхилити можна заявку на погодженні або резерв');
+    mustBeFresh(b, version);
     const now = nowIso();
     db.update('bookings', id, { status: 'rejected', reject_reason: reason, rejected_by: a.userId, rejected_at: now, updated_at: now });
     bookingEvent(db, a, id, 'rejected', { firstStart: firstStart(db, id), payload: { reason } });
@@ -380,12 +392,13 @@ export function rejectBooking(db: Db, a: Actor, id: string, reason: string) {
   });
 }
 
-export function holdBooking(db: Db, a: Actor, id: string, holdUntil?: string | null) {
+export function holdBooking(db: Db, a: Actor, id: string, holdUntil?: string | null, version?: number) {
   need(a, 'booking.tentative');
   return db.tx(() => {
     const b = getBooking(db, id);
     if (!b) throw notFound('Заявку');
     if (b.status !== 'pending') throw badState('Поставити резерв можна лише для заявки на погодженні');
+    mustBeFresh(b, version);
     enforce(checkFor(db, b), true);
     checkMoment(holdUntil, 'Резерв');
     const s = getSettings(db);
@@ -465,13 +478,14 @@ export function copyBooking(db: Db, a: Actor, id: string): string {
 }
 
 // ---------- Запит на зміну від замовника ----------
-export function requestChange(db: Db, a: Actor, id: string, changes: BookingInput, reason?: string | null) {
+export function requestChange(db: Db, a: Actor, id: string, { version: _inner, ...changes }: BookingInput, reason?: string | null, version?: number) {
   need(a, 'booking.change_request', 'booking.approve');
   return db.tx(() => {
     const b = getBooking(db, id);
     if (!b || !canSeeDetails(a, b)) throw notFound('Заявку');
     if (!['confirmed', 'tentative'].includes(b.status)) throw badState('Запит на зміну можна подати лише для погодженої заявки або резерву');
     if (!canManageOwn(a, b)) throw new ApiError(403, 'forbidden', 'Запит на зміну може подати замовник свого бізнесу');
+    mustBeFresh(b, version);
     if (db.get(`SELECT 1 FROM change_requests WHERE booking_id = $b AND status = 'pending'`, { b: id }))
       throw badState('Уже є запит на зміну, що чекає рішення');
     // ті самі межі, що й для прямої зміни: чужий бізнес і зовнішній захід через запит теж не проходять
@@ -502,13 +516,14 @@ export function requestChange(db: Db, a: Actor, id: string, changes: BookingInpu
 }
 
 /** Погодження з попередженнями — лише після `acknowledged`: інакше 409 зі списком, як і під час погодження заявки. */
-export function decideChange(db: Db, a: Actor, crId: string, approve: boolean, note?: string | null, acknowledged = false) {
+export function decideChange(db: Db, a: Actor, crId: string, approve: boolean, note?: string | null, acknowledged = false, version?: number) {
   need(a, 'booking.approve');
   return db.tx(() => {
     const cr = db.get<any>('SELECT * FROM change_requests WHERE id = $id', { id: crId });
     if (!cr) throw notFound('Запит на зміну');
     if (cr.status !== 'pending') throw badState('Запит уже розглянуто');
     const b = getBooking(db, cr.booking_id)!;
+    mustBeFresh(b, version);
     // після погодження замовник отримує один лист «Зміну погоджено» з тим, що змінилось, а не два
     const changed = approve ? updateBooking(db, a, cr.booking_id, { ...parse<BookingInput>(cr.changes_json, {} as BookingInput), acknowledge_warnings: acknowledged } as any, { notify: false }) : [];
     db.update('change_requests', crId, { status: approve ? 'approved' : 'rejected', decided_by: a.userId, decided_at: nowIso(), decision_note: note ?? null });
