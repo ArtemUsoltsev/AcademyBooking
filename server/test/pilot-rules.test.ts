@@ -261,6 +261,8 @@ describe('довідники адміністратора', () => {
   it('люди: ролі діють одразу, останнього адміністратора не прибрати, чужу пошту гість не впише', async () => {
     const db = freshDb();
     const call = await api(db, 'u-admin');
+    expect((await call('/users', 'POST', { full_name: 'Нова Людина', email: 'nova@example.com', roles: ['viewer'] })).status).toBe(403); // гість людей не заводить
+    db.run(`UPDATE sessions SET via = 'invite'`);
     expect((await call('/users', 'POST', { full_name: 'Нова Людина', email: 'nova@corp.ua', roles: ['viewer'] })).json.code).toBe('user_email_people_only');
     const u = (await call('/users', 'POST', { full_name: 'Нова Людина', email: 'Nova@example.com', roles: ['viewer'] })).json;
     expect((await call('/users', 'POST', { full_name: 'Ще одна', email: 'nova@example.com', roles: ['viewer'] })).json.code).toBe('email_taken');

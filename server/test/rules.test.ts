@@ -34,9 +34,13 @@ describe('буфер 30/30 хв', () => {
     const db = freshDb();
     book(db, [slot('room-unity', D, '10:00', '12:00')]);
     const alt = new Rules(db).check({ slots: [slot('room-unity', D, '10:00', '11:00')], participants: 20 }).violations.find((v) => v.code === 'ALTERNATIVES')!;
-    expect(alt.alternatives!.rooms.length).toBeGreaterThan(0);
     expect(alt.alternatives!.rooms.every((x) => x.capacity >= 20)).toBe(true);
-    expect(alt.alternatives!.times.length).toBeGreaterThan(0);
+    // кожен запропонований варіант справді вільний, а не лише є в переліку
+    const free = (s: any) => new Rules(db).check({ slots: [s], participants: 20 }).violations.filter((v) => v.level === 'block');
+    const rooms = alt.alternatives!.rooms.map((x) => free(slot(x.room_id, D, '10:00', '11:00')));
+    const times = alt.alternatives!.times.map((t) => free({ room_id: 'room-unity', start_at: t.start_at, end_at: t.end_at }));
+    expect([rooms.length > 0, times.length > 0]).toEqual([true, true]);
+    expect([...rooms, ...times].flat()).toEqual([]);
   });
 });
 

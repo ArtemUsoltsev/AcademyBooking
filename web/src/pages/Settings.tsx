@@ -12,14 +12,14 @@ import { useSettings } from '../features/actions';
 import { Catalog } from '../features/Catalog';
 import { Clients } from '../features/Clients';
 import { Suppliers } from '../features/Suppliers';
-import { Formats, People, ServiceDeadlines, WorkCalendarSettings } from '../features/Admin';
+import { NameList, People, ServiceDeadlines, WorkCalendarSettings, Zones } from '../features/Admin';
 import { ZONE, at, dmy, nowKyiv, plural, quote } from '../lib/format';
 import { ROLE, VIA } from '../lib/labels';
 import { announce, confirmAction } from '../ui/feedback';
 import { Badge, Btn, Empty, ErrorNotice, Field, Icon, LoadError, Notice, PageHead, Panel, Skeleton, TabPanel, Table, Tabs, cx } from '../ui/ui';
 import { MAX } from '../lib/limits';
 
-type Tab = 'rules' | 'deputy' | 'people' | 'settings' | 'workdays' | 'formats' | 'catalog' | 'clients' | 'suppliers' | 'audit';
+type Tab = 'rules' | 'deputy' | 'people' | 'settings' | 'workdays' | 'formats' | 'catalog' | 'clients' | 'suppliers' | 'audit' | 'reasons' | 'zones';
 
 export function Settings() {
   const me = useMe();
@@ -28,7 +28,7 @@ export function Settings() {
     ...(can(me.data, 'approval_rules.manage') ? [{ value: 'rules' as Tab, label: 'Без погодження' }] : []),
     ...(can(me.data, 'delegation.manage') ? [{ value: 'deputy' as Tab, label: 'Заступник' }] : []),
     ...(can(me.data, 'users.manage') ? [{ value: 'people' as Tab, label: 'Люди й ролі' }] : []),
-    ...(can(me.data, 'settings.manage') ? [{ value: 'settings' as Tab, label: 'Видимість і строки' }, { value: 'workdays' as Tab, label: 'Свята' }, { value: 'formats' as Tab, label: 'Формати заходів' }, { value: 'catalog' as Tab, label: 'Каталог послуг' }, { value: 'suppliers' as Tab, label: 'Постачальники' }] : []),
+    ...(can(me.data, 'settings.manage') ? [{ value: 'settings' as Tab, label: 'Видимість і строки' }, { value: 'workdays' as Tab, label: 'Свята' }, { value: 'formats' as Tab, label: 'Формати заходів' }, { value: 'reasons' as Tab, label: 'Причини скасування' }, { value: 'zones' as Tab, label: 'Зони харчування' }, { value: 'catalog' as Tab, label: 'Каталог послуг' }, { value: 'suppliers' as Tab, label: 'Постачальники' }] : []),
     ...(can(me.data, 'booking.create.any') ? [{ value: 'clients' as Tab, label: 'Клієнти' }] : []),
     ...(can(me.data, 'audit.view') ? [{ value: 'audit' as Tab, label: 'Журнал дій' }] : []),
   ];
@@ -57,7 +57,9 @@ export function Settings() {
         {tab === 'people' && <People />}
         {tab === 'settings' && <div className="stack"><SystemSettings onDirty={(d) => { dirty.current = d; }} /><ServiceDeadlines /></div>}
         {tab === 'workdays' && <WorkCalendarSettings />}
-        {tab === 'formats' && <Formats />}
+        {tab === 'formats' && <NameList key="formats" kind="formats" />}
+        {tab === 'reasons' && <NameList key="reasons" kind="reasons" />}
+        {tab === 'zones' && <Zones />}
         {tab === 'catalog' && <Catalog />}
         {tab === 'clients' && <Clients />}
         {tab === 'suppliers' && <Suppliers />}
@@ -289,6 +291,7 @@ const NUM_FIELDS: { k: NumKey; label: string; unit: string; hint?: string; min: 
   { k: 'office_hours_to', label: 'Робочий день: кінець', unit: 'година', min: 1, max: 24 },
   { k: 'hold_reminder_days_before', label: 'Нагадати про резерв, що спливає, за', unit: 'днів', min: 0, max: 30 },
   { k: 'accept_before_event_hours', label: 'Відповідь служби потрібна не пізніше, ніж до заходу за', unit: 'год', hint: 'Для термінових запитів: строк відповіді не заходить на сам захід', min: 0, max: 240 },
+  { k: 'ready_check_hours', label: 'Перевірити готовність служб до заходу за', unit: 'год', hint: 'Якщо хтось не прийняв запит, адміністратор отримає один перелік', min: 1, max: 240 },
   { k: 'done_reminder_hours', label: 'Нагадати службі про незакритий запит після заходу через', unit: 'год', min: 0, max: 240 },
   { k: 'keep_notifications_days', label: 'Зберігати сповіщення', unit: 'днів', hint: 'Не менше 90; 0 — без обмеження', min: 0, max: 3660 },
   { k: 'keep_audit_days', label: 'Зберігати журнал дій', unit: 'днів', hint: 'Не менше 90; 0 — без обмеження', min: 0, max: 3660 },

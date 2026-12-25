@@ -209,6 +209,26 @@ img{max-width:100%}
 .week__day{display:inline-flex;align-items:center;min-height:28px;color:inherit;text-decoration:none;font-weight:var(--ab-fw-semibold);text-transform:capitalize}
 .week__day:hover{text-decoration:underline}
 .week td{display:table-cell}
+.month{width:100%;border-collapse:collapse;table-layout:fixed;font-size:var(--ab-fs-xs)}
+.month th,.month td{border-bottom:var(--ab-border);border-left:var(--ab-border);vertical-align:top;padding:4px}
+.month th:first-child,.month td:first-child{border-left:0}
+.month th{background:var(--ab-n-50);text-align:left;text-transform:capitalize;padding:6px}
+.month td{height:112px}
+.month td.is-off{background:var(--ab-n-50)}
+.month td.is-other .month__day{color:var(--ab-n-600);font-weight:var(--ab-fw-regular)}
+.month td[data-today]{background:var(--ab-yellow-wash)}
+.month__day{display:flex;align-items:center;justify-content:space-between;min-height:28px;padding:0 4px;color:inherit;text-decoration:none;font-weight:var(--ab-fw-semibold)}
+.month__day:hover{text-decoration:underline}
+.month__day:focus-visible{outline:2px solid var(--ab-focus);outline-offset:-2px}
+.month__count{display:none}
+.month .chip{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.month__more{display:inline-block;padding:2px 4px;min-height:24px;color:var(--ab-n-600)}
+@media (max-width:760px){
+  .month td{height:auto;padding:0}
+  .month__evs{display:none}
+  .month__day{flex-direction:column;justify-content:flex-start;gap:4px;min-height:60px;padding:6px 2px}
+  .month__count{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 4px;border:var(--ab-border);border-radius:var(--ab-r-1);background:var(--ab-white);font-weight:var(--ab-fw-semibold)}
+}
 .chip{display:block;padding:2px 6px;margin-bottom:3px;border-radius:var(--ab-r-1);text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.5}
 .chip--confirmed,.chip--completed{background:var(--ab-white);border:1.5px solid var(--ab-black);color:var(--ab-black)}
 .chip--completed{background:var(--ab-n-100);color:var(--ab-n-700)}
@@ -627,3 +647,15 @@ details summary{cursor:pointer}
 .merge-note:focus { outline: none; }
 .merge-note p + ul { margin-top: 0; }
 .merge-note li b { display: inline; }
+
+/* таблиці, які на телефоні читаються рядками-картками, без прокрутки вбік */
+@media (max-width:640px){
+  .stack-table,.stack-table tbody{display:block;width:100%}
+  .stack-table thead{display:none}
+  .stack-table tr{display:block;padding:10px 12px;border-top:1px solid var(--ab-line)}
+  .stack-table tr:first-child{border-top:0}
+  .stack-table td{display:block;border:0;padding:2px 0;min-height:0;text-align:left}
+  .stack-table td:first-child{font-weight:600}
+  .stack-table td.actions{padding-top:8px}
+}
+.rooms-pick__group{margin:12px 0 0;font-size:var(--ab-fs-sm,14px);color:var(--ab-text-muted)}

@@ -38,9 +38,13 @@ export function bookingSummary(db: Db, b: BookingRow, a?: Actor) {
     is_late_cancellation: !!b.is_late_cancellation,
     created_by_name: userName(db, b.created_by),
     created_at: b.created_at,
+    question_open: b.status === 'pending' && !!b.question_at && !b.answered_at,
     risks: risks(db, b, a),
   };
 }
+
+/** Довшу підготовку залу рахуємо, коли її погоджено або вона чекає рішення: погодження перевіряє саме так. */
+const extensionOf = (b: BookingRow) => (b.buffer_extension_approved || ['pending', 'tentative'].includes(b.status) ? b.buffer_extension_min ?? 0 : 0);
 
 const roomName = (db: Db, id: string | null) => (id ? db.get<{ name: string }>('SELECT name FROM rooms WHERE id = $id', { id })?.name ?? '' : 'Зал підбере адміністратор');
 
@@ -50,7 +54,7 @@ function risks(db: Db, b: BookingRow, a?: Actor) {
   // замовнику — його формулювання: «зал підбере адміністратор», конфлікт розведе адміністратор; адміністратору — що зробити перед погодженням
   const res = new Rules(db).check({
     slots: getSlots(db, b.id), participants: b.participants, layout_type: b.layout_type, equipment: parse(b.equipment_json, []),
-    items: parse(b.items_json, []), exclude_booking_id: b.id, allow_past: true, soft_conflicts: !!a && !can(a, 'booking.approve'),
+    items: parse(b.items_json, []), exclude_booking_id: b.id, buffer_extension_min: extensionOf(b), allow_past: true, soft_conflicts: !!a && !can(a, 'booking.approve'),
   });
   return res.violations.filter((v) => v.code !== 'ALTERNATIVES').map((v) => ({ code: v.code, level: v.level, message: v.message.replace('Заявку можна надіслати: адміністратор', 'Адміністратор'), conflict_booking_id: v.conflict_booking_id ?? null }));
 }
@@ -78,7 +82,7 @@ export function bookingDetail(db: Db, a: Actor, id: string) {
   const changeRequests = db.all<any>('SELECT * FROM change_requests WHERE booking_id = $b ORDER BY requested_at DESC', { b: id })
     .map((c) => ({ id: c.id, status: c.status, requested_by_name: userName(db, c.requested_by), requested_at: c.requested_at, reason: c.reason, changes: parse(c.changes_json, {}), outdated: c.status === 'pending' && changeOutdated(db, c), decided_at: c.decided_at, decision_note: c.decision_note }));
   const check = ['draft', 'pending', 'tentative', 'confirmed'].includes(b.status)
-    ? new Rules(db).check({ slots, participants: b.participants, layout_type: b.layout_type, equipment: parse(b.equipment_json, []), items: parse(b.items_json, []), exclude_booking_id: id, allow_past: true, soft_conflicts: b.status === 'pending' && !can(a, 'booking.approve') })
+    ? new Rules(db).check({ slots, participants: b.participants, layout_type: b.layout_type, equipment: parse(b.equipment_json, []), items: parse(b.items_json, []), exclude_booking_id: id, buffer_extension_min: extensionOf(b), allow_past: true, soft_conflicts: b.status === 'pending' && !can(a, 'booking.approve') })
     : null;
   return {
     ...bookingSummary(db, b, a),
@@ -115,6 +119,7 @@ export function bookingDetail(db: Db, a: Actor, id: string) {
       reason: db.get<{ name: string }>('SELECT name FROM cancellation_reasons WHERE id = $id', { id: b.cancel_reason_id })?.name ?? null,
       comment: b.cancel_comment, by_name: userName(db, b.cancelled_by), at: b.cancelled_at, is_late: !!b.is_late_cancellation,
     } : null,
+    question: b.question_at ? { text: b.question, by_name: userName(db, b.question_by), at: b.question_at, answer: b.answer, answered_at: b.answered_at } : null,
     service_requests: requests,
     change_requests: changeRequests,
     violations: check?.violations.filter((v) => v.code !== 'ALTERNATIVES') ?? [],

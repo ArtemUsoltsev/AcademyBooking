@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AcademyBooking API
-  version: 0.8.0
+  version: 0.9.0
   summary: Бронювання аудиторій і послуг Академії ДТЕК
   description: |
     Контракт між інтерфейсом і бекендом. Інтерфейс звертається лише до цих операцій,
@@ -85,10 +85,11 @@ x-timed-rules:
   - { rule: 'Заявку не розглянули', when: 'pending і почався перший день; tentative і минув останній', effect: '→ rejected з причиною, сповіщення замовнику й адміністраторам' }
   - { rule: 'Запит службі', when: 'scheduled_send_at (lead_working_days служби до заходу)', effect: 'planned → sent, лист службі; лише для confirmed' }
   - { rule: 'Служба мовчить', when: 'accept_due_at: accept_sla_working_hours, але не пізніше ніж accept_before_event_hours до заходу', effect: 'escalated, сповіщення адміністраторам' }
+  - { rule: 'Готовність напередодні', when: 'ready_check_hours до початку', effect: 'одне сповіщення адміністраторам, якщо є неприйняті запити або проблеми' }
   - { rule: 'Служба не закрила запит', when: 'done_reminder_hours після заходу', effect: 'одне сповіщення адміністраторам на захід' }
   - { rule: 'Резерв спливає', when: 'hold_reminder_days_before до hold_until', effect: 'сповіщення адміністраторам' }
   - { rule: 'Резерв сплив', when: 'hold_until', effect: 'needs_review = true, сповіщення; статус лишається tentative' }
-  - { rule: 'Відповідь прострочено', when: 'respond_by (admin_response_working_hours від подання)', effect: 'сповіщення адміністраторам, раз' }
+  - { rule: 'Відповідь прострочено', when: 'respond_by (admin_response_working_hours від подання або відповіді на питання; поки питання без відповіді — не спрацьовує)', effect: 'сповіщення адміністраторам, раз' }
   - { rule: 'Останній день для змін', when: 'за добу до найближчого change_deadline', effect: 'сповіщення замовнику, раз на заявку' }
   - { rule: 'Запит на зміну', when: 'заявку закрито або захід минув', effect: 'pending → rejected' }
   - { rule: 'Доручення заступнику', when: 'valid_from, valid_to', effect: 'дозволи заступника починають і перестають діяти; за добу до кожного — сповіщення обом' }
@@ -408,6 +409,7 @@ paths:
       operationId: createUser
       tags: [admin]
       summary: 'Додати людину: ролі, бізнес, служби'
+      x-access: 'На відкритому демо-стенді людей і ролі змінює лише учасник за особистим посиланням, гість отримує 403'
       description: 'У продукті люди приходять із SSO, а тут призначають ролі. Учасників демо-стенду додають у розділі demo'
       x-permission: users.manage
       x-error-codes: [name_required, company_not_found, unknown_service, forbidden, user_email_people_only, email_taken]
@@ -430,7 +432,7 @@ paths:
       tags: [admin]
       summary: 'Змінити людину: ролі, служби, вимкнути доступ'
       x-permission: users.manage
-      x-access: 'roles і service_type_codes замінюють попередній перелік цілком. Відібрана роль і вимкнений доступ закривають відкриті сесії одразу'
+      x-access: 'roles і service_type_codes замінюють попередній перелік цілком. Відібрана роль і вимкнений доступ закривають відкриті сесії одразу. На відкритому демо-стенді — лише учасник за особистим посиланням'
       x-error-codes: [nothing_to_change, name_required, company_not_found, unknown_service, forbidden, user_email_people_only, not_found, email_taken, last_admin]
       requestBody:
         required: true
@@ -497,6 +499,88 @@ paths:
         '413': { $ref: '#/components/responses/TooLarge' }
         '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         default: { $ref: '#/components/responses/Unexpected' }
+  /cancellation-reasons:
+    get:
+      operationId: listCancellationReasons
+      tags: [admin]
+      summary: Причини скасування разом із вимкненими
+      x-permission: settings.manage
+      x-error-codes: [forbidden]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/EventFormat' } } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        default: { $ref: '#/components/responses/Unexpected' }
+    put:
+      operationId: updateCancellationReasons
+      tags: [admin]
+      summary: Замінити перелік причин скасування
+      description: 'Ті самі правила, що в updateEventFormats: причина, якої немає в переліку, вимикається'
+      x-permission: settings.manage
+      x-error-codes: [name_required, name_repeated, forbidden, not_found]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, minItems: 1, maxItems: 50, items: { type: object, required: [name], properties: { id: { type: [string, 'null'], maxLength: 64 }, name: { type: string, minLength: 1, maxLength: 100 }, is_active: { type: boolean } } } } } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/EventFormat' } } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        default: { $ref: '#/components/responses/Unexpected' }
+  /catering-zones:
+    get:
+      operationId: listCateringZones
+      tags: [admin]
+      summary: Зони харчування разом із вимкненими
+      x-permission: settings.manage
+      x-error-codes: [forbidden]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/CateringZone' } } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        default: { $ref: '#/components/responses/Unexpected' }
+    post:
+      operationId: createCateringZone
+      tags: [admin]
+      summary: Додати зону харчування
+      x-permission: settings.manage
+      x-error-codes: [name_required, name_repeated, forbidden]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { allOf: [{ $ref: '#/components/schemas/CateringZoneInput' }, { type: object, required: [name, capacity], properties: { name: { type: string, minLength: 2, maxLength: 100 }, capacity: { type: integer, minimum: 1, maximum: 1000 } } }] } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/CateringZone' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        default: { $ref: '#/components/responses/Unexpected' }
+  /catering-zones/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    patch:
+      operationId: updateCateringZone
+      tags: [admin]
+      summary: Змінити зону харчування або вимкнути її
+      description: 'Вимкнену зону не пропонують; у заявках, де її обрано, місце добирається знову. Останню зону вимкнути не можна'
+      x-permission: settings.manage
+      x-error-codes: [nothing_to_change, name_required, name_repeated, forbidden, not_found, invalid_state]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/CateringZoneInput' } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/CateringZone' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        default: { $ref: '#/components/responses/Unexpected' }
   /calendar-days:
     get:
       operationId: listCalendarDays
@@ -559,6 +643,24 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         default: { $ref: '#/components/responses/Unexpected' }
+    post:
+      operationId: createRoom
+      tags: [rooms]
+      summary: Додати аудиторію
+      description: 'Розстановки, зв’язки між залами й фото додає ІТ у довідниках'
+      x-permission: rooms.manage
+      x-error-codes: [name_required, name_repeated, forbidden]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [name, capacity], properties: { name: { type: string, minLength: 2, maxLength: 100 }, capacity: { type: integer, minimum: 1, maximum: 1000 }, floor: { type: [integer, 'null'], minimum: -5, maximum: 100 }, area_m2: { type: [number, 'null'], minimum: 1, maximum: 10000 }, description: { type: [string, 'null'], maxLength: 4000 } } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Room' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        default: { $ref: '#/components/responses/Unexpected' }
   /rooms/{id}:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     get:
@@ -578,7 +680,7 @@ paths:
       tags: [rooms]
       summary: Змінити аудиторію — обслуговування, буфери, опис, ліміт паралельних заходів
       x-permission: rooms.manage
-      x-error-codes: [nothing_to_change, bad_range, forbidden, not_found]
+      x-error-codes: [nothing_to_change, name_required, bad_range, forbidden, not_found]
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: '#/components/schemas/RoomPatch' } } }
@@ -604,6 +706,24 @@ paths:
         '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/EquipmentItem' } } } } }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Unexpected' }
+    post:
+      operationId: createEquipment
+      tags: [rooms]
+      summary: Додати одиницю техніки
+      description: 'type_id або type_name (новий вид техніки). Без room_id техніка переносна'
+      x-permission: rooms.manage
+      x-error-codes: [name_required, unknown_equipment, room_not_found, forbidden]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, properties: { type_id: { type: [string, 'null'], maxLength: 64 }, type_name: { type: [string, 'null'], maxLength: 100 }, room_id: { type: [string, 'null'], maxLength: 64 }, inventory_no: { type: [string, 'null'], maxLength: 60 } } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/EquipmentItem' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         default: { $ref: '#/components/responses/Unexpected' }
   /equipment/{id}:
     parameters: [{ $ref: '#/components/parameters/Id' }]
@@ -681,7 +801,7 @@ paths:
       x-error-codes: [bad_date, date_out_of_range, slot_too_long, end_before_start]
       requestBody:
         required: true
-        content: { application/json: { schema: { $ref: '#/components/schemas/CheckInput' } } }
+        content: { application/json: { example: { slots: [{ room_id: room-unity, start_at: '2027-02-10T08:00:00Z', end_at: '2027-02-10T14:00:00Z' }], participants: 20 }, schema: { $ref: '#/components/schemas/CheckInput' } } }
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/CheckResult' } } } }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -806,7 +926,7 @@ paths:
       x-error-codes: [unknown_equipment, unknown_zone, unknown_layout, title_required, company_required, company_not_found, company_kind_mismatch, responsible_not_found, bad_contact, room_not_found, bad_date, date_out_of_range, slot_too_long, end_before_start, external_admin_only, own_company_only, forbidden, already_created]
       requestBody:
         required: true
-        content: { application/json: { schema: { $ref: '#/components/schemas/BookingInput' } } }
+        content: { application/json: { example: { title: Тренінг для керівників, event_format: Тренінг, participants: 20, layout_type: classroom, slots: [{ room_id: room-unity, start_at: '2027-02-10T08:00:00Z', end_at: '2027-02-10T14:00:00Z' }], items: [{ service_item_id: si-coffee, quantity: 20, serve_at: '2027-02-10T09:30:00Z' }], responsible: { name: Олена Приклад, email: olena@example.com, phone: '+380501112233' }, request_key: 3f0c9a5e7b1d4c2f8e6a }, schema: { $ref: '#/components/schemas/BookingInput' } } }
       responses:
         '201': { description: Створено, content: { application/json: { schema: { $ref: '#/components/schemas/BookingDetail' } } } }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -863,6 +983,7 @@ paths:
       requestBody:
         content:
           application/json:
+            example: { version: 1, acknowledge_warnings: true }
             schema:
               type: object
               properties:
@@ -888,7 +1009,7 @@ paths:
       x-permission: booking.approve
       x-error-codes: [forbidden, not_found, invalid_state, stale_version, conflict, warnings_not_acknowledged]
       requestBody:
-        content: { application/json: { schema: { type: object, properties: { comment: { type: [string, 'null'], maxLength: 2000 }, acknowledge_warnings: { type: boolean }, version: { $ref: '#/components/schemas/SeenVersion' } } } } }
+        content: { application/json: { example: { version: 2, comment: Чекаємо на вас, acknowledge_warnings: true }, schema: { type: object, properties: { comment: { type: [string, 'null'], maxLength: 2000 }, acknowledge_warnings: { type: boolean }, version: { $ref: '#/components/schemas/SeenVersion' } } } } }
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/BookingDetail' } } } }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -905,6 +1026,73 @@ paths:
       operationId: rejectBooking
       tags: [bookings]
       summary: Відхилити з причиною
+      x-permission: booking.approve
+      x-error-codes: [reason_required, forbidden, not_found, invalid_state, stale_version]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [reason], properties: { reason: { type: string, minLength: 1, maxLength: 2000 }, version: { $ref: '#/components/schemas/SeenVersion' } } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/BookingDetail' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        default: { $ref: '#/components/responses/Unexpected' }
+  /bookings/{id}/question:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      operationId: askCustomer
+      tags: [bookings]
+      summary: Поставити замовнику питання до заявки на погодженні
+      description: 'Статус лишається pending, строк відповіді адміністратора чекає на замовника. Нове питання замінює попереднє'
+      x-permission: booking.approve
+      x-error-codes: [text_required, forbidden, not_found, invalid_state, stale_version]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [text], properties: { text: { type: string, minLength: 1, maxLength: 2000 }, version: { $ref: '#/components/schemas/SeenVersion' } } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/BookingDetail' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        default: { $ref: '#/components/responses/Unexpected' }
+  /bookings/{id}/answer:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      operationId: answerQuestion
+      tags: [bookings]
+      summary: Відповісти на питання адміністратора
+      description: 'Строк відповіді адміністратора рахується заново. Те саме діє, коли замовник змінює заявку (updateBooking)'
+      x-access: 'Без booking.approve — автор або свій бізнес'
+      x-permission: booking.approve | booking.create.own_company
+      x-error-codes: [text_required, forbidden, not_found, invalid_state]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [text], properties: { text: { type: string, minLength: 1, maxLength: 2000 } } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/BookingDetail' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        default: { $ref: '#/components/responses/Unexpected' }
+  /bookings/{id}/reopen:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      operationId: reopenBooking
+      tags: [bookings]
+      summary: Відкликати погодження — заявка знову чекає рішення
+      description: 'До початку заходу. Запити службам скасовуються (служби отримують лист), зал лишається за заявкою. Коли є запит на зміну без рішення — invalid_state'
       x-permission: booking.approve
       x-error-codes: [reason_required, forbidden, not_found, invalid_state, stale_version]
       requestBody:
@@ -969,7 +1157,7 @@ paths:
       x-error-codes: [reason_required, forbidden, not_found, invalid_state]
       requestBody:
         required: true
-        content: { application/json: { schema: { type: object, description: 'reason_id обов''язкова для всіх, крім чернетки: чернетку видаляють без причини', properties: { reason_id: { type: string, maxLength: 64 }, comment: { type: [string, 'null'], maxLength: 2000 } } } } }
+        content: { application/json: { example: { reason_id: cr-1, comment: Перенесли на осінь }, schema: { type: object, description: 'reason_id обов''язкова для всіх, крім чернетки: чернетку видаляють без причини', properties: { reason_id: { type: string, maxLength: 64 }, comment: { type: [string, 'null'], maxLength: 2000 } } } } }
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/BookingDetail' } } } }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -1054,6 +1242,7 @@ paths:
         required: true
         content:
           application/json:
+            example: { version: 3, reason: Група стала більшою, changes: { participants: 26 } }
             schema:
               type: object
               required: [changes]
@@ -1195,7 +1384,7 @@ paths:
       x-error-codes: [comment_required, forbidden, not_found, invalid_state]
       requestBody:
         required: true
-        content: { application/json: { schema: { type: object, required: [comment], properties: { comment: { type: string, minLength: 1, maxLength: 2000 } } } } }
+        content: { application/json: { example: { comment: 'Немає веганського меню, пропонуємо заміну' }, schema: { type: object, required: [comment], properties: { comment: { type: string, minLength: 1, maxLength: 2000 } } } } }
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Task' } } } }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -1720,6 +1909,22 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         default: { $ref: '#/components/responses/Unexpected' }
+  /demo/outbox/{id}/retry:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      operationId: retryMail
+      tags: [demo]
+      summary: Надіслати ще раз лист, який не пішов
+      x-permission: stand_admin
+      x-error-codes: [stand_admin_only, not_found, invalid_state, real_mail_off]
+      responses:
+        '204': { description: Повернуто в чергу }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        default: { $ref: '#/components/responses/Unexpected' }
   /demo/settings:
     patch:
       operationId: updateDemoSettings
@@ -1866,6 +2071,7 @@ components:
         - responsible_not_found
         - room_not_found
         - reason_required
+        - text_required
         - comment_required
         - unknown_service
         - unknown_equipment
@@ -1931,7 +2137,8 @@ components:
         company_kind_mismatch: { status: 400, when: 'Для зовнішнього заходу обрано не зовнішнього клієнта' }
         responsible_not_found: { status: 400, when: 'Відповідальної особи з таким user_id немає' }
         room_not_found: { status: 400, when: 'Залу з таким room_id немає' }
-        reason_required: { status: 400, when: 'Не вказано причину: відхилення або скасування надісланої заявки' }
+        reason_required: { status: 400, when: 'Не вказано причину: відхилення, скасування надісланої заявки або відкликання погодження' }
+        text_required: { status: 400, when: 'Питання чи відповідь — порожній текст' }
         comment_required: { status: 400, when: 'Виконавець повідомляє про проблему без опису' }
         unknown_service: { status: 400, when: 'Немає служби з таким service_code' }
         unknown_equipment: { status: 400, when: 'Немає техніки з таким equipment_type_id' }
@@ -2035,17 +2242,17 @@ components:
       enum: [admin, admin_deputy, academy_staff, customer, provider, viewer]
     Me:
       type: object
-      required: [user, active_role, roles, permissions, via]
+      required: [user, active_role, roles, permissions, via, on_behalf_of, stand_admin]
       properties:
         user:
           type: object
-          required: [id, full_name]
+          required: [id, full_name, email, position, company, service_type_codes, kind]
           properties:
             id: { type: string }
             full_name: { type: string }
             email: { type: string }
             position: { type: [string, 'null'] }
-            company: { type: [object, 'null'], properties: { id: { type: string }, name: { type: string }, short_name: { type: string }, kind: { type: string } } }
+            company: { type: [object, 'null'], required: [id, name, short_name, kind], properties: { id: { type: string }, name: { type: string }, short_name: { type: string }, kind: { type: string } } }
             service_type_codes: { type: array, items: { type: string } }
             kind: { type: string, enum: [persona, participant] }
         active_role: { $ref: '#/components/schemas/Role' }
@@ -2056,7 +2263,7 @@ components:
         stand_admin: { type: boolean, description: Може керувати демо-стендом }
     UserBrief:
       type: object
-      required: [id, full_name]
+      required: [id, full_name, email, phone, position, company_id, roles, service_type_codes, is_active, kind]
       properties:
         id: { type: string }
         full_name: { type: string }
@@ -2081,7 +2288,7 @@ components:
         is_active: { type: boolean }
     ServiceType:
       type: object
-      required: [id, code, name, lead_working_days, accept_sla_working_hours]
+      required: [id, code, name, lead_working_days, accept_sla_working_hours, is_auto, has_executor]
       properties:
         id: { type: string }
         code: { type: string, description: 'Сталі коди, на які спирається фронт: tech, furniture, catering, stationery, cleaning, security, after_hours' }
@@ -2115,17 +2322,17 @@ components:
         service_types: { type: array, items: { $ref: '#/components/schemas/ServiceType' } }
         service_items: { type: array, items: { $ref: '#/components/schemas/ServiceItem' } }
         catering_zones: { type: array, items: { $ref: '#/components/schemas/CateringZone' } }
-        equipment_types: { type: array, items: { type: object, properties: { id: { type: string }, name: { type: string }, category: { type: string }, is_critical: { type: boolean }, is_portable: { type: boolean } } } }
-        layouts: { type: array, items: { type: object, properties: { code: { type: string }, name: { type: string } } } }
-        cancellation_reasons: { type: array, items: { type: object, properties: { id: { type: string }, name: { type: string } } } }
+        equipment_types: { type: array, items: { type: object, required: [id, name, category, is_critical, is_portable], properties: { id: { type: string }, name: { type: string }, category: { type: string }, is_critical: { type: boolean }, is_portable: { type: boolean } } } }
+        layouts: { type: array, items: { type: object, required: [code, name], properties: { code: { type: string }, name: { type: string } } } }
+        cancellation_reasons: { type: array, items: { type: object, required: [id, name], properties: { id: { type: string }, name: { type: string } } } }
         event_formats: { type: array, items: { type: string } }
     Placement:
       type: object
       required: [date, rooms, items, moves, unplaced, tight]
       properties:
-        date: { type: string }
+        date: { type: string, format: date }
         turnover_warn_min: { type: integer }
-        rooms: { type: array, items: { type: object, properties: { id: { type: string }, name: { type: string }, capacity: { type: integer }, parent_room_id: { type: [string, 'null'] }, movable: { type: boolean, description: 'false — спільний простір чи зал «лише разом з»: помічник його не чіпає' } } } }
+        rooms: { type: array, items: { type: object, required: [id, name, capacity, parent_room_id, movable], properties: { id: { type: string }, name: { type: string }, capacity: { type: integer }, parent_room_id: { type: [string, 'null'] }, movable: { type: boolean, description: 'false — спільний простір чи зал «лише разом з»: помічник його не чіпає' } } } }
         items:
           type: array
           items:
@@ -2170,12 +2377,13 @@ components:
               booking_id: { type: string }
               reason: { type: string }
               taken_by: { type: array, description: 'Хто займає зали, що вміщують групу', items: { type: object, properties: { room_id: { type: string }, room_name: { type: string }, titles: { type: array, items: { type: string } } } } }
-              other_days: { type: array, items: { type: object, properties: { date: { type: string }, room_id: { type: string }, room_name: { type: string } } } }
+              other_days: { type: array, items: { type: object, properties: { date: { type: string, format: date }, room_id: { type: string }, room_name: { type: string } } } }
         tight:
           type: array
           items: { type: object, properties: { room_id: { type: string }, room_name: { type: string }, before_booking_id: { type: string }, after_booking_id: { type: string }, end_at: { type: string, format: date-time }, start_at: { type: string, format: date-time }, gap_min: { type: integer } } }
     Company:
       type: object
+      required: [id, name, short_name, kind, segment, is_active]
       properties:
         id: { type: string }
         name: { type: string }
@@ -2192,6 +2400,7 @@ components:
         is_active: { type: boolean }
     ServiceItem:
       type: object
+      required: [id, service_code, name, unit, pack_label, min_lead_working_days, change_until_working_days, free_cancel_until_working_days, room_codes, meal_kind, duration_min, suggest_with, visible_to_customer, is_active]
       properties:
         id: { type: string }
         service_code: { type: string }
@@ -2220,6 +2429,7 @@ components:
         is_active: { type: boolean }
     CateringZone:
       type: object
+      required: [id, name, floor, capacity, room_id, note]
       properties:
         id: { type: string }
         name: { type: string }
@@ -2227,8 +2437,18 @@ components:
         capacity: { type: integer }
         room_id: { type: [string, 'null'] }
         note: { type: [string, 'null'] }
+        is_active: { type: boolean, description: Лише в переліку для адміністратора }
+    CateringZoneInput:
+      type: object
+      properties:
+        name: { type: string, minLength: 2, maxLength: 100 }
+        floor: { type: [integer, 'null'], minimum: -5, maximum: 100 }
+        capacity: { type: integer, minimum: 1, maximum: 1000 }
+        note: { type: [string, 'null'], maxLength: 400 }
+        is_active: { type: boolean }
     MealSchedule:
       type: object
+      required: [date, gap_min, zones]
       properties:
         date: { type: string, format: date }
         gap_min: { type: integer }
@@ -2238,6 +2458,7 @@ components:
             allOf:
               - $ref: '#/components/schemas/CateringZone'
               - type: object
+                required: [meals]
                 properties:
                   meals:
                     type: array
@@ -2257,7 +2478,7 @@ components:
                         end_at: { type: string, format: date-time }
     Room:
       type: object
-      required: [id, code, name, capacity, kind, status]
+      required: [id, code, name, capacity, kind, status, floor, area_m2, maintenance, max_parallel, buffer_before_min, buffer_after_min, description, photos, layouts, relations, equipment, has_auto_confirm_rule]
       properties:
         id: { type: string }
         code: { type: string }
@@ -2267,7 +2488,7 @@ components:
         capacity: { type: integer }
         kind: { type: string, enum: [bookable, office, common] }
         status: { type: string, enum: [available, maintenance] }
-        maintenance: { type: [object, 'null'], properties: { from: { type: [string, 'null'] }, to: { type: [string, 'null'] }, note: { type: [string, 'null'] } } }
+        maintenance: { type: [object, 'null'], properties: { from: { type: [string, 'null'], format: date-time }, to: { type: [string, 'null'], format: date-time }, note: { type: [string, 'null'] } } }
         affected_events:
           type: array
           description: 'Лише з booking.approve: заходи, яким заважає обслуговування цього залу або пов''язаної з ним частини'
@@ -2277,8 +2498,8 @@ components:
         buffer_after_min: { type: integer }
         description: { type: [string, 'null'] }
         photos: { type: array, items: { type: string } }
-        layouts: { type: array, items: { type: object, properties: { layout_type: { type: string }, name: { type: string }, capacity: { type: integer }, is_default: { type: boolean } } } }
-        relations: { type: array, items: { type: object, properties: { kind: { type: string, enum: [part_of, contains, requires, required_by, blocks, near] }, room_id: { type: string }, room_name: { type: string }, note: { type: [string, 'null'] } } } }
+        layouts: { type: array, items: { type: object, required: [layout_type, name, capacity, is_default], properties: { layout_type: { type: string }, name: { type: string }, capacity: { type: integer }, is_default: { type: boolean } } } }
+        relations: { type: array, items: { type: object, required: [kind, room_id, room_name, note], properties: { kind: { type: string, enum: [part_of, contains, requires, required_by, blocks, near] }, room_id: { type: string }, room_name: { type: string }, note: { type: [string, 'null'] } } } }
         equipment: { type: array, items: { $ref: '#/components/schemas/EquipmentItem' } }
         has_auto_confirm_rule: { type: boolean }
     RoomConflict:
@@ -2305,10 +2526,12 @@ components:
         max_parallel: { type: integer, minimum: 1, maximum: 10 }
         description: { type: [string, 'null'], maxLength: 4000 }
         capacity: { type: integer, minimum: 1, maximum: 1000 }
+        name: { type: string, minLength: 2, maxLength: 100 }
+        kind: { type: string, enum: [bookable, office], description: 'office — зал більше не бронюють, наявні заявки лишаються' }
     EquipmentStatus: { type: string, enum: [working, reported, repair, awaiting_parts, written_off] }
     EquipmentItem:
       type: object
-      required: [id, type_id, name, status]
+      required: [id, type_id, name, status, room_id, inventory_no, status_note, status_until, is_critical]
       properties:
         id: { type: string }
         type_id: { type: string }
@@ -2444,7 +2667,7 @@ components:
             MEAL_CONFLICT (зона харчування зайнята іншою групою з урахуванням розриву; alternatives.times — вільний час).
             Попередження: SHARED_PARALLEL, CAPACITY_EXCEEDED, LAYOUT_UNAVAILABLE, LAYOUT_CAPACITY, EQUIPMENT_ISSUE, AFTER_HOURS, SERVICE_LATE, SERVICE_ITEM_OFF (послугу вимкнули в каталозі),
             MEAL_OVER_CAPACITY, MEAL_ZONE_EVENT (у Дзен-саду інший захід), MEAL_OUTSIDE_EVENT.
-            ALTERNATIVES — підказка з вільними варіантами.
+            ALTERNATIVES — підказка з вільними варіантами; для EQUIPMENT_ISSUE — лише зали, де така сама техніка справна.
             CHANGE_OUTDATED (warn, лише рішення про запит на зміну) — заявку перенесли вже після запиту.
             ROOM_UNASSIGNED — зал не обрано (у заявці замовника — warn, при погодженні — block).
             TIGHT_TURNOVER (warn) — між цим і сусіднім заходом у залі менше turnover_warn_min: прибирання, переставлення, вчасно звільнити зал.
@@ -2511,11 +2734,14 @@ components:
         - { from: tentative, to: confirmed, by: approveBooking, who: booking.approve }
         - { from: tentative, to: tentative, by: extendHold, who: booking.tentative, when: 'зсуває hold_until, знімає needs_review' }
         - { from: 'draft | pending | tentative | confirmed', to: cancelled, by: cancelBooking, who: 'booking.cancel.any; booking.cancel.own_company — свій бізнес', when: 'причина з довідника (для чернетки не потрібна); захід ще не минув' }
+        - { from: pending, to: pending, by: askCustomer, who: booking.approve, when: 'питання замовнику: поле question, строк відповіді чекає' }
+        - { from: pending, to: pending, by: answerQuestion, who: 'автор або його бізнес', when: 'є питання без відповіді' }
+        - { from: confirmed, to: pending, by: reopenBooking, who: booking.approve, when: 'захід ще не почався, немає запиту на зміну без рішення' }
         - { from: confirmed, to: completed, by: null, who: система, when: 'минув кінець останнього дня' }
     BookingSlot:
       type: object
       description: 'Час і зал одного дня. Поля від participants до actual_end_at приходять лише в картці заявки (BookingDetail)'
-      required: [id, room_id, start_at, end_at]
+      required: [id, room_id, start_at, end_at, room_name]
       properties:
           id: { type: string }
           room_id: { type: [string, 'null'] }
@@ -2532,7 +2758,7 @@ components:
           actual_end_at: { type: [string, 'null'], format: date-time }
     BookingSummary:
       type: object
-      required: [id, number, title, status, version, participants, slots]
+      required: [id, number, title, status, version, participants, slots, needs_review, event_kind, event_format, company, responsible_name, series_id, first_start_at, respond_by, hold_until, auto_approved, is_late_cancellation, question_open, created_by_name, created_at, risks]
       properties:
         id: { type: string }
         version: { type: integer, description: 'Росте з кожною зміною змісту або статусу заявки. Запити службам, запит на зміну без рішення й нагадування її не змінюють' }
@@ -2542,7 +2768,7 @@ components:
         needs_review: { type: boolean }
         event_kind: { type: string }
         event_format: { type: string }
-        company: { type: [object, 'null'], properties: { id: { type: string }, name: { type: string }, short_name: { type: string } } }
+        company: { type: [object, 'null'], required: [id, name, short_name], properties: { id: { type: string }, name: { type: string }, short_name: { type: string } } }
         responsible_name: { type: string }
         participants: { type: integer }
         slots: { type: array, items: { $ref: '#/components/schemas/BookingSlot' } }
@@ -2552,9 +2778,10 @@ components:
         hold_until: { type: [string, 'null'], format: date-time }
         auto_approved: { type: boolean }
         is_late_cancellation: { type: boolean }
+        question_open: { type: boolean, description: 'Адміністратор поставив питання і чекає відповіді замовника' }
         created_by_name: { type: [string, 'null'] }
         created_at: { type: string, format: date-time }
-        risks: { type: array, items: { type: object, properties: { code: { type: string }, level: { type: string }, message: { type: string }, conflict_booking_id: { type: [string, 'null'] } } } }
+        risks: { type: array, items: { type: object, required: [code, level, message], properties: { code: { type: string }, level: { type: string }, message: { type: string }, conflict_booking_id: { type: [string, 'null'] } } } }
     ServiceRequestStatus:
       type: string
       enum: [planned, sent, accepted, problem, done, cancelled]
@@ -2571,7 +2798,7 @@ components:
         - { from: 'planned | sent | accepted | problem', to: cancelled, by: cancelServiceRequest, who: service.manage, when: 'або система: захід скасовано чи послуга більше не потрібна' }
     ServiceRequest:
       type: object
-      required: [id, booking_id, service_code, status]
+      required: [id, booking_id, service_code, status, service_name, items, scheduled_send_at, change_deadline, sent_at, accept_due_at, accepted_at, done_at, escalated, is_urgent, is_manual, changed_since_sent, changes, provider_comment, details, channel, supplier, ordered_at]
       properties:
         id: { type: string }
         booking_id: { type: string }
@@ -2580,7 +2807,7 @@ components:
         status: { $ref: '#/components/schemas/ServiceRequestStatus' }
         items: { type: array, items: { $ref: '#/components/schemas/RequestItem' } }
         scheduled_send_at: { type: string, format: date-time }
-        change_deadline: { type: [string, 'null'] }
+        change_deadline: { type: [string, 'null'], format: date-time }
         sent_at: { type: [string, 'null'], format: date-time }
         accept_due_at: { type: [string, 'null'], format: date-time }
         accepted_at: { type: [string, 'null'], format: date-time }
@@ -2589,16 +2816,16 @@ components:
         is_urgent: { type: boolean }
         is_manual: { type: boolean }
         changed_since_sent: { type: boolean }
-        changes: { type: array, items: { type: object, properties: { at: { type: string }, summary: { type: string } } } }
+        changes: { type: array, items: { type: object, properties: { at: { type: string, format: date-time }, summary: { type: string } } } }
         provider_comment: { type: [string, 'null'] }
         details: { oneOf: [{ $ref: '#/components/schemas/TaskDetails' }, { type: 'null' }], description: 'Що бачить служба. Знімок на час надсилання: наступні зміни — у changes' }
         channel: { type: [string, 'null'], enum: [service, supplier, null], description: 'Як замовлено: service — через Д.Сервіс (служба виконує), supplier — листом напряму постачальнику' }
-        supplier: { type: [object, 'null'], properties: { id: { type: string }, name: { type: string }, email: { type: [string, 'null'] } } }
+        supplier: { type: [object, 'null'], required: [id, name, email], properties: { id: { type: string }, name: { type: string }, email: { type: [string, 'null'] } } }
         ordered_at: { type: [string, 'null'], format: date-time, description: Коли лист-замовлення пішов постачальнику }
     TaskDetails:
       type: object
       description: Картка завдання виконавця. На ній тримається екран «Мої завдання»
-      required: [booking_number, title, participants, responsible, slots, items]
+      required: [booking_number, title, participants, responsible, slots, items, layout, notes]
       properties:
         booking_number: { type: string }
         title: { type: string }
@@ -2606,13 +2833,14 @@ components:
         layout: { type: [string, 'null'], description: 'Розстановка словами: «Клас»' }
         dietary_notes: { type: [string, 'null'], description: 'Харчові обмеження — дані про здоров''я: приходять лише службі кейтерингу' }
         notes: { type: [string, 'null'] }
-        responsible: { type: object, properties: { name: { type: string }, phone: { type: [string, 'null'] } } }
+        responsible: { type: object, required: [name, phone], properties: { name: { type: string }, phone: { type: [string, 'null'] } } }
         slots:
           type: array
           items: { type: object, required: [room, start_at, end_at], properties: { room: { type: string, description: 'Назва залу або «зал підбере адміністратор»' }, start_at: { type: string, format: date-time }, end_at: { type: string, format: date-time } } }
         items: { type: array, items: { $ref: '#/components/schemas/RequestItem' } }
     Supplier:
       type: object
+      required: [id, service_code, name, contact_name, email, phone, note, is_active]
       properties:
         id: { type: string }
         service_code: { type: string }
@@ -2636,7 +2864,7 @@ components:
       allOf:
         - { $ref: '#/components/schemas/BookingSummary' }
         - type: object
-          required: [allowed_actions, history, service_requests, violations]
+          required: [allowed_actions, history, service_requests, violations, responsible, outcome, series, layout_type, layout_name, layout_note, equipment, items, buffer_extension_min, buffer_extension_reason, buffer_extension_approved, hold_extensions, room_keep, dietary_notes, notes, after_hours, approved_by_name, approved_on_behalf_of_name, approved_at, approval_rule, reject_reason, cancel, change_requests, question]
           properties:
             responsible: { $ref: '#/components/schemas/Responsible' }
             outcome: { type: [object, 'null'], description: Хто й коли записав факт, properties: { note: { type: [string, 'null'] }, by_name: { type: [string, 'null'] }, at: { type: string, format: date-time } } }
@@ -2646,12 +2874,12 @@ components:
             layout_note: { type: [string, 'null'] }
             equipment:
               type: array
-              items: { type: object, required: [equipment_type_id, quantity], properties: { equipment_type_id: { type: string }, quantity: { type: integer }, name: { type: string } } }
+              items: { type: object, required: [equipment_type_id, quantity, name], properties: { equipment_type_id: { type: string }, quantity: { type: integer }, name: { type: string } } }
             items:
               type: array
               items:
                 type: object
-                required: [service_item_id]
+                required: [service_item_id, name, service_code]
                 properties:
                   service_item_id: { type: string }
                   quantity: { type: [integer, 'null'] }
@@ -2671,7 +2899,7 @@ components:
             approved_by_name: { type: [string, 'null'] }
             approved_on_behalf_of_name: { type: [string, 'null'] }
             approved_at: { type: [string, 'null'], format: date-time }
-            approval_rule: { type: [object, 'null'], properties: { id: { type: string }, description: { type: string } } }
+            approval_rule: { type: [object, 'null'], required: [id, description], properties: { id: { type: string }, description: { type: string } } }
             reject_reason: { type: [string, 'null'] }
             cancel:
               type: [object, 'null']
@@ -2686,7 +2914,7 @@ components:
               type: array
               items:
                 type: object
-                required: [id, status]
+                required: [id, status, requested_by_name, requested_at, reason, changes, outdated, decided_at, decision_note]
                 properties:
                   id: { type: string }
                   status: { type: string, enum: [pending, approved, rejected] }
@@ -2702,13 +2930,18 @@ components:
               type: array
               items:
                 type: object
+                required: [at, actor_name, on_behalf_of_name, via, action, summary]
                 properties:
-                  at: { type: string }
+                  at: { type: string, format: date-time }
                   actor_name: { type: string }
                   on_behalf_of_name: { type: [string, 'null'] }
                   via: { type: string }
                   action: { type: string }
                   summary: { type: string }
+            question:
+              type: [object, 'null']
+              description: Останнє питання адміністратора і відповідь; answered_at без answer — замовник змінив заявку
+              properties: { text: { type: string }, by_name: { type: [string, 'null'] }, at: { type: string, format: date-time }, answer: { type: [string, 'null'] }, answered_at: { type: [string, 'null'], format: date-time } }
             allowed_actions:
               type: array
               description: |
@@ -2718,6 +2951,9 @@ components:
                 - `submit` — submitBooking: чернетка
                 - `approve`, `reject` — approveBooking, rejectBooking: на погодженні або резерв
                 - `hold` — holdBooking: на погодженні
+                - `ask` — askCustomer: на погодженні
+                - `answer` — answerQuestion: є питання без відповіді
+                - `reopen` — reopenBooking: погоджена, захід ще не почався
                 - `extend_hold` — extendHold: резерв
                 - `change_request` — requestChange: погоджена або резерв, без booking.approve
                 - `decide_change` — decideChange: є запит на зміну, що чекає рішення
@@ -2726,17 +2962,18 @@ components:
                 - `copy` — copyBooking: будь-який статус
                 - `repeat` — repeatBooking: усе, крім чернетки, якщо є зал і час
                 - `record_outcome` — recordOutcome: погоджена або проведена, перший день уже почався
-              items: { type: string, enum: [edit, submit, approve, reject, hold, extend_hold, cancel, copy, change_request, edit_safe_fields, add_service_request, decide_change, repeat, record_outcome] }
+              items: { type: string, enum: [edit, submit, approve, reject, hold, extend_hold, cancel, copy, change_request, edit_safe_fields, add_service_request, decide_change, repeat, record_outcome, ask, answer, reopen] }
     Calendar:
       type: object
-      required: [rooms, events, blocked_via]
+      required: [rooms, events, blocked_via, from, to]
       properties:
-        from: { type: string }
-        to: { type: string }
+        from: { type: string, format: date-time }
+        to: { type: string, format: date-time }
         rooms:
           type: array
           items:
             type: object
+            required: [id, code, name, capacity, max_parallel, parent_room_id, requires_room_id, has_auto_confirm_rule, maintenance]
             properties:
               id: { type: string }
               code: { type: string }
@@ -2746,7 +2983,7 @@ components:
               parent_room_id: { type: [string, 'null'] }
               requires_room_id: { type: [string, 'null'] }
               has_auto_confirm_rule: { type: boolean }
-              maintenance: { type: [object, 'null'], properties: { from: { type: [string, 'null'] }, to: { type: [string, 'null'] }, note: { type: [string, 'null'] } } }
+              maintenance: { type: [object, 'null'], properties: { from: { type: [string, 'null'], format: date-time }, to: { type: [string, 'null'], format: date-time }, note: { type: [string, 'null'] } } }
         events:
           type: array
           items:
@@ -2767,8 +3004,8 @@ components:
               company_short_name: { type: [string, 'null'] }
               company_id: { type: [string, 'null'] }
               client_group: { type: [string, 'null'], enum: [business, key, other, null], description: 'business — бізнес ДТЕК (з Академією); key — ключовий зовнішній клієнт; other — інший зовнішній' }
-              organizer: { type: [object, 'null'], description: Хто завів заявку в системі, properties: { id: { type: string }, name: { type: string } } }
-              contact: { type: [object, 'null'], description: Контактна (відповідальна) особа заходу, properties: { id: { type: [string, 'null'] }, name: { type: string } } }
+              organizer: { type: [object, 'null'], description: Хто завів заявку в системі, required: [id, name], properties: { id: { type: string }, name: { type: string } } }
+              contact: { type: [object, 'null'], description: Контактна (відповідальна) особа заходу, required: [id, name], properties: { id: { type: [string, 'null'] }, name: { type: string } } }
               participants: { type: integer }
               hold_until: { type: [string, 'null'], format: date-time }
               needs_review: { type: boolean }
@@ -2776,11 +3013,12 @@ components:
         blocked_via:
           type: array
           description: Зал зайнятий через пов'язаний (секція або вся зала)
-          items: { type: object, properties: { room_id: { type: string }, through_room_id: { type: string }, through_room_name: { type: string }, blocked_from: { type: string, format: date-time }, blocked_to: { type: string, format: date-time } } }
+          items: { type: object, required: [room_id, through_room_id, through_room_name, blocked_from, blocked_to], properties: { room_id: { type: string }, through_room_id: { type: string }, through_room_name: { type: string }, blocked_from: { type: string, format: date-time }, blocked_to: { type: string, format: date-time } } }
     Task:
       allOf:
         - { $ref: '#/components/schemas/ServiceRequest' }
         - type: object
+          required: [booking_number, booking_title, first_start_at, rooms, allowed_actions]
           properties:
             booking_number: { type: string }
             booking_title: { type: string }
@@ -2789,10 +3027,11 @@ components:
             allowed_actions: { type: array, items: { type: string, enum: [accept, done, problem, reopen, order] }, description: 'order — обрати, як замовити: через Д.Сервіс чи листом постачальнику' }
     Today:
       type: object
+      required: [date, events, queue, service_problems, escalations, service_not_done, room_conflicts, holds_expiring, equipment_issues]
       properties:
-        date: { type: string }
+        date: { type: string, format: date }
         events: { type: array, items: { $ref: '#/components/schemas/BookingSummary' } }
-        queue: { type: object, properties: { pending: { type: integer }, holds_to_review: { type: integer }, change_requests: { type: integer }, overdue: { type: integer } } }
+        queue: { type: object, required: [pending, holds_to_review, change_requests, overdue], properties: { pending: { type: integer }, holds_to_review: { type: integer }, change_requests: { type: integer }, overdue: { type: integer } } }
         service_problems: { type: array, items: { $ref: '#/components/schemas/Task' } }
         escalations: { type: array, items: { $ref: '#/components/schemas/Task' } }
         service_not_done: { type: array, description: 'Захід минув, а служба не закрила запит. Лише з booking.approve', items: { $ref: '#/components/schemas/Task' } }
@@ -2801,7 +3040,7 @@ components:
         equipment_issues: { type: integer }
     Notification:
       type: object
-      required: [id, subject, created_at]
+      required: [id, subject, created_at, template, body, link_path, button_label, entity_type, entity_id, read]
       properties:
         id: { type: string }
         template: { type: string }
@@ -2831,27 +3070,28 @@ components:
         is_active: { type: boolean }
     ApprovalRule:
       type: object
-      required: [id, is_active, description]
+      required: [id, is_active, description, room_id, user_id, valid_from, valid_to, comment, used_count]
       properties:
         id: { type: string }
         room_id: { type: [string, 'null'] }
         user_id: { type: [string, 'null'] }
-        valid_from: { type: [string, 'null'] }
-        valid_to: { type: [string, 'null'] }
+        valid_from: { type: [string, 'null'], format: date }
+        valid_to: { type: [string, 'null'], format: date }
         comment: { type: [string, 'null'] }
         is_active: { type: boolean }
         description: { type: string }
         used_count: { type: integer }
     Delegation:
       type: object
+      required: [id, from_user_id, from_name, to_user_id, to_name, valid_from, valid_to, comment, revoked_at, is_active]
       properties:
         id: { type: string }
         from_user_id: { type: string }
         from_name: { type: string }
         to_user_id: { type: string }
         to_name: { type: string }
-        valid_from: { type: string }
-        valid_to: { type: string }
+        valid_from: { type: string, format: date-time }
+        valid_to: { type: string, format: date-time }
         comment: { type: [string, 'null'] }
         revoked_at: { type: [string, 'null'], format: date-time }
         is_active: { type: boolean }
@@ -2880,6 +3120,7 @@ components:
         office_hours_to: { type: integer, minimum: 1, maximum: 24 }
         hold_reminder_days_before: { type: integer, minimum: 0, maximum: 30 }
         accept_before_event_hours: { type: integer, minimum: 0, maximum: 240, description: 'Відповідь служби чи постачальника потрібна не пізніше, ніж за стільки годин до початку' }
+        ready_check_hours: { type: integer, minimum: 1, maximum: 240, description: 'За скільки годин до початку перевірити, чи всі служби прийняли запити' }
         done_reminder_hours: { type: integer, minimum: 0, maximum: 240, description: 'Через скільки годин після заходу нагадати про незакритий запит' }
         auto_approve_with_warnings: { type: boolean, description: 'Правило «без погодження» діє навіть із застереженнями (вечір, вихідний, місткість)' }
         placement_consent_required: { type: boolean, description: 'Погоджений захід «Розміщення дня» переносить лише зі згодою замовника' }
@@ -2888,9 +3129,10 @@ components:
         keep_personal_days: { type: integer, minimum: 0, maximum: 3660, description: 'Через скільки днів після заходу прибирати із заявки контакти, коментарі й харчові обмеження; 0 — ніколи' }
     AuditEntry:
       type: object
+      required: [id, at, actor_name, on_behalf_of_name, via, category, action, entity_type, entity_id, summary, old, new]
       properties:
         id: { type: integer }
-        at: { type: string }
+        at: { type: string, format: date-time }
         actor_name: { type: string }
         on_behalf_of_name: { type: [string, 'null'] }
         via: { type: string }
@@ -2903,9 +3145,9 @@ components:
         new: { type: [object, 'null'], additionalProperties: true, description: 'Нові значення; як old' }
     Dashboard:
       type: object
-      required: [totals, utilization, companies, cancellations, reliability, interceptions, process, services]
+      required: [totals, utilization, companies, cancellations, reliability, interceptions, process, services, filter, working_days, utilization_norm_hours, admin_response_working_hours, heatmap, companies_by_month]
       properties:
-        filter: { type: object, properties: { from: { type: string, format: date }, to: { type: string, format: date } }, additionalProperties: true }
+        filter: { type: object, required: [from, to], properties: { from: { type: string, format: date }, to: { type: string, format: date } }, additionalProperties: true }
         working_days: { type: integer }
         utilization_norm_hours: { type: number, description: 'Норма годин на зал у робочий день; знаменник відсотка завантаження = норма × робочі дні' }
         admin_response_working_hours: { type: number, description: 'Норма: строк відповіді адміністратора на заявку, робочих годин (налаштування) — орієнтир для плитки «Відповідь адміністратора»' }
@@ -2924,7 +3166,7 @@ components:
           type: array
           items:
             type: object
-            required: [room_id, room_name, utilization_pct]
+            required: [room_id, room_name, utilization_pct, booked_hours, available_hours, cancelled_hours, events]
             properties:
               room_id: { type: string }
               room_name: { type: string }
@@ -2937,14 +3179,15 @@ components:
           type: array
           items:
             type: object
+            required: [weekday, hours]
             properties:
               weekday: { type: integer, description: '1 — понеділок' }
-              hours: { type: array, items: { type: object, properties: { hour: { type: integer }, pct: { type: number } } } }
+              hours: { type: array, items: { type: object, required: [hour, pct], properties: { hour: { type: integer }, pct: { type: number } } } }
         companies:
           type: array
           items:
             type: object
-            required: [company_id, company]
+            required: [company_id, company, kind, events, hours, participants, cancelled, late_cancelled, submitted, cancel_pct, segment]
             properties:
               company_id: { type: string }
               company: { type: string }
@@ -2960,9 +3203,10 @@ components:
               organizations: { type: integer, description: 'Для рядка «Інші зовнішні клієнти» (company_id = external): скільки організацій' }
         companies_by_month:
           type: array
-          items: { type: object, properties: { month: { type: string }, companies: { type: object, additionalProperties: { type: number } } } }
+          items: { type: object, required: [month, companies], properties: { month: { type: string }, companies: { type: object, additionalProperties: { type: number } } } }
         cancellations:
           type: object
+          required: [total, share_pct, late, last_day, by_reason]
           properties:
             total: { type: integer }
             share_pct: { type: number }
@@ -2971,11 +3215,13 @@ components:
             by_reason: { type: object, additionalProperties: { type: integer } }
         reliability:
           type: object
+          required: [people, companies, thresholds]
           properties:
             people:
               type: array
               items:
                 type: object
+                required: [user_id, name, company, submitted, cancelled, late_cancelled, moved, cancel_pct, attention]
                 properties:
                   user_id: { type: string }
                   name: { type: string }
@@ -2990,6 +3236,7 @@ components:
               type: array
               items:
                 type: object
+                required: [company_id, company, submitted, cancelled, late_cancelled, cancel_pct, attention]
                 properties:
                   company_id: { type: string }
                   company: { type: string }
@@ -2998,14 +3245,14 @@ components:
                   late_cancelled: { type: integer }
                   cancel_pct: { type: number }
                   attention: { type: boolean }
-            thresholds: { type: object, properties: { late_per_quarter: { type: number }, cancel_share_pct: { type: number } } }
+            thresholds: { type: object, required: [late_per_quarter, cancel_share_pct], properties: { late_per_quarter: { type: number }, cancel_share_pct: { type: number } } }
         interceptions:
           type: array
           items:
             type: object
-            required: [kind]
+            required: [kind, room_name, start_at, released_by, released_number, taken_by, taken_number, hours_after]
             properties:
-              kind: { type: string, enum: [freed_slot, moved_by_admin] }
+              kind: { type: string, enum: [freed_slot, moved_by_admin, responsible_changed], description: 'freed_slot — час, звільнений скасуванням, зайняв інший бізнес; moved_by_admin — адміністратор переніс чужу заявку; responsible_changed — заявку передали іншій відповідальній особі' }
               room_name: { type: [string, 'null'] }
               start_at: { type: [string, 'null'], format: date-time }
               released_by: { type: [string, 'null'] }
@@ -3016,12 +3263,13 @@ components:
               at: { type: [string, 'null'], format: date-time }
         process:
           type: object
+          required: [submitted, avg_admin_response_hours, auto_approved, auto_approved_pct, rules, on_behalf_actions, requests_sent, requests_accepted_on_time, requests_escalated, requests_problem, requests_done]
           properties:
             submitted: { type: integer }
             avg_admin_response_hours: { type: [number, 'null'] }
             auto_approved: { type: integer }
             auto_approved_pct: { type: number }
-            rules: { type: array, items: { type: object, properties: { rule_id: { type: string }, count: { type: integer }, description: { type: string } } } }
+            rules: { type: array, items: { type: object, required: [rule_id, count, description], properties: { rule_id: { type: string }, count: { type: integer }, description: { type: string } } } }
             on_behalf_actions: { type: integer }
             requests_sent: { type: integer }
             requests_accepted_on_time: { type: integer }
@@ -3030,8 +3278,9 @@ components:
             requests_done: { type: integer }
         services:
           type: object
+          required: [by_type, catering_portions, after_hours_events]
           properties:
-            by_type: { type: array, items: { type: object, properties: { code: { type: string }, name: { type: string }, requests: { type: integer }, quantity: { type: number } } } }
+            by_type: { type: array, items: { type: object, required: [code, name, requests, quantity], properties: { code: { type: string }, name: { type: string }, requests: { type: integer }, quantity: { type: number } } } }
             catering_portions: { type: number }
             after_hours_events: { type: integer }
     Display:
@@ -3042,10 +3291,11 @@ components:
         now: { type: string }
         current: { type: [object, 'null'], properties: { title: { type: string }, start_at: { type: string, format: date-time }, end_at: { type: string, format: date-time } } }
         today: { type: array, items: { type: object, properties: { title: { type: string }, start_at: { type: string, format: date-time }, end_at: { type: string, format: date-time } } } }
-        free_until: { type: [string, 'null'] }
+        free_until: { type: [string, 'null'], format: date-time }
         equipment: { type: array, items: { type: object, properties: { id: { type: string }, name: { type: string }, status: { type: string } } } }
     DemoStatus:
       type: object
+      required: [generated_at, real_mail, smtp_configured, participants, queued_mail, oldest_queued_at, failed_mail, can_manage]
       properties:
         generated_at: { type: [string, 'null'], format: date-time }
         real_mail: { type: boolean }
@@ -3057,7 +3307,7 @@ components:
         can_manage: { type: boolean }
     Persona:
       type: object
-      required: [id, full_name, role, role_label]
+      required: [id, full_name, role, role_label, position, company, roles]
       properties:
         id: { type: string }
         full_name: { type: string }
@@ -3103,6 +3353,7 @@ components:
         last_login_at: { type: [string, 'null'], format: date-time }
     OutboxMail:
       type: object
+      required: [id, to_name, to_email, subject, html, text, created_at, mail_status]
       properties:
         id: { type: string }
         to_name: { type: string }

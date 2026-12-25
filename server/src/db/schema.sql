@@ -246,6 +246,9 @@ CREATE TABLE IF NOT EXISTS bookings (
   copied_from_id TEXT,
   series_id TEXT,                            -- повторюваний захід: спільний ключ усіх його заявок
   outcome_note TEXT, outcome_by TEXT, outcome_at TEXT,   -- хто й коли записав, як захід пройшов насправді (ТЗ 2.5.4); самі факти — у слотах
+  question TEXT, question_by TEXT, question_at TEXT, -- питання адміністратора до заявки на погодженні
+  answer TEXT, answered_at TEXT,             -- відповідь замовника; answered_at NULL — ще чекаємо
+  ready_checked_at TEXT,                     -- напередодні перевірено, чи всі служби готові
   /* замовнику нагадали, що спливає строк змін послуг */ change_reminded_at TEXT,
   request_key TEXT                           -- ключ повтору від фронту: той самий запит удруге не заводить дубля
 );

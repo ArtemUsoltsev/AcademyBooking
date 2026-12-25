@@ -2,6 +2,7 @@
 import { useState, useSyncExternalStore } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router';
 import { useMutation, useQuery } from '@tanstack/react-query';
+import { SR_STATUS } from '../lib/labels';
 import { api, call, type S } from '../api/client';
 import { can, useInvalidate, useMe } from '../api/queries';
 import { BookingLine } from '../features/BookingLine';
@@ -138,7 +139,7 @@ function NotDonePanel({ tasks }: { tasks: S['Task'][] }) {
       <p className="muted small">Захід минув, а служба не закрила свій запит.</p>
       <ul className="mini-list">
         {tasks.slice(0, SERVICES_SHOWN).map((x) => (
-          <li key={x.id}><span className="ab-badge ab-badge--warning">Без відповіді</span><div><Link to={`/tasks?request=${x.id}`}><b>{x.service_name}</b> · {x.booking_title}</Link><small>{x.rooms} · {relative(x.first_start_at)}</small></div></li>
+          <li key={x.id}><span className="ab-badge ab-badge--warning">{x.status === 'sent' ? 'Без відповіді' : SR_STATUS[x.status]}</span><div><Link to={`/tasks?request=${x.id}`}><b>{x.service_name}</b> · {x.booking_title}</Link><small>{x.rooms} · {relative(x.first_start_at)}</small></div></li>
         ))}
       </ul>
       {tasks.length > SERVICES_SHOWN && <p className="muted small">І ще {tasks.length - SERVICES_SHOWN} — в усіх запитах.</p>}

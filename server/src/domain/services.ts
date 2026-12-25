@@ -223,7 +223,8 @@ function payloadChange(db: Db, code: string, before: RequestItem[], after: Reque
   const differs = (k: string) => json(oldP[k]) !== json(newP[k]);
   if (json(oldP.slots) !== json(newP.slots)) parts.push(`зал і час тепер: ${(newP.slots ?? []).map((s: any) => `${s.room}, ${kyiv(s.start_at).toFormat('dd.MM')} з ${hm(s.start_at)} до ${hm(s.end_at)}`).join('; ')}`);
   if (oldP.participants !== newP.participants) parts.push(`учасників було ${oldP.participants}, стало ${newP.participants}`);
-  if (json(before) !== json(after)) parts.push(`послуги тепер: ${describeItems(db, code, after) || 'немає'}`);
+  const norm = (xs: RequestItem[]) => json(xs.map((i) => (i.serve_at && !Number.isNaN(Date.parse(i.serve_at)) ? { ...i, serve_at: new Date(i.serve_at).toISOString() } : i)));
+  if (norm(before) !== norm(after)) parts.push(`послуги тепер: ${describeItems(db, code, after) || 'немає'}`);
   if (code === 'catering' && differs('dietary_notes')) parts.push(newP.dietary_notes ? `харчові обмеження тепер: ${newP.dietary_notes}` : 'харчових обмежень більше немає');
   const redo = parts.length > 0;
   if (differs('title')) parts.push(`назва тепер: ${quote(newP.title)}`);

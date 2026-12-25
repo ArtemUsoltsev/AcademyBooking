@@ -52,6 +52,10 @@ async function as(persona, { width = 1280, allow = [] } = {}) {
   return p;
 }
 const clean = (...ps) => { for (const p of ps) assert.deepEqual(p.problems, [], 'помилки на сторінці'); };
+/** Знімки екрана для перегляду очима: SHOTS=<тека>. */
+const shot = async (p, name) => { if (process.env.SHOTS) await p.screenshot({ path: join(process.env.SHOTS, `${name}.png`), fullPage: true }); };
+/** Дочекатися стану на сервері. */
+const until = async (ok, what) => { for (let i = 0; i < 40; i++) { if (await ok()) return; await new Promise((r) => setTimeout(r, 150)); } assert.fail(`не дочекалися: ${what}`); };
 /** Робочий день за n тижнів, щоб сценарії не заважали один одному. */
 const day = (weeks, plus = 0) => { const d = new Date(); d.setUTCDate(d.getUTCDate() + weeks * 7 - ((d.getUTCDay() + 6) % 7) + plus); return d.toISOString().slice(0, 10); };
 const utc = (date, hm) => { // стінний час Києва → UTC
@@ -215,8 +219,8 @@ const scenarios = {
     await a.getByRole('button', { name: 'Додати день' }).click();
     await a.getByRole('cell', { name: 'Свято сценарію' }).waitFor();
     await a.open('/settings?tab=formats');
-    await a.getByPlaceholder('Новий формат').fill('Хакатон');
-    await a.getByRole('button', { name: 'Додати формат' }).click();
+    await a.getByPlaceholder('Назва формату').fill('Хакатон');
+    await a.getByRole('button', { name: 'Додати', exact: true }).click();
     await toast(a, /Хакатон/);
     await a.open('/new');
     assert.ok((await a.getByLabel('Формат').innerText()).includes('Хакатон'), 'новий формат у формі');
@@ -225,6 +229,103 @@ const scenarios = {
     await a.getByRole('button', { name: /Зберегти строки/ }).click();
     await toast(a, /Збережено строки/);
     clean(a);
+  },
+
+  /** Довідники: причини, зони, новий зал з технікою; зал ховається й повертається. */
+  async reference() {
+    const a = await as('u-admin');
+    await a.open('/settings?tab=reasons');
+    await a.getByPlaceholder('Назва причини').fill('Ремонт');
+    await a.getByRole('button', { name: 'Додати', exact: true }).click();
+    await toast(a, /Причину додано: Ремонт/);
+    await a.open('/settings?tab=zones');
+    await a.getByRole('button', { name: 'Додати зону' }).click();
+    await a.getByLabel('Назва').fill('Фойє');
+    await a.getByLabel('Місць').fill('35');
+    await a.getByRole('button', { name: 'Додати', exact: true }).click();
+    await toast(a, /Додано: Фойє/);
+    await shot(a, 'zones');
+    await a.open('/rooms');
+    await a.getByRole('button', { name: 'Додати зал' }).click();
+    await a.getByLabel('Назва').fill('Мансарда');
+    await a.getByLabel('Місткість, осіб').fill('18');
+    await shot(a, 'new-room');
+    await a.locator('form').getByRole('button', { name: 'Додати зал' }).click();
+    await a.getByRole('heading', { name: 'Мансарда' }).waitFor();
+    await a.getByRole('button', { name: 'Додати техніку' }).click();
+    await a.getByLabel('Вид техніки').selectOption('+');
+    await a.getByLabel('Назва').fill('Телескоп');
+    await a.getByRole('button', { name: 'Додати', exact: true }).click();
+    await a.getByRole('cell', { name: 'Телескоп', exact: true }).waitFor();
+    await shot(a, 'room-card');
+    await a.getByRole('button', { name: 'Прибрати з бронювання' }).click();
+    await dialog(a).getByRole('button', { name: 'Прибрати з бронювання' }).click();
+    await a.getByRole('button', { name: 'Повернути в бронювання' }).waitFor();
+    await a.open('/rooms');
+    await a.getByRole('link', { name: 'Мансарда' }).waitFor(); // серед тих, що не бронюються
+    const ph = await as('u-admin', { width: 375 });
+    for (const [u, n] of [['/rooms?tab=equipment', 'phone-equipment'], ['/settings?tab=zones', 'phone-zones'], [`/calendar?view=month&date=${day(1)}`, 'phone-month']]) {
+      await ph.open(u);
+      assert.ok(await ph.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${u}: ширше за екран`);
+      await shot(ph, n);
+    }
+    clean(a, ph);
+  },
+
+  /** Адміністратор питає, замовник відповідає в картці; погодження можна відкликати. */
+  async question() {
+    const c = await as('u-hr-trading'), a = await as('u-admin');
+    const d = await c.api('POST', '/bookings', { title: 'Захід із питанням', event_format: 'Нарада', participants: 8, slots: [{ room_id: 'room-unity', start_at: utc(day(31), '10:00'), end_at: utc(day(31), '12:00') }] });
+    await c.api('POST', `/bookings/${d.id}/submit`, { acknowledge_warnings: true });
+    await a.open(`/bookings/${d.id}`);
+    await a.getByRole('button', { name: 'Поставити питання' }).click();
+    await dialog(a).locator('textarea').fill('Чи потрібен проєктор?');
+    await shot(a, 'ask');
+    await dialog(a).locator('.ab-btn--primary').click();
+    await a.getByText('Чи потрібен проєктор?').first().waitFor();
+    await c.open(`/bookings/${d.id}`);
+    await shot(c, 'question');
+    await c.locator('textarea').first().fill('Так, потрібен');
+    await c.getByRole('button', { name: 'Надіслати відповідь' }).click();
+    await toast(c, /Відповідь надіслано/);
+    await a.open(`/bookings/${d.id}`);
+    await a.getByText('Так, потрібен').first().waitFor();
+    await a.api('POST', `/bookings/${d.id}/approve`, { acknowledge_warnings: true });
+    await a.open(`/bookings/${d.id}`);
+    await a.getByRole('button', { name: 'Відкликати погодження' }).click();
+    await dialog(a).locator('textarea').fill('Зал потрібен іншим');
+    await dialog(a).locator('.ab-btn--primary, .ab-btn--danger').last().click();
+    await until(async () => (await a.api('GET', `/bookings/${d.id}`)).status === 'pending', 'заявка знову чекає');
+    await a.open(`/calendar?view=month&date=${day(31)}`);
+    await shot(a, 'month');
+    clean(a, c);
+  },
+
+  /** Копія заявки приходить без днів: дату можна вписати й надіслати; дні з кавою переносять по одному. */
+  async copy() {
+    const c = await as('u-hr-trading');
+    const at = (w, plus, h) => utc(day(w, plus), h);
+    const d = await c.api('POST', '/bookings', { title: 'Два дні з кавою', event_format: 'Тренінг', participants: 12, slots: [0, 1].map((k) => ({ room_id: 'room-unity', start_at: at(33, k, '10:00'), end_at: at(33, k, '16:00') })),
+      items: [{ service_item_id: 'si-coffee', quantity: 12, serve_at: at(33, 0, '11:00') }, { service_item_id: 'si-coffee', quantity: 12, serve_at: at(33, 1, '12:30') }] });
+    await c.open(`/bookings/${d.id}/edit`);
+    await next(c);
+    await step(c, 'Коли і де');
+    const dates = c.locator('.slot input[type="date"]');
+    await dates.nth(0).fill(day(33, 1));
+    await dates.nth(1).fill(day(33, 2));
+    await shot(c, 'rooms-pick');
+    await c.getByRole('button', { name: 'Зберегти чернетку' }).click();
+    await until(async () => (await c.api('GET', `/bookings/${d.id}`)).slots[0].start_at === at(33, 1, '10:00'), 'дні збережено');
+    const items = (await c.api('GET', `/bookings/${d.id}`)).items.map((i) => i.serve_at).sort();
+    assert.deepEqual(items, [at(33, 1, '11:00'), at(33, 2, '12:30')]);
+    const copy = await c.api('POST', `/bookings/${d.id}/copy`);
+    await c.open(`/bookings/${copy.id}/edit`);
+    await next(c);
+    await step(c, 'Коли і де');
+    await c.locator('.slot input[type="date"]').fill(day(34));
+    await c.getByRole('button', { name: 'Додати день' }).click();
+    assert.equal(await c.locator('.slot input[type="date"]').count(), 2);
+    clean(c);
   },
 
   /** Служба приймає запит і закриває його; клавіатурою, без миші. */

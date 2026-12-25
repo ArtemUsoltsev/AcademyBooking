@@ -7,7 +7,7 @@ import { OrderSupplier, OrderedVia } from '../features/OrderSupplier';
 import { MealsPanel } from '../features/MealsPanel';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { api, ApiError, call, type S } from '../api/client';
 import { can, useInvalidate, useMe, useReference } from '../api/queries';
 import { weekdayDm, at, dm, hm, isPast, kyiv, nowKyiv, people, plural, relative, quote } from '../lib/format';
@@ -91,12 +91,12 @@ export function Tasks() {
       ? { status: all ? 'planned,sent,accepted,problem' : 'sent,accepted,problem', service_code: code || undefined, limit: limitAll }
       : { status: 'done', from: nowKyiv().minus({ days: 14 }).toISODate()!, service_code: code || undefined, limit: limitAll } } })),
     refetchInterval: 60_000,
-    placeholderData: keepPreviousData,
+    placeholderData: (prev, was) => (was?.queryKey[1] === view ? prev : undefined), // чужа вкладка не має показати свої кнопки
   });
   const focus = sp.get('request');
   const stale = (t: S['Task']) => { const day = dayOf(t); return view === 'open' && !!day && !isoAfter(day, staleBefore); };
   const loaded = q.data?.items ?? [];
-  const items = loaded.filter((t) => showStale || !stale(t));
+  const items = loaded.filter((t) => showStale || t.id === focus || !stale(t)) /* запит з посилання показуємо, хоч би який давній */;
   const staleCount = loaded.filter(stale).length;
   const groups = ORDER
     .map((g) => ({

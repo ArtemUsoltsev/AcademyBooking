@@ -283,14 +283,14 @@ function PeopleTab({ d }: { d: D }) {
           </div>
         </Panel>
       </div>
-      <Panel title={`Перехоплення · ${d.interceptions.length}`} actions={<span className="muted small">час, що звільнився після скасування, зайняв інший бізнес, або адміністратор переніс чужу заявку</span>} flush>
+      <Panel title={`Перехоплення · ${d.interceptions.length}`} actions={<span className="muted small">час, що звільнився після скасування, зайняв інший бізнес, адміністратор переніс чужу заявку або її передали іншій людині</span>} flush>
         {d.interceptions.length === 0 ? <p className="pad muted">За період перехоплень немає.</p> : (
           <Table>
             <thead><tr><th>Що</th><th>Зал і час</th><th>Звільнив</th><th>Зайняв</th><th className="num">Через, год</th></tr></thead>
             <tbody>
               {d.interceptions.map((x, i) => (
                 <tr key={i}>
-                  <td>{x.kind === 'freed_slot' ? 'Зайняли звільнений час' : 'Перенесено адміністратором'}</td>
+                  <td>{{ freed_slot: 'Зайняли звільнений час', moved_by_admin: 'Перенесено адміністратором', responsible_changed: 'Передано іншій відповідальній особі' }[x.kind]}</td>
                   <td>{x.room_name ?? '—'}{x.start_at && <span className="sub ab-num">{dm(x.start_at)} {at(x.start_at).split(',')[0]}</span>}{x.at && <span className="sub ab-num">{at(x.at)}</span>}</td>
                   <td>{x.released_by}<span className="sub ab-num">{x.released_number}</span></td>
                   <td>{x.taken_by ?? '—'}{x.taken_number && <span className="sub ab-num">{x.taken_number}</span>}</td>

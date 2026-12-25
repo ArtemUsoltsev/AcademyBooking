@@ -96,6 +96,7 @@ export const SETTING_LABEL: Record<string, { label: string; unit?: (v: number) =
   reliability_attention_late_per_quarter: { label: 'позначка «увага»: пізніх скасувань за квартал' },
   reliability_attention_cancel_share: { label: 'позначка «увага»: частка скасувань', unit: (v) => `${Math.round(v * 100)} %` },
   accept_before_event_hours: { label: 'відповідь служби потрібна до початку заходу', unit: hoursText },
+  ready_check_hours: { label: 'перевірка готовності служб до заходу', unit: hoursText },
   done_reminder_hours: { label: 'нагадати про незакритий запит після заходу', unit: hoursText },
   auto_approve_with_warnings: { label: 'без погодження навіть із застереженнями' },
   placement_consent_required: { label: 'згода замовника на перенесення погодженого заходу' },

@@ -218,17 +218,20 @@ export class Rules {
   }
 
   /** `own` — усі слоти заявки: зал «лише разом з» (Тераса) пропонуємо, тільки якщо потрібний зал у ній уже є. */
-  alternatives(slot: ComputedSlot, participants: number, excludeBookingId?: string | null, own: ComputedSlot[] = [], extensionMin = 0) {
+  alternatives(slot: ComputedSlot, participants: number, excludeBookingId?: string | null, own: ComputedSlot[] = [], extensionMin = 0, broken: string[] = []) {
     if (!slot.room_id) return { rooms: [], times: [] };
+    // зламана техніка: пропонуємо лише зали, де така сама справна, а час не допоможе
+    const working = (roomId: string) => broken.every((t) => this.db.get(`SELECT 1 FROM equipment_items WHERE room_id = $r AND type_id = $t AND status = 'working'`, { r: roomId, t }));
     const rooms = [...this.rooms.values()]
       .filter((r) => r.kind === 'bookable' && r.id !== slot.room_id && r.capacity >= participants)
       .filter((r) => this.relations.every((x) => x.kind !== 'requires' || x.room_id !== r.id ||
         own.some((o) => o !== slot && o.room_id === x.related_room_id && o.start_at <= slot.start_at && o.end_at >= slot.end_at)))
-      .filter((r) => this.isFree(r.id, slot.start_at, slot.end_at, participants, excludeBookingId, extensionMin))
+      .filter((r) => this.isFree(r.id, slot.start_at, slot.end_at, participants, excludeBookingId, extensionMin) && working(r.id))
       .sort((a, b) => a.capacity - b.capacity)
       .slice(0, 5)
       .map((r) => ({ room_id: r.id, name: r.name, capacity: r.capacity }));
     const times: { start_at: string; end_at: string }[] = [];
+    if (broken.length) return { rooms, times };
     const durMin = (new Date(slot.end_at).getTime() - new Date(slot.start_at).getTime()) / 60000;
     const day = kyivDate(slot.start_at);
     const dayFrom = atKyiv(day, this.s.working_hours_from);
@@ -314,6 +317,7 @@ export class Rules {
       const broken = this.db.all<{ name: string; status: string; status_until: string | null; type_id: string; is_critical: number }>(
         `SELECT t.name, i.status, i.status_until, i.type_id, t.is_critical FROM equipment_items i JOIN equipment_types t ON t.id = i.type_id
          WHERE i.room_id = $r AND i.status IN ('reported','repair','awaiting_parts')`, { r: room.id });
+      const down: string[] = [];
       const wanted = new Set((input.equipment ?? []).map((e) => e.equipment_type_id));
       for (const b of broken) {
         if (!b.is_critical && !wanted.has(b.type_id)) continue;
@@ -321,6 +325,11 @@ export class Rules {
         if (v.some((x) => x.code === 'EQUIPMENT_ISSUE' && x.room_id === room.id && x.message.startsWith(b.name + ' '))) continue; // про ту саму річ у тому самому залі — раз, а не щодня заходу
         const state = b.status === 'reported' ? 'повідомили про несправність' : b.status === 'awaiting_parts' ? 'чекає запчастин' : 'у ремонті';
         v.push({ code: 'EQUIPMENT_ISSUE', level: 'warn', message: `${b.name} у залі ${quote(room.name)}: ${state}${b.status_until ? ' до ' + fmtDate(b.status_until) : ''}`, ...at });
+        down.push(b.type_id);
+      }
+      if (down.length && !v.some((x) => x.code === 'ALTERNATIVES' && x.slot_index === i)) {
+        const alternatives = this.alternatives(s, people, input.exclude_booking_id, slots, input.buffer_extension_min ?? 0, down);
+        if (alternatives.rooms.length) v.push({ code: 'ALTERNATIVES', level: 'warn', message: 'Зали, де ця техніка працює', ...at, alternatives });
       }
 
       if (this.isAfterHours(s.start_at, s.end_at)) {

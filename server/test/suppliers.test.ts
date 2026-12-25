@@ -32,7 +32,7 @@ describe('замовлення кейтерингу', () => {
     orderRequest(db, admin(db), r.id, { channel: 'supplier', supplier_id: 'sup-smak' });
     const after = db.get<any>('SELECT * FROM service_requests WHERE id = $id', { id: r.id });
     expect(after).toMatchObject({ channel: 'supplier', supplier_id: 'sup-smak', status: 'sent' });
-    expect(after.ordered_at).toBeTruthy();
+    expect(after.ordered_at).toBe(clock.now().toISOString());
     const mail = db.get<any>("SELECT * FROM notifications WHERE template = 'supplier_order'");
     expect(mail).toMatchObject({ to_email: 'events@smak.example.com', user_id: null, mail_status: 'none' });
   });

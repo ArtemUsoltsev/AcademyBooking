@@ -18,7 +18,7 @@ export type ResetMode = 'regenerate' | 'keep_participants' | 'full';
 export const RESET_CONFIRM = 'ОЧИСТИТИ';
 
 const OPERATIONAL = ['private_contacts', 'notifications', 'booking_events', 'audit', 'service_requests', 'change_requests', 'booking_slots', 'bookings', 'issue_reports', 'delegations'];
-const REFERENCE = ['suppliers', 'catering_zones', 'approval_rules', 'equipment_items', 'equipment_types', 'service_items', 'service_types', 'cancellation_reasons', 'room_layouts', 'room_relations', 'rooms', 'settings', 'work_calendar'];
+const REFERENCE = ['event_formats', 'suppliers', 'catering_zones', 'approval_rules', 'equipment_items', 'equipment_types', 'service_items', 'service_types', 'cancellation_reasons', 'room_layouts', 'room_relations', 'rooms', 'settings', 'work_calendar'];
 
 export const isEmpty = (db: Db) => !db.get('SELECT 1 FROM rooms LIMIT 1');
 
@@ -74,6 +74,7 @@ export function resetStand(db: Db, mode: ResetMode, backupDir: string, actor?: A
         db.run('DELETE FROM sessions'); db.run('DELETE FROM access_links'); db.run('DELETE FROM user_roles'); db.run('DELETE FROM users');
       }
       seedReference(db);
+      db.seedFormats();
       db.run(`UPDATE users SET company_id = NULL WHERE company_id IS NOT NULL AND company_id NOT IN (SELECT id FROM companies)`);
       db.run(`INSERT INTO meta(key, value) VALUES ('generated_at', $v) ON CONFLICT(key) DO UPDATE SET value = $v`, { v: nowIso() });
     });

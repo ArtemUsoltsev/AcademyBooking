@@ -329,6 +329,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cancellation-reasons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Причини скасування разом із вимкненими */
+        get: operations["listCancellationReasons"];
+        /**
+         * Замінити перелік причин скасування
+         * @description Ті самі правила, що в updateEventFormats: причина, якої немає в переліку, вимикається
+         */
+        put: operations["updateCancellationReasons"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catering-zones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Зони харчування разом із вимкненими */
+        get: operations["listCateringZones"];
+        put?: never;
+        /** Додати зону харчування */
+        post: operations["createCateringZone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catering-zones/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Змінити зону харчування або вимкнути її
+         * @description Вимкнену зону не пропонують; у заявках, де її обрано, місце добирається знову. Останню зону вимкнути не можна
+         */
+        patch: operations["updateCateringZone"];
+        trace?: never;
+    };
     "/calendar-days": {
         parameters: {
             query?: never;
@@ -379,7 +440,11 @@ export interface paths {
         /** Аудиторії з розстановками, обладнанням і зв'язками */
         get: operations["listRooms"];
         put?: never;
-        post?: never;
+        /**
+         * Додати аудиторію
+         * @description Розстановки, зв’язки між залами й фото додає ІТ у довідниках
+         */
+        post: operations["createRoom"];
         delete?: never;
         options?: never;
         head?: never;
@@ -416,7 +481,11 @@ export interface paths {
         /** Обладнання (за залом або переносне) */
         get: operations["listEquipment"];
         put?: never;
-        post?: never;
+        /**
+         * Додати одиницю техніки
+         * @description type_id або type_name (новий вид техніки). Без room_id техніка переносна
+         */
+        post: operations["createEquipment"];
         delete?: never;
         options?: never;
         head?: never;
@@ -641,6 +710,72 @@ export interface paths {
         put?: never;
         /** Відхилити з причиною */
         post: operations["rejectBooking"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/bookings/{id}/question": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Поставити замовнику питання до заявки на погодженні
+         * @description Статус лишається pending, строк відповіді адміністратора чекає на замовника. Нове питання замінює попереднє
+         */
+        post: operations["askCustomer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/bookings/{id}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Відповісти на питання адміністратора
+         * @description Строк відповіді адміністратора рахується заново. Те саме діє, коли замовник змінює заявку (updateBooking)
+         */
+        post: operations["answerQuestion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/bookings/{id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Відкликати погодження — заявка знову чекає рішення
+         * @description До початку заходу. Запити службам скасовуються (служби отримують лист), зал лишається за заявкою. Коли є запит на зміну без рішення — invalid_state
+         */
+        post: operations["reopenBooking"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1335,6 +1470,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/demo/outbox/{id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Надіслати ще раз лист, який не пішов */
+        post: operations["retryMail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/demo/settings": {
         parameters: {
             query?: never;
@@ -1441,7 +1595,7 @@ export interface components {
          *     Новий код — сумісна зміна: невідомий код фронт показує текстом із `message`.
          * @enum {string}
          */
-        ErrorCode: "validation_error" | "bad_json" | "unsupported_media_type" | "bad_reference" | "bad_date" | "date_out_of_range" | "slot_too_long" | "bad_range" | "range_too_long" | "nothing_to_change" | "title_required" | "company_required" | "company_not_found" | "company_kind_mismatch" | "responsible_not_found" | "room_not_found" | "reason_required" | "comment_required" | "unknown_service" | "unknown_equipment" | "unknown_zone" | "unknown_layout" | "name_required" | "supplier_required" | "bad_supplier" | "supplier_no_email" | "supplier_bad_email" | "not_external" | "rule_target" | "user_not_found" | "not_deputy" | "unauthorized" | "link_invalid" | "link_revoked" | "link_expired" | "forbidden" | "external_admin_only" | "own_company_only" | "role_not_assigned" | "link_role_only" | "no_roles" | "user_disabled" | "not_found" | "conflict" | "warnings_not_acknowledged" | "invalid_state" | "stale_version" | "change_request_required" | "already_created" | "body_too_large" | "too_many_reports" | "internal" | "stand_admin_only" | "mailbox_forbidden" | "supplier_email_people_only" | "real_mail_off" | "hold_in_past" | "end_before_start" | "name_repeated" | "email_taken" | "last_admin" | "consent_required" | "user_email_people_only" | "cross_site" | "bad_contact";
+        ErrorCode: "validation_error" | "bad_json" | "unsupported_media_type" | "bad_reference" | "bad_date" | "date_out_of_range" | "slot_too_long" | "bad_range" | "range_too_long" | "nothing_to_change" | "title_required" | "company_required" | "company_not_found" | "company_kind_mismatch" | "responsible_not_found" | "room_not_found" | "reason_required" | "text_required" | "comment_required" | "unknown_service" | "unknown_equipment" | "unknown_zone" | "unknown_layout" | "name_required" | "supplier_required" | "bad_supplier" | "supplier_no_email" | "supplier_bad_email" | "not_external" | "rule_target" | "user_not_found" | "not_deputy" | "unauthorized" | "link_invalid" | "link_revoked" | "link_expired" | "forbidden" | "external_admin_only" | "own_company_only" | "role_not_assigned" | "link_role_only" | "no_roles" | "user_disabled" | "not_found" | "conflict" | "warnings_not_acknowledged" | "invalid_state" | "stale_version" | "change_request_required" | "already_created" | "body_too_large" | "too_many_reports" | "internal" | "stand_admin_only" | "mailbox_forbidden" | "supplier_email_people_only" | "real_mail_off" | "hold_in_past" | "end_before_start" | "name_repeated" | "email_taken" | "last_admin" | "consent_required" | "user_email_people_only" | "cross_site" | "bad_contact";
         /** @description Подробиці; яке поле заповнене — залежить від коду */
         ErrorDetails: {
             /** @description conflict, warnings_not_acknowledged — порушені правила */
@@ -1482,17 +1636,17 @@ export interface components {
             user: {
                 id: string;
                 full_name: string;
-                email?: string;
-                position?: string | null;
-                company?: {
-                    id?: string;
-                    name?: string;
-                    short_name?: string;
-                    kind?: string;
+                email: string;
+                position: string | null;
+                company: {
+                    id: string;
+                    name: string;
+                    short_name: string;
+                    kind: string;
                 } | null;
-                service_type_codes?: string[];
+                service_type_codes: string[];
                 /** @enum {string} */
-                kind?: "persona" | "participant";
+                kind: "persona" | "participant";
             };
             active_role: components["schemas"]["Role"];
             roles: {
@@ -1502,7 +1656,7 @@ export interface components {
             /** @description Дозволи активної ролі зараз. Для заступника — з урахуванням чинного доручення */
             permissions: components["schemas"]["Permission"][];
             /** @description Заступник діє за дорученням */
-            on_behalf_of?: {
+            on_behalf_of: {
                 user_id?: string;
                 name?: string;
                 /** Format: date-time */
@@ -1514,23 +1668,23 @@ export interface components {
              */
             via: "sso" | "invite" | "guest" | "email_link" | "dev";
             /** @description Може керувати демо-стендом */
-            stand_admin?: boolean;
+            stand_admin: boolean;
         };
         UserBrief: {
             id: string;
             full_name: string;
-            email?: string;
-            phone?: string | null;
-            position?: string | null;
-            company_id?: string | null;
-            roles?: components["schemas"]["Role"][];
-            service_type_codes?: string[];
-            is_active?: boolean;
+            email: string;
+            phone: string | null;
+            position: string | null;
+            company_id: string | null;
+            roles: components["schemas"]["Role"][];
+            service_type_codes: string[];
+            is_active: boolean;
             /**
              * @description Лише демо-стенд: participant змінюють у розділі demo
              * @enum {string}
              */
-            kind?: "persona" | "participant";
+            kind: "persona" | "participant";
         };
         UserInput: {
             full_name?: string;
@@ -1553,9 +1707,9 @@ export interface components {
             /** @description Скільки робочих годин чекаємо відповіді */
             accept_sla_working_hours: number;
             /** @description Запит створюється сам із заявки */
-            is_auto?: boolean;
+            is_auto: boolean;
             /** @description Чи є активна людина, яка отримає запит цієї служби (лише в Reference) */
-            has_executor?: boolean;
+            has_executor: boolean;
         };
         EventFormat: {
             id: string;
@@ -1587,32 +1741,33 @@ export interface components {
             service_items: components["schemas"]["ServiceItem"][];
             catering_zones: components["schemas"]["CateringZone"][];
             equipment_types: {
-                id?: string;
-                name?: string;
-                category?: string;
-                is_critical?: boolean;
-                is_portable?: boolean;
+                id: string;
+                name: string;
+                category: string;
+                is_critical: boolean;
+                is_portable: boolean;
             }[];
             layouts: {
-                code?: string;
-                name?: string;
+                code: string;
+                name: string;
             }[];
             cancellation_reasons: {
-                id?: string;
-                name?: string;
+                id: string;
+                name: string;
             }[];
             event_formats: string[];
         };
         Placement: {
+            /** Format: date */
             date: string;
             turnover_warn_min?: number;
             rooms: {
-                id?: string;
-                name?: string;
-                capacity?: number;
-                parent_room_id?: string | null;
+                id: string;
+                name: string;
+                capacity: number;
+                parent_room_id: string | null;
                 /** @description false — спільний простір чи зал «лише разом з»: помічник його не чіпає */
-                movable?: boolean;
+                movable: boolean;
             }[];
             items: {
                 slot_id?: string;
@@ -1665,6 +1820,7 @@ export interface components {
                     titles?: string[];
                 }[];
                 other_days?: {
+                    /** Format: date */
                     date?: string;
                     room_id?: string;
                     room_name?: string;
@@ -1683,17 +1839,17 @@ export interface components {
             }[];
         };
         Company: {
-            id?: string;
-            name?: string;
-            short_name?: string;
+            id: string;
+            name: string;
+            short_name: string;
             /** @enum {string} */
-            kind?: "internal" | "external" | "academy";
+            kind: "internal" | "external" | "academy";
             /**
              * @description Для зовнішніх: key — ключовий клієнт (у звітах окремим рядком), other — інші
              * @enum {string|null}
              */
-            segment?: "key" | "other" | null;
-            is_active?: boolean;
+            segment: "key" | "other" | null;
+            is_active: boolean;
         };
         CompanyInput: {
             name?: string;
@@ -1703,27 +1859,27 @@ export interface components {
             is_active?: boolean;
         };
         ServiceItem: {
-            id?: string;
-            service_code?: string;
-            name?: string;
+            id: string;
+            service_code: string;
+            name: string;
             /** @enum {string} */
-            unit?: "per_person" | "per_hour" | "per_item" | "fixed";
+            unit: "per_person" | "per_hour" | "per_item" | "fixed";
             /** @description Упаковка: «пачка 20 арк.», «набір 4 кольори» */
-            pack_label?: string | null;
-            min_lead_working_days?: number;
-            change_until_working_days?: number;
-            free_cancel_until_working_days?: number;
-            room_codes?: string[] | null;
+            pack_label: string | null;
+            min_lead_working_days: number;
+            change_until_working_days: number;
+            free_cancel_until_working_days: number;
+            room_codes: string[] | null;
             /**
              * @description Кава-пауза чи обід — займає зону харчування
              * @enum {string|null}
              */
-            meal_kind?: "coffee" | "lunch" | null;
-            duration_min?: number | null;
+            meal_kind: "coffee" | "lunch" | null;
+            duration_min: number | null;
             /** @description Пропонувати, коли в заявці є це обладнання (id типів) */
-            suggest_with?: string[];
-            visible_to_customer?: boolean;
-            is_active?: boolean;
+            suggest_with: string[];
+            visible_to_customer: boolean;
+            is_active: boolean;
         };
         ServiceItemInput: {
             service_code?: string;
@@ -1737,19 +1893,28 @@ export interface components {
             is_active?: boolean;
         };
         CateringZone: {
-            id?: string;
+            id: string;
+            name: string;
+            floor: number | null;
+            capacity: number;
+            room_id: string | null;
+            note: string | null;
+            /** @description Лише в переліку для адміністратора */
+            is_active?: boolean;
+        };
+        CateringZoneInput: {
             name?: string;
             floor?: number | null;
             capacity?: number;
-            room_id?: string | null;
             note?: string | null;
+            is_active?: boolean;
         };
         MealSchedule: {
             /** Format: date */
-            date?: string;
-            gap_min?: number;
-            zones?: (components["schemas"]["CateringZone"] & {
-                meals?: {
+            date: string;
+            gap_min: number;
+            zones: (components["schemas"]["CateringZone"] & {
+                meals: {
                     booking_id?: string;
                     number?: string;
                     title?: string;
@@ -1771,40 +1936,42 @@ export interface components {
             id: string;
             code: string;
             name: string;
-            floor?: number | null;
-            area_m2?: number | null;
+            floor: number | null;
+            area_m2: number | null;
             capacity: number;
             /** @enum {string} */
             kind: "bookable" | "office" | "common";
             /** @enum {string} */
             status: "available" | "maintenance";
-            maintenance?: {
+            maintenance: {
+                /** Format: date-time */
                 from?: string | null;
+                /** Format: date-time */
                 to?: string | null;
                 note?: string | null;
             } | null;
             /** @description Лише з booking.approve: заходи, яким заважає обслуговування цього залу або пов'язаної з ним частини */
             affected_events?: components["schemas"]["RoomConflict"][];
-            max_parallel?: number;
-            buffer_before_min?: number;
-            buffer_after_min?: number;
-            description?: string | null;
-            photos?: string[];
-            layouts?: {
-                layout_type?: string;
-                name?: string;
-                capacity?: number;
-                is_default?: boolean;
+            max_parallel: number;
+            buffer_before_min: number;
+            buffer_after_min: number;
+            description: string | null;
+            photos: string[];
+            layouts: {
+                layout_type: string;
+                name: string;
+                capacity: number;
+                is_default: boolean;
             }[];
-            relations?: {
+            relations: {
                 /** @enum {string} */
-                kind?: "part_of" | "contains" | "requires" | "required_by" | "blocks" | "near";
-                room_id?: string;
-                room_name?: string;
-                note?: string | null;
+                kind: "part_of" | "contains" | "requires" | "required_by" | "blocks" | "near";
+                room_id: string;
+                room_name: string;
+                note: string | null;
             }[];
-            equipment?: components["schemas"]["EquipmentItem"][];
-            has_auto_confirm_rule?: boolean;
+            equipment: components["schemas"]["EquipmentItem"][];
+            has_auto_confirm_rule: boolean;
         };
         RoomConflict: {
             booking_id: string;
@@ -1832,6 +1999,12 @@ export interface components {
             max_parallel?: number;
             description?: string | null;
             capacity?: number;
+            name?: string;
+            /**
+             * @description office — зал більше не бронюють, наявні заявки лишаються
+             * @enum {string}
+             */
+            kind?: "bookable" | "office";
         };
         /** @enum {string} */
         EquipmentStatus: "working" | "reported" | "repair" | "awaiting_parts" | "written_off";
@@ -1839,13 +2012,13 @@ export interface components {
             id: string;
             type_id: string;
             name: string;
-            room_id?: string | null;
-            inventory_no?: string | null;
+            room_id: string | null;
+            inventory_no: string | null;
             status: components["schemas"]["EquipmentStatus"];
-            status_note?: string | null;
+            status_note: string | null;
             /** Format: date-time */
-            status_until?: string | null;
-            is_critical?: boolean;
+            status_until: string | null;
+            is_critical: boolean;
         };
         Issue: {
             id: string;
@@ -1970,7 +2143,7 @@ export interface components {
              *     MEAL_CONFLICT (зона харчування зайнята іншою групою з урахуванням розриву; alternatives.times — вільний час).
              *     Попередження: SHARED_PARALLEL, CAPACITY_EXCEEDED, LAYOUT_UNAVAILABLE, LAYOUT_CAPACITY, EQUIPMENT_ISSUE, AFTER_HOURS, SERVICE_LATE, SERVICE_ITEM_OFF (послугу вимкнули в каталозі),
              *     MEAL_OVER_CAPACITY, MEAL_ZONE_EVENT (у Дзен-саду інший захід), MEAL_OUTSIDE_EVENT.
-             *     ALTERNATIVES — підказка з вільними варіантами.
+             *     ALTERNATIVES — підказка з вільними варіантами; для EQUIPMENT_ISSUE — лише зали, де така сама техніка справна.
              *     CHANGE_OUTDATED (warn, лише рішення про запит на зміну) — заявку перенесли вже після запиту.
              *     ROOM_UNASSIGNED — зал не обрано (у заявці замовника — warn, при погодженні — block).
              *     TIGHT_TURNOVER (warn) — між цим і сусіднім заходом у залі менше turnover_warn_min: прибирання, переставлення, вчасно звільнити зал.
@@ -2043,7 +2216,7 @@ export interface components {
         BookingSlot: {
             id: string;
             room_id: string | null;
-            room_name?: string;
+            room_name: string;
             /** Format: date-time */
             start_at: string;
             /** Format: date-time */
@@ -2072,34 +2245,36 @@ export interface components {
             number: string;
             title: string;
             status: components["schemas"]["BookingStatus"];
-            needs_review?: boolean;
-            event_kind?: string;
-            event_format?: string;
-            company?: {
-                id?: string;
-                name?: string;
-                short_name?: string;
+            needs_review: boolean;
+            event_kind: string;
+            event_format: string;
+            company: {
+                id: string;
+                name: string;
+                short_name: string;
             } | null;
-            responsible_name?: string;
+            responsible_name: string;
             participants: number;
             slots: components["schemas"]["BookingSlot"][];
             /** @description Спільний ключ повторів одного заходу (repeatBooking) */
-            series_id?: string | null;
+            series_id: string | null;
             /** Format: date-time */
-            first_start_at?: string | null;
+            first_start_at: string | null;
             /** Format: date-time */
-            respond_by?: string | null;
+            respond_by: string | null;
             /** Format: date-time */
-            hold_until?: string | null;
-            auto_approved?: boolean;
-            is_late_cancellation?: boolean;
-            created_by_name?: string | null;
+            hold_until: string | null;
+            auto_approved: boolean;
+            is_late_cancellation: boolean;
+            /** @description Адміністратор поставив питання і чекає відповіді замовника */
+            question_open: boolean;
+            created_by_name: string | null;
             /** Format: date-time */
-            created_at?: string;
-            risks?: {
-                code?: string;
-                level?: string;
-                message?: string;
+            created_at: string;
+            risks: {
+                code: string;
+                level: string;
+                message: string;
                 conflict_booking_id?: string | null;
             }[];
         };
@@ -2109,46 +2284,48 @@ export interface components {
             id: string;
             booking_id: string;
             service_code: string;
-            service_name?: string;
+            service_name: string;
             status: components["schemas"]["ServiceRequestStatus"];
-            items?: components["schemas"]["RequestItem"][];
+            items: components["schemas"]["RequestItem"][];
             /** Format: date-time */
-            scheduled_send_at?: string;
-            change_deadline?: string | null;
+            scheduled_send_at: string;
             /** Format: date-time */
-            sent_at?: string | null;
+            change_deadline: string | null;
             /** Format: date-time */
-            accept_due_at?: string | null;
+            sent_at: string | null;
             /** Format: date-time */
-            accepted_at?: string | null;
+            accept_due_at: string | null;
             /** Format: date-time */
-            done_at?: string | null;
-            escalated?: boolean;
-            is_urgent?: boolean;
-            is_manual?: boolean;
-            changed_since_sent?: boolean;
-            changes?: {
+            accepted_at: string | null;
+            /** Format: date-time */
+            done_at: string | null;
+            escalated: boolean;
+            is_urgent: boolean;
+            is_manual: boolean;
+            changed_since_sent: boolean;
+            changes: {
+                /** Format: date-time */
                 at?: string;
                 summary?: string;
             }[];
-            provider_comment?: string | null;
+            provider_comment: string | null;
             /** @description Що бачить служба. Знімок на час надсилання: наступні зміни — у changes */
-            details?: components["schemas"]["TaskDetails"] | null;
+            details: components["schemas"]["TaskDetails"] | null;
             /**
              * @description Як замовлено: service — через Д.Сервіс (служба виконує), supplier — листом напряму постачальнику
              * @enum {string|null}
              */
-            channel?: "service" | "supplier" | null;
-            supplier?: {
-                id?: string;
-                name?: string;
-                email?: string | null;
+            channel: "service" | "supplier" | null;
+            supplier: {
+                id: string;
+                name: string;
+                email: string | null;
             } | null;
             /**
              * Format: date-time
              * @description Коли лист-замовлення пішов постачальнику
              */
-            ordered_at?: string | null;
+            ordered_at: string | null;
         };
         /** @description Картка завдання виконавця. На ній тримається екран «Мої завдання» */
         TaskDetails: {
@@ -2156,13 +2333,13 @@ export interface components {
             title: string;
             participants: number;
             /** @description Розстановка словами: «Клас» */
-            layout?: string | null;
+            layout: string | null;
             /** @description Харчові обмеження — дані про здоров'я: приходять лише службі кейтерингу */
             dietary_notes?: string | null;
-            notes?: string | null;
+            notes: string | null;
             responsible: {
-                name?: string;
-                phone?: string | null;
+                name: string;
+                phone: string | null;
             };
             slots: {
                 /** @description Назва залу або «зал підбере адміністратор» */
@@ -2175,14 +2352,14 @@ export interface components {
             items: components["schemas"]["RequestItem"][];
         };
         Supplier: {
-            id?: string;
-            service_code?: string;
-            name?: string;
-            contact_name?: string | null;
-            email?: string | null;
-            phone?: string | null;
-            note?: string | null;
-            is_active?: boolean;
+            id: string;
+            service_code: string;
+            name: string;
+            contact_name: string | null;
+            email: string | null;
+            phone: string | null;
+            note: string | null;
+            is_active: boolean;
         };
         SupplierInput: {
             service_code?: string;
@@ -2195,59 +2372,59 @@ export interface components {
             is_active?: boolean;
         };
         BookingDetail: components["schemas"]["BookingSummary"] & {
-            responsible?: components["schemas"]["Responsible"];
+            responsible: components["schemas"]["Responsible"];
             /** @description Хто й коли записав факт */
-            outcome?: {
+            outcome: {
                 note?: string | null;
                 by_name?: string | null;
                 /** Format: date-time */
                 at?: string;
             } | null;
             /** @description Повтори цього заходу */
-            series?: {
+            series: {
                 id: string;
                 number: string;
                 status: string;
                 /** Format: date-time */
                 first_start_at?: string | null;
             }[];
-            layout_type?: string | null;
-            layout_name?: string | null;
-            layout_note?: string | null;
-            equipment?: {
+            layout_type: string | null;
+            layout_name: string | null;
+            layout_note: string | null;
+            equipment: {
                 equipment_type_id: string;
                 quantity: number;
-                name?: string;
+                name: string;
             }[];
-            items?: {
+            items: {
                 service_item_id: string;
                 quantity?: number | null;
                 /** Format: date-time */
                 serve_at?: string | null;
                 note?: string | null;
-                name?: string;
-                service_code?: string | null;
+                name: string;
+                service_code: string | null;
                 zone_id?: string | null;
             }[];
-            buffer_extension_min?: number | null;
-            buffer_extension_reason?: string | null;
-            buffer_extension_approved?: boolean;
+            buffer_extension_min: number | null;
+            buffer_extension_reason: string | null;
+            buffer_extension_approved: boolean;
             /** @description Скільки разів продовжували резерв */
-            hold_extensions?: number;
-            room_keep?: boolean;
-            dietary_notes?: string | null;
-            notes?: string | null;
-            after_hours?: boolean;
-            approved_by_name?: string | null;
-            approved_on_behalf_of_name?: string | null;
+            hold_extensions: number;
+            room_keep: boolean;
+            dietary_notes: string | null;
+            notes: string | null;
+            after_hours: boolean;
+            approved_by_name: string | null;
+            approved_on_behalf_of_name: string | null;
             /** Format: date-time */
-            approved_at?: string | null;
-            approval_rule?: {
-                id?: string;
-                description?: string;
+            approved_at: string | null;
+            approval_rule: {
+                id: string;
+                description: string;
             } | null;
-            reject_reason?: string | null;
-            cancel?: {
+            reject_reason: string | null;
+            cancel: {
                 reason?: string | null;
                 comment?: string | null;
                 by_name?: string | null;
@@ -2256,30 +2433,41 @@ export interface components {
                 is_late?: boolean;
             } | null;
             service_requests: components["schemas"]["ServiceRequest"][];
-            change_requests?: {
+            change_requests: {
                 id: string;
                 /** @enum {string} */
                 status: "pending" | "approved" | "rejected";
-                requested_by_name?: string | null;
+                requested_by_name: string | null;
                 /** Format: date-time */
-                requested_at?: string;
-                reason?: string | null;
-                changes?: components["schemas"]["BookingPatch"];
+                requested_at: string;
+                reason: string | null;
+                changes: components["schemas"]["BookingPatch"];
                 /** @description Запит змінює зал чи час, а заявку після нього вже перенесли: погодження спитає підтвердження (CHANGE_OUTDATED) */
-                outdated?: boolean;
+                outdated: boolean;
                 /** Format: date-time */
-                decided_at?: string | null;
-                decision_note?: string | null;
+                decided_at: string | null;
+                decision_note: string | null;
             }[];
             violations: components["schemas"]["Violation"][];
             history: {
-                at?: string;
-                actor_name?: string;
-                on_behalf_of_name?: string | null;
-                via?: string;
-                action?: string;
-                summary?: string;
+                /** Format: date-time */
+                at: string;
+                actor_name: string;
+                on_behalf_of_name: string | null;
+                via: string;
+                action: string;
+                summary: string;
             }[];
+            /** @description Останнє питання адміністратора і відповідь; answered_at без answer — замовник змінив заявку */
+            question: {
+                text?: string;
+                by_name?: string | null;
+                /** Format: date-time */
+                at?: string;
+                answer?: string | null;
+                /** Format: date-time */
+                answered_at?: string | null;
+            } | null;
             /**
              * @description Що може зробити ця людина з цією заявкою зараз. Фронт показує кнопки лише за цим переліком.
              *     - `edit` — updateBooking, усі поля: чернетка, на погодженні; з booking.approve — ще резерв і погоджена
@@ -2287,6 +2475,9 @@ export interface components {
              *     - `submit` — submitBooking: чернетка
              *     - `approve`, `reject` — approveBooking, rejectBooking: на погодженні або резерв
              *     - `hold` — holdBooking: на погодженні
+             *     - `ask` — askCustomer: на погодженні
+             *     - `answer` — answerQuestion: є питання без відповіді
+             *     - `reopen` — reopenBooking: погоджена, захід ще не почався
              *     - `extend_hold` — extendHold: резерв
              *     - `change_request` — requestChange: погоджена або резерв, без booking.approve
              *     - `decide_change` — decideChange: є запит на зміну, що чекає рішення
@@ -2296,22 +2487,26 @@ export interface components {
              *     - `repeat` — repeatBooking: усе, крім чернетки, якщо є зал і час
              *     - `record_outcome` — recordOutcome: погоджена або проведена, перший день уже почався
              */
-            allowed_actions: ("edit" | "submit" | "approve" | "reject" | "hold" | "extend_hold" | "cancel" | "copy" | "change_request" | "edit_safe_fields" | "add_service_request" | "decide_change" | "repeat" | "record_outcome")[];
+            allowed_actions: ("edit" | "submit" | "approve" | "reject" | "hold" | "extend_hold" | "cancel" | "copy" | "change_request" | "edit_safe_fields" | "add_service_request" | "decide_change" | "repeat" | "record_outcome" | "ask" | "answer" | "reopen")[];
         };
         Calendar: {
-            from?: string;
-            to?: string;
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            to: string;
             rooms: {
-                id?: string;
-                code?: string;
-                name?: string;
-                capacity?: number;
-                max_parallel?: number;
-                parent_room_id?: string | null;
-                requires_room_id?: string | null;
-                has_auto_confirm_rule?: boolean;
-                maintenance?: {
+                id: string;
+                code: string;
+                name: string;
+                capacity: number;
+                max_parallel: number;
+                parent_room_id: string | null;
+                requires_room_id: string | null;
+                has_auto_confirm_rule: boolean;
+                maintenance: {
+                    /** Format: date-time */
                     from?: string | null;
+                    /** Format: date-time */
                     to?: string | null;
                     note?: string | null;
                 } | null;
@@ -2347,13 +2542,13 @@ export interface components {
                 client_group?: "business" | "key" | "other" | null;
                 /** @description Хто завів заявку в системі */
                 organizer?: {
-                    id?: string;
-                    name?: string;
+                    id: string;
+                    name: string;
                 } | null;
                 /** @description Контактна (відповідальна) особа заходу */
                 contact?: {
-                    id?: string | null;
-                    name?: string;
+                    id: string | null;
+                    name: string;
                 } | null;
                 participants?: number;
                 /** Format: date-time */
@@ -2363,54 +2558,55 @@ export interface components {
             }[];
             /** @description Зал зайнятий через пов'язаний (секція або вся зала) */
             blocked_via: {
-                room_id?: string;
-                through_room_id?: string;
-                through_room_name?: string;
+                room_id: string;
+                through_room_id: string;
+                through_room_name: string;
                 /** Format: date-time */
-                blocked_from?: string;
+                blocked_from: string;
                 /** Format: date-time */
-                blocked_to?: string;
+                blocked_to: string;
             }[];
         };
         Task: components["schemas"]["ServiceRequest"] & {
-            booking_number?: string;
-            booking_title?: string;
+            booking_number: string;
+            booking_title: string;
             /** Format: date-time */
-            first_start_at?: string | null;
-            rooms?: string;
+            first_start_at: string | null;
+            rooms: string;
             /** @description order — обрати, як замовити: через Д.Сервіс чи листом постачальнику */
-            allowed_actions?: ("accept" | "done" | "problem" | "reopen" | "order")[];
+            allowed_actions: ("accept" | "done" | "problem" | "reopen" | "order")[];
         };
         Today: {
-            date?: string;
-            events?: components["schemas"]["BookingSummary"][];
-            queue?: {
-                pending?: number;
-                holds_to_review?: number;
-                change_requests?: number;
-                overdue?: number;
+            /** Format: date */
+            date: string;
+            events: components["schemas"]["BookingSummary"][];
+            queue: {
+                pending: number;
+                holds_to_review: number;
+                change_requests: number;
+                overdue: number;
             };
-            service_problems?: components["schemas"]["Task"][];
-            escalations?: components["schemas"]["Task"][];
+            service_problems: components["schemas"]["Task"][];
+            escalations: components["schemas"]["Task"][];
             /** @description Захід минув, а служба не закрила запит. Лише з booking.approve */
-            service_not_done?: components["schemas"]["Task"][];
+            service_not_done: components["schemas"]["Task"][];
             /** @description Заходи в залах, які закрито на обслуговування. Лише з booking.approve */
-            room_conflicts?: components["schemas"]["RoomConflict"][];
-            holds_expiring?: components["schemas"]["BookingSummary"][];
-            equipment_issues?: number;
+            room_conflicts: components["schemas"]["RoomConflict"][];
+            holds_expiring: components["schemas"]["BookingSummary"][];
+            equipment_issues: number;
         };
         Notification: {
             id: string;
-            template?: string;
+            template: string;
             subject: string;
-            body?: string;
-            link_path?: string | null;
-            button_label?: string | null;
-            entity_type?: string | null;
-            entity_id?: string | null;
+            body: string;
+            link_path: string | null;
+            button_label: string | null;
+            entity_type: string | null;
+            entity_id: string | null;
             /** Format: date-time */
             created_at: string;
-            read?: boolean;
+            read: boolean;
         };
         /** @description Рівно одне з room_id і user_id */
         ApprovalRuleInput: {
@@ -2432,27 +2628,31 @@ export interface components {
         };
         ApprovalRule: {
             id: string;
-            room_id?: string | null;
-            user_id?: string | null;
-            valid_from?: string | null;
-            valid_to?: string | null;
-            comment?: string | null;
+            room_id: string | null;
+            user_id: string | null;
+            /** Format: date */
+            valid_from: string | null;
+            /** Format: date */
+            valid_to: string | null;
+            comment: string | null;
             is_active: boolean;
             description: string;
-            used_count?: number;
+            used_count: number;
         };
         Delegation: {
-            id?: string;
-            from_user_id?: string;
-            from_name?: string;
-            to_user_id?: string;
-            to_name?: string;
-            valid_from?: string;
-            valid_to?: string;
-            comment?: string | null;
+            id: string;
+            from_user_id: string;
+            from_name: string;
+            to_user_id: string;
+            to_name: string;
             /** Format: date-time */
-            revoked_at?: string | null;
-            is_active?: boolean;
+            valid_from: string;
+            /** Format: date-time */
+            valid_to: string;
+            comment: string | null;
+            /** Format: date-time */
+            revoked_at: string | null;
+            is_active: boolean;
         };
         Settings: {
             buffer_before_default_min?: number;
@@ -2482,6 +2682,8 @@ export interface components {
             hold_reminder_days_before?: number;
             /** @description Відповідь служби чи постачальника потрібна не пізніше, ніж за стільки годин до початку */
             accept_before_event_hours?: number;
+            /** @description За скільки годин до початку перевірити, чи всі служби прийняли запити */
+            ready_check_hours?: number;
             /** @description Через скільки годин після заходу нагадати про незакритий запит */
             done_reminder_hours?: number;
             /** @description Правило «без погодження» діє навіть із застереженнями (вечір, вихідний, місткість) */
@@ -2496,39 +2698,40 @@ export interface components {
             keep_personal_days?: number;
         };
         AuditEntry: {
-            id?: number;
-            at?: string;
-            actor_name?: string;
-            on_behalf_of_name?: string | null;
-            via?: string;
-            category?: string;
-            action?: string;
-            entity_type?: string;
-            entity_id?: string | null;
-            summary?: string;
+            id: number;
+            /** Format: date-time */
+            at: string;
+            actor_name: string;
+            on_behalf_of_name: string | null;
+            via: string;
+            category: string;
+            action: string;
+            entity_type: string;
+            entity_id: string | null;
+            summary: string;
             /** @description Попередні значення змінених полів. Довільний набір: залежить від дії, фронт показує лише summary */
-            old?: {
+            old: {
                 [key: string]: unknown;
             } | null;
             /** @description Нові значення; як old */
-            new?: {
+            new: {
                 [key: string]: unknown;
             } | null;
         };
         Dashboard: {
-            filter?: {
+            filter: {
                 /** Format: date */
-                from?: string;
+                from: string;
                 /** Format: date */
-                to?: string;
+                to: string;
             } & {
                 [key: string]: unknown;
             };
-            working_days?: number;
+            working_days: number;
             /** @description Норма годин на зал у робочий день; знаменник відсотка завантаження = норма × робочі дні */
-            utilization_norm_hours?: number;
+            utilization_norm_hours: number;
             /** @description Норма: строк відповіді адміністратора на заявку, робочих годин (налаштування) — орієнтир для плитки «Відповідь адміністратора» */
-            admin_response_working_hours?: number;
+            admin_response_working_hours: number;
             totals: {
                 bookings: number;
                 held: number;
@@ -2541,117 +2744,120 @@ export interface components {
             utilization: {
                 room_id: string;
                 room_name: string;
-                booked_hours?: number;
-                available_hours?: number;
+                booked_hours: number;
+                available_hours: number;
                 utilization_pct: number;
-                cancelled_hours?: number;
-                events?: number;
+                cancelled_hours: number;
+                events: number;
             }[];
-            heatmap?: {
+            heatmap: {
                 /** @description 1 — понеділок */
-                weekday?: number;
-                hours?: {
-                    hour?: number;
-                    pct?: number;
+                weekday: number;
+                hours: {
+                    hour: number;
+                    pct: number;
                 }[];
             }[];
             companies: {
                 company_id: string;
                 company: string;
-                kind?: string;
-                events?: number;
-                hours?: number;
-                participants?: number;
-                cancelled?: number;
-                late_cancelled?: number;
-                submitted?: number;
-                cancel_pct?: number;
+                kind: string;
+                events: number;
+                hours: number;
+                participants: number;
+                cancelled: number;
+                late_cancelled: number;
+                submitted: number;
+                cancel_pct: number;
                 /** @description key — ключовий клієнт; для рядка «Інші зовнішні клієнти» — other */
-                segment?: string | null;
+                segment: string | null;
                 /** @description Для рядка «Інші зовнішні клієнти» (company_id = external): скільки організацій */
                 organizations?: number;
             }[];
-            companies_by_month?: {
-                month?: string;
-                companies?: {
+            companies_by_month: {
+                month: string;
+                companies: {
                     [key: string]: number;
                 };
             }[];
             cancellations: {
-                total?: number;
-                share_pct?: number;
-                late?: number;
-                last_day?: number;
-                by_reason?: {
+                total: number;
+                share_pct: number;
+                late: number;
+                last_day: number;
+                by_reason: {
                     [key: string]: number;
                 };
             };
             reliability: {
-                people?: {
-                    user_id?: string;
-                    name?: string;
-                    company?: string | null;
-                    submitted?: number;
-                    cancelled?: number;
-                    late_cancelled?: number;
-                    moved?: number;
-                    cancel_pct?: number;
-                    attention?: boolean;
+                people: {
+                    user_id: string;
+                    name: string;
+                    company: string | null;
+                    submitted: number;
+                    cancelled: number;
+                    late_cancelled: number;
+                    moved: number;
+                    cancel_pct: number;
+                    attention: boolean;
                 }[];
-                companies?: {
-                    company_id?: string;
-                    company?: string;
-                    submitted?: number;
-                    cancelled?: number;
-                    late_cancelled?: number;
-                    cancel_pct?: number;
-                    attention?: boolean;
+                companies: {
+                    company_id: string;
+                    company: string;
+                    submitted: number;
+                    cancelled: number;
+                    late_cancelled: number;
+                    cancel_pct: number;
+                    attention: boolean;
                 }[];
-                thresholds?: {
-                    late_per_quarter?: number;
-                    cancel_share_pct?: number;
+                thresholds: {
+                    late_per_quarter: number;
+                    cancel_share_pct: number;
                 };
             };
             interceptions: {
-                /** @enum {string} */
-                kind: "freed_slot" | "moved_by_admin";
-                room_name?: string | null;
+                /**
+                 * @description freed_slot — час, звільнений скасуванням, зайняв інший бізнес; moved_by_admin — адміністратор переніс чужу заявку; responsible_changed — заявку передали іншій відповідальній особі
+                 * @enum {string}
+                 */
+                kind: "freed_slot" | "moved_by_admin" | "responsible_changed";
+                room_name: string | null;
                 /** Format: date-time */
-                start_at?: string | null;
-                released_by?: string | null;
-                released_number?: string | null;
-                taken_by?: string | null;
-                taken_number?: string | null;
-                hours_after?: number | null;
+                start_at: string | null;
+                released_by: string | null;
+                released_number: string | null;
+                taken_by: string | null;
+                taken_number: string | null;
+                hours_after: number | null;
                 /** Format: date-time */
                 at?: string | null;
             }[];
             process: {
-                submitted?: number;
-                avg_admin_response_hours?: number | null;
-                auto_approved?: number;
-                auto_approved_pct?: number;
-                rules?: {
-                    rule_id?: string;
-                    count?: number;
-                    description?: string;
+                submitted: number;
+                avg_admin_response_hours: number | null;
+                auto_approved: number;
+                auto_approved_pct: number;
+                rules: {
+                    rule_id: string;
+                    count: number;
+                    description: string;
                 }[];
-                on_behalf_actions?: number;
-                requests_sent?: number;
-                requests_accepted_on_time?: number;
-                requests_escalated?: number;
-                requests_problem?: number;
-                requests_done?: number;
+                on_behalf_actions: number;
+                requests_sent: number;
+                requests_accepted_on_time: number;
+                requests_escalated: number;
+                requests_problem: number;
+                requests_done: number;
             };
             services: {
-                by_type?: {
-                    code?: string;
-                    name?: string;
-                    requests?: number;
-                    quantity?: number;
+                by_type: {
+                    code: string;
+                    name: string;
+                    requests: number;
+                    quantity: number;
                 }[];
-                catering_portions?: number;
-                after_hours_events?: number;
+                catering_portions: number;
+                after_hours_events: number;
             };
         };
         Display: {
@@ -2675,6 +2881,7 @@ export interface components {
                 /** Format: date-time */
                 end_at?: string;
             }[];
+            /** Format: date-time */
             free_until?: string | null;
             equipment?: {
                 id?: string;
@@ -2684,28 +2891,28 @@ export interface components {
         };
         DemoStatus: {
             /** Format: date-time */
-            generated_at?: string | null;
-            real_mail?: boolean;
-            smtp_configured?: boolean;
-            participants?: number;
-            queued_mail?: number;
+            generated_at: string | null;
+            real_mail: boolean;
+            smtp_configured: boolean;
+            participants: number;
+            queued_mail: number;
             /**
              * Format: date-time
              * @description Коли створено найстаріший лист у черзі
              */
-            oldest_queued_at?: string | null;
+            oldest_queued_at: string | null;
             /** @description Листи за сім днів, які так і не пішли */
-            failed_mail?: number;
-            can_manage?: boolean;
+            failed_mail: number;
+            can_manage: boolean;
         };
         Persona: {
             id: string;
             full_name: string;
-            position?: string | null;
-            company?: string | null;
+            position: string | null;
+            company: string | null;
             role: components["schemas"]["Role"];
             role_label: string;
-            roles?: components["schemas"]["Role"][];
+            roles: components["schemas"]["Role"][];
         };
         ParticipantInput: {
             full_name: string;
@@ -2742,17 +2949,17 @@ export interface components {
             last_login_at?: string | null;
         };
         OutboxMail: {
-            id?: string;
-            to_name?: string;
+            id: string;
+            to_name: string;
             /** @description Для персон — вигадана адреса example.com */
-            to_email?: string | null;
-            subject?: string;
-            html?: string;
-            text?: string;
+            to_email: string | null;
+            subject: string;
+            html: string;
+            text: string;
             /** Format: date-time */
-            created_at?: string;
+            created_at: string;
             /** @enum {string} */
-            mail_status?: "none" | "queued" | "sent" | "failed";
+            mail_status: "none" | "queued" | "sent" | "failed";
         };
     };
     responses: {
@@ -3473,6 +3680,156 @@ export interface operations {
             default: components["responses"]["Unexpected"];
         };
     };
+    listCancellationReasons: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventFormat"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    updateCancellationReasons: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    items: {
+                        id?: string | null;
+                        name: string;
+                        is_active?: boolean;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventFormat"][];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    listCateringZones: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CateringZone"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    createCateringZone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CateringZoneInput"] & {
+                    name: string;
+                    capacity: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CateringZone"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    updateCateringZone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CateringZoneInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CateringZone"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
     listCalendarDays: {
         parameters: {
             query?: {
@@ -3584,6 +3941,42 @@ export interface operations {
             default: components["responses"]["Unexpected"];
         };
     };
+    createRoom: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                    capacity: number;
+                    floor?: number | null;
+                    area_m2?: number | null;
+                    description?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Room"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
     getRoom: {
         parameters: {
             query?: never;
@@ -3666,6 +4059,41 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    createEquipment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    type_id?: string | null;
+                    type_name?: string | null;
+                    room_id?: string | null;
+                    inventory_no?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EquipmentItem"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
             default: components["responses"]["Unexpected"];
         };
     };
@@ -3778,6 +4206,18 @@ export interface operations {
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "slots": [
+                 *         {
+                 *           "room_id": "room-unity",
+                 *           "start_at": "2027-02-10T08:00:00Z",
+                 *           "end_at": "2027-02-10T14:00:00Z"
+                 *         }
+                 *       ],
+                 *       "participants": 20
+                 *     }
+                 */
                 "application/json": components["schemas"]["CheckInput"];
             };
         };
@@ -3961,6 +4401,34 @@ export interface operations {
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "title": "Тренінг для керівників",
+                 *       "event_format": "Тренінг",
+                 *       "participants": 20,
+                 *       "layout_type": "classroom",
+                 *       "slots": [
+                 *         {
+                 *           "room_id": "room-unity",
+                 *           "start_at": "2027-02-10T08:00:00Z",
+                 *           "end_at": "2027-02-10T14:00:00Z"
+                 *         }
+                 *       ],
+                 *       "items": [
+                 *         {
+                 *           "service_item_id": "si-coffee",
+                 *           "quantity": 20,
+                 *           "serve_at": "2027-02-10T09:30:00Z"
+                 *         }
+                 *       ],
+                 *       "responsible": {
+                 *         "name": "Олена Приклад",
+                 *         "email": "olena@example.com",
+                 *         "phone": "+380501112233"
+                 *       },
+                 *       "request_key": "3f0c9a5e7b1d4c2f8e6a"
+                 *     }
+                 */
                 "application/json": components["schemas"]["BookingInput"];
             };
         };
@@ -4054,6 +4522,12 @@ export interface operations {
         };
         requestBody?: {
             content: {
+                /**
+                 * @example {
+                 *       "version": 1,
+                 *       "acknowledge_warnings": true
+                 *     }
+                 */
                 "application/json": {
                     acknowledge_warnings?: boolean;
                     version?: components["schemas"]["SeenVersion"];
@@ -4096,6 +4570,13 @@ export interface operations {
         };
         requestBody?: {
             content: {
+                /**
+                 * @example {
+                 *       "version": 2,
+                 *       "comment": "Чекаємо на вас",
+                 *       "acknowledge_warnings": true
+                 *     }
+                 */
                 "application/json": {
                     comment?: string | null;
                     acknowledge_warnings?: boolean;
@@ -4124,6 +4605,116 @@ export interface operations {
         };
     };
     rejectBooking: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason: string;
+                    version?: components["schemas"]["SeenVersion"];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookingDetail"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    askCustomer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    text: string;
+                    version?: components["schemas"]["SeenVersion"];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookingDetail"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    answerQuestion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    text: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookingDetail"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    reopenBooking: {
         parameters: {
             query?: never;
             header?: never;
@@ -4237,6 +4828,12 @@ export interface operations {
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "reason_id": "cr-1",
+                 *       "comment": "Перенесли на осінь"
+                 *     }
+                 */
                 "application/json": {
                     reason_id?: string;
                     comment?: string | null;
@@ -4390,6 +4987,15 @@ export interface operations {
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "version": 3,
+                 *       "reason": "Група стала більшою",
+                 *       "changes": {
+                 *         "participants": 26
+                 *       }
+                 *     }
+                 */
                 "application/json": {
                     changes: components["schemas"]["BookingPatch"];
                     reason?: string | null;
@@ -4607,6 +5213,11 @@ export interface operations {
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "comment": "Немає веганського меню, пропонуємо заміну"
+                 *     }
+                 */
                 "application/json": {
                     comment: string;
                 };
@@ -5456,6 +6067,32 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    retryMail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Повернуто в чергу */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             default: components["responses"]["Unexpected"];
         };
     };

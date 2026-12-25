@@ -1,9 +1,24 @@
 // Час: годинник (підмінюється в тестах і генераторі демо-даних), київський час, робочі дні й години.
-import { DateTime } from 'luxon';
+import { DateTime, IANAZone } from 'luxon';
 import type { Db } from '../db/db.ts';
 import { ApiError } from './errors.ts';
 
 export const ZONE = 'Europe/Kyiv';
+/** Зсув Києва рахує Intl, і це найдорожче в сервісі. Він сталий у межах чверті години, тож пам'ятаємо вже пораховане. */
+class KyivZone extends IANAZone {
+  private seen = new Map<number, number>();
+  override offset(ts: number) {
+    const k = Math.floor(ts / 900000);
+    let v = this.seen.get(k);
+    if (v === undefined) {
+      v = super.offset(ts);
+      if (this.seen.size > 50000) this.seen.clear();
+      this.seen.set(k, v);
+    }
+    return v;
+  }
+}
+const kyivZone = new KyivZone(ZONE);
 
 let fixedNow: Date | null = null;
 export const clock = {
@@ -15,7 +30,7 @@ export const clock = {
 export const nowIso = () => clock.now().toISOString();
 
 export const kyiv = (iso: string | Date) =>
-  (typeof iso === 'string' ? DateTime.fromISO(iso, { zone: 'utc' }) : DateTime.fromJSDate(iso)).setZone(ZONE);
+  (typeof iso === 'string' ? DateTime.fromISO(iso, { zone: 'utc' }) : DateTime.fromJSDate(iso)).setZone(kyivZone);
 
 /** Київська дата 'YYYY-MM-DD' для моменту. */
 export const kyivDate = (iso: string | Date) => kyiv(iso).toISODate()!;
@@ -26,7 +41,7 @@ export function atKyiv(date: string, time: string): string {
   const key = `${date}T${time}`;
   let v = moments.get(key);
   if (v === undefined) {
-    v = DateTime.fromISO(key, { zone: ZONE }).toUTC().toISO()!;
+    v = DateTime.fromISO(key, { zone: kyivZone }).toUTC().toISO()!;
     if (moments.size > 20000) moments.clear();
     moments.set(key, v);
   }

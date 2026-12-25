@@ -2,10 +2,11 @@
 // за кількістю людей і часом, з поділом Big Idea на 218.1–3 і Unity на дві половини. Заявки без залу теж розміщуються тут.
 // Пропозиція нічого не змінює; «застосувати» переносить вибрані заходи звичайним шляхом зміни бронювання (з журналом і листами).
 // Адміністратор керує пропозицією: `keep` — лишити захід на місці, `pin` — свій зал для заходу; решта перераховується навколо.
-import type { Db } from '../db/db.ts';
+import { json, parse, type Db } from '../db/db.ts';
 import { can, type Actor } from './access.ts';
 import { approveBooking, getSlots, updateBooking } from './bookings.ts';
 import { ApiError } from './errors.ts';
+import { shiftServeTimes } from './meals.ts';
 import { Rules } from './rules.ts';
 import { getSettings } from './settings.ts';
 import { quote } from './text.ts';
@@ -225,15 +226,17 @@ export function applyPlacement(db: Db, a: Actor, moves: Move[], opts: { approve?
     }
     for (const id of target.keys()) db.run('UPDATE booking_slots SET room_id = NULL WHERE id = $id', { id });
     // на інший день захід їде цілим: той самий час за Києвом, кінець — через стільки ж днів (захід через північ теж); кава й обід — слідом
-    for (const b of bookings.values())
-      updateBooking(db, a, b.id, {
-        slots: b.slots.map((x) => {
-          const m = target.get(x.id);
-          const by = m?.date ? daysBetween(kyivDate(x.start_at), m.date) : 0;
-          return { room_id: m?.room_id ?? x.room_id, start_at: shiftDays(x.start_at, by), end_at: shiftDays(x.end_at, by), participants: x.participants };
-        }),
-        acknowledge_warnings: true,
-      } as any, { oldSlots: b.slots });
+    for (const b of bookings.values()) {
+      const slots = b.slots.map((x) => {
+        const m = target.get(x.id);
+        const by = m?.date ? daysBetween(kyivDate(x.start_at), m.date) : 0;
+        return { room_id: m?.room_id ?? x.room_id, start_at: shiftDays(x.start_at, by), end_at: shiftDays(x.end_at, by), participants: x.participants };
+      });
+      // тут відомо, який саме день куди переїхав: перший міг стати останнім, і за порядком кава потрапила б не на свій день
+      const items = parse<{ serve_at?: string | null }[]>(db.get<{ items_json: string }>('SELECT items_json FROM bookings WHERE id = $id', { id: b.id })!.items_json, []);
+      const moved = shiftServeTimes(items, b.slots, slots, true);
+      updateBooking(db, a, b.id, { slots, ...(json(moved) === json(items) ? {} : { items: moved }), acknowledge_warnings: true } as any, { oldSlots: b.slots });
+    }
 
     const approved: string[] = [];
     const stillPending: { booking_id: string; title: string; reason: string }[] = [];

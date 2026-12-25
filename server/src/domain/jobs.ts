@@ -17,7 +17,7 @@ export function tick(db: Db) {
   const s = getSettings(db);
   const out = {
     sent: 0, escalated: 0, holds_expired: 0, holds_reminded: 0, respond_overdue: 0, completed: 0, change_requests_closed: 0,
-    past_closed: 0, not_done_reminded: 0, change_deadline_reminded: 0, delegations_reminded: 0, cleaned: 0, failed: 0,
+    past_closed: 0, not_done_reminded: 0, not_ready_reminded: 0, change_deadline_reminded: 0, delegations_reminded: 0, cleaned: 0, failed: 0,
   };
   const each = <T>(rule: string, rows: () => T[], fn: (row: T) => void) => {
     let list: T[] = [];
@@ -99,6 +99,24 @@ export function tick(db: Db) {
     out.not_done_reminded++;
   });
 
+  // 5а. Напередодні: чи всі служби готові. Одним сигналом, поки ще є час додзвонитися [П-55]
+  each('готовність напередодні', () => db.all<{ id: string; title: string; number: string; start: string }>(
+    `SELECT b.id, b.title, b.number, MIN(s.start_at) AS start FROM bookings b JOIN booking_slots s ON s.booking_id = b.id
+     WHERE b.status = 'confirmed' AND b.ready_checked_at IS NULL GROUP BY b.id HAVING MIN(s.start_at) > $now AND MIN(s.start_at) <= $soon`,
+    { now, soon: addMinutes(now, s.ready_check_hours * 60) }), (b) => {
+    db.update('bookings', b.id, { ready_checked_at: now });
+    const open = db.all<{ name: string; status: string }>(`SELECT t.name, r.status FROM service_requests r JOIN service_types t ON t.id = r.service_type_id
+      WHERE r.booking_id = $b AND r.status IN ('sent','problem') ORDER BY t.name`, { b: b.id });
+    if (!open.length) return;
+    notifyUsers(db, SYSTEM_ACTOR, adminIds(db), {
+      template: 'service_not_ready', subject: `Не все готово: ${b.title}, ${kyiv(b.start).toFormat('dd.MM о HH:mm')}`,
+      lines: [`Захід ${quote(b.title)} (${b.number}) починається ${kyiv(b.start).toFormat('dd.MM о HH:mm')}.`,
+        ...open.map((r) => `${r.name}: ${r.status === 'problem' ? 'повідомили про проблему' : 'запит не прийнято'}.`), 'Зв\'яжіться зі службою, поки є час.'],
+      ...openBooking(b),
+    });
+    out.not_ready_reminded++;
+  });
+
   // 6. Резерв минув — «потребує перевірки» (сама система бронювання не знімає); спливає завтра — нагадати
   each('резерв сплив', () => db.all<any>(`SELECT id, title, number, hold_until FROM bookings WHERE status = 'tentative' AND needs_review = 0 AND hold_until <= $now`, { now }), (b) => {
     db.update('bookings', b.id, { needs_review: 1 });
@@ -135,7 +153,7 @@ export function tick(db: Db) {
   });
 
   // 7. Заявку не розглянуто до respond_by
-  each('прострочена відповідь', () => db.all<any>(`SELECT id, title, number FROM bookings WHERE status = 'pending' AND respond_by <= $now AND respond_overdue_notified = 0`, { now }), (b) => {
+  each('прострочена відповідь', () => db.all<any>(`SELECT id, title, number FROM bookings WHERE status = 'pending' AND respond_by <= $now AND respond_overdue_notified = 0 AND (question_at IS NULL OR answered_at IS NOT NULL)`, { now }), (b) => {
     db.update('bookings', b.id, { respond_overdue_notified: 1 });
     notifyUsers(db, SYSTEM_ACTOR, adminIds(db), {
       template: 'respond_overdue', subject: `Прострочено відповідь: ${b.title}`,
@@ -199,7 +217,7 @@ export function dropOldData(db: Db, s: Pick<ReturnType<typeof getSettings>, 'kee
   if (s.keep_personal_days) {
     const t = before(s.keep_personal_days);
     const old = `SELECT b.id FROM bookings b WHERE b.status IN ('completed','cancelled','rejected') AND COALESCE((SELECT MAX(end_at) FROM booking_slots x WHERE x.booking_id = b.id), b.created_at) < $t`;
-    n += Number(db.run(`UPDATE bookings SET responsible_name = 'Дані видалено', responsible_email = NULL, responsible_phone = NULL, dietary_notes = NULL, notes = NULL
+    n += Number(db.run(`UPDATE bookings SET responsible_name = 'Дані видалено', responsible_email = NULL, responsible_phone = NULL, dietary_notes = NULL, notes = NULL, question = NULL, answer = NULL
       WHERE id IN (${old}) AND responsible_name <> 'Дані видалено'`, { t }).changes);
     db.run(`UPDATE service_requests SET payload_json = json_remove(payload_json, '$.responsible', '$.dietary_notes', '$.notes') WHERE json_type(payload_json, '$.responsible') IS NOT NULL AND booking_id IN (${old})`, { t });
     db.run(`DELETE FROM change_requests WHERE booking_id IN (${old})`, { t });

@@ -9,3 +9,5 @@ export const MAX = {
   search: 200,
   issue: 500, // повідомлення з табло
 } as const;
+/** Найбільше учасників у заявці: те саме число, що `maximum` у контракті. */
+export const MAX_PEOPLE = 1000;

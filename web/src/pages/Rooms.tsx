@@ -1,10 +1,11 @@
 /** Зали: каталог, картка залу, техніка й несправності (docs/20-screens.md, 4.6). */
 import { useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DateTime } from 'luxon';
 import { api, call, type S } from '../api/client';
-import { can, invalidateBookings, useMe, useRooms } from '../api/queries';
+import { can, invalidateBookings, useMe, useReference, useRooms } from '../api/queries';
+import { wholeIn } from '../features/Admin';
 import { useSettings } from '../features/actions';
 import { ZONE, at, dm, hm, isoDate, maintenanceState, nowKyiv, plural, quote } from '../lib/format';
 import { EQ_STATUS } from '../lib/labels';
@@ -40,6 +41,10 @@ const CAPS = [0, 20, 40, 80, 150];
 
 function Catalog() {
   const rooms = useRooms();
+  const me = useMe();
+  const manage = can(me.data, 'rooms.manage');
+  const [adding, setAdding] = useState(false);
+  const hidden = useQuery({ queryKey: ['rooms', 'hidden'], enabled: manage, queryFn: () => call(api.GET('/rooms', { params: { query: { include_offices: true } } })), select: (x) => x.filter((r) => r.kind === 'office') });
   // місткість в адресі: після картки залу «Назад» повертає той самий відбір
   const [sp, setSp] = useSearchParams();
   const min = CAPS.includes(Number(sp.get('cap'))) ? Number(sp.get('cap')) : 0;
@@ -54,7 +59,9 @@ function Catalog() {
         <div className="ab-choices" role="group" aria-labelledby="cap-l">
           {CAPS.map((n) => <button key={n} type="button" className="ab-choice" aria-pressed={min === n} onClick={() => setMin(n)}>{n ? `${n}+` : 'будь-яка'}</button>)}
         </div>
+        {manage && <Btn size="sm" icon="plus" onClick={() => setAdding(true)}>Додати зал</Btn>}
       </div>
+      {adding && <NewRoom onCancel={() => setAdding(false)} />}
       {!list.length && <Empty title="Таких залів немає">Зменште місткість у відборі вище.</Empty>}
       <div className="room-cards">
         {list.map((r) => {
@@ -82,7 +89,108 @@ function Catalog() {
           );
         })}
       </div>
+      {!!hidden.data?.length && (
+        <Panel title="Не бронюються">
+          <p className="muted small">Ці приміщення бачить лише адміністратор. Повернути зал у бронювання можна в його картці.</p>
+          <ul className="plain-list">{hidden.data.map((r) => <li key={r.id}><Link to={`/rooms/${r.id}`}>{r.name}</Link></li>)}</ul>
+        </Panel>
+      )}
     </>
+  );
+}
+
+type RoomDraft = { name: string; capacity: string; floor: string; area: string; description: string };
+/** Поля залу: ті самі для нового й для наявного (поверх і площу в наявного веде довідник ІТ). */
+function RoomFields({ v, put, full }: { v: RoomDraft; put: (p: Partial<RoomDraft>) => void; full: boolean }) {
+  return (
+    <div className="form-grid">
+      <Field label="Назва" req>{(id) => <div className="ab-input"><input id={id} maxLength={100} value={v.name} onChange={(e) => put({ name: e.target.value })} /></div>}</Field>
+      <Field label="Місткість, осіб" req error={v.capacity && wholeIn(v.capacity, 1, 1000) == null ? 'Число від 1 до 1000.' : null}>{(id) => <div className="ab-input"><input id={id} inputMode="numeric" value={v.capacity} onChange={(e) => put({ capacity: e.target.value })} /></div>}</Field>
+      {full && <>
+        <Field label="Поверх" opt error={v.floor.trim() && wholeIn(v.floor, -5, 100) == null ? 'Число від −5 до 100.' : null}>{(id) => <div className="ab-input"><input id={id} value={v.floor} onChange={(e) => put({ floor: e.target.value })} /></div>}</Field>
+        <Field label="Площа, м²" opt error={v.area.trim() && !areaOf(v.area) ? 'Число від 1 до 10 000.' : null}>{(id) => <div className="ab-input"><input id={id} inputMode="decimal" value={v.area} onChange={(e) => put({ area: e.target.value })} /></div>}</Field>
+      </>}
+      <Field label="Опис" opt className="span-2">{(id) => <div className="ab-input ab-input--area"><textarea id={id} maxLength={4000} value={v.description} onChange={(e) => put({ description: e.target.value })} /></div>}</Field>
+    </div>
+  );
+}
+const areaOf = (s: string) => { const n = Number(s.replace(',', '.')); return n >= 1 && n <= 10000 ? n : null; };
+const goodRoom = (v: RoomDraft) => v.name.trim().length >= 2 && wholeIn(v.capacity, 1, 1000) != null;
+
+function NewRoom({ onCancel }: { onCancel: () => void }) {
+  const qc = useQueryClient();
+  const nav = useNavigate();
+  const [v, setV] = useState<RoomDraft>({ name: '', capacity: '', floor: '', area: '', description: '' });
+  const ok = goodRoom(v) && (!v.floor.trim() || wholeIn(v.floor, -5, 100) != null) && (!v.area.trim() || !!areaOf(v.area));
+  const m = useMutation({
+    mutationFn: () => call(api.POST('/rooms', { body: { name: v.name.trim(), capacity: wholeIn(v.capacity, 1, 1000)!, floor: v.floor.trim() ? wholeIn(v.floor, -5, 100) : null, area_m2: v.area.trim() ? areaOf(v.area) : null, description: v.description.trim() || null } })),
+    onSuccess: (r) => { invalidateBookings(qc); announce(`Зал додано: ${r.name}`); nav(`/rooms/${r.id}`); },
+  });
+  return (
+    <Panel title="Новий зал">
+      <form className="stack stack--tight" onSubmit={(e) => { e.preventDefault(); if (ok && !m.isPending) m.mutate(); }}>
+        <p className="muted small">Зал одразу можна бронювати. Техніку додають у картці залу; розстановки, фото й зв'язки з іншими залами вносить ІТ.</p>
+        <RoomFields v={v} put={(p) => setV({ ...v, ...p })} full />
+        <ErrorNotice error={m.error} title="Зал не додано" />
+        <div className="row gap-2"><Btn type="submit" busy={m.isPending} disabled={!ok}>Додати зал</Btn><Btn kind="ghost" onClick={onCancel}>Не додавати</Btn></div>
+      </form>
+    </Panel>
+  );
+}
+
+/** Адміністратор править назву, місткість і опис або прибирає зал із бронювання. */
+function EditRoom({ r, onDone }: { r: S['Room']; onDone: () => void }) {
+  const [v, setV] = useState<RoomDraft | null>(null);
+  const m = useMutation({
+    mutationFn: (body: S['RoomPatch']) => call(api.PATCH('/rooms/{id}', { params: { path: { id: r.id } }, body })),
+    onSuccess: (_d, b) => { onDone(); setV(null); announce(b.kind === 'office' ? `${r.name}: більше не бронюється` : b.kind ? `${r.name}: знову бронюється` : `Збережено: ${b.name}`); },
+  });
+  const off = async () => {
+    if (await confirmAction({ title: `Прибрати ${quote(r.name)} з бронювання?`, confirm: 'Прибрати з бронювання', danger: true,
+      body: <p>У нових заявках зал не пропонуватимуть. Заходи, які вже в ньому стоять, лишаться: за потреби перенесіть їх у «Розміщенні дня». Зал можна повернути.</p> })) m.mutate({ kind: 'office' });
+  };
+  return (
+    <Panel title="Дані залу">
+      {v ? (
+        <form className="stack stack--tight" onSubmit={(e) => { e.preventDefault(); if (goodRoom(v)) m.mutate({ name: v.name.trim(), capacity: wholeIn(v.capacity, 1, 1000)!, description: v.description.trim() || null }); }}>
+          <RoomFields v={v} put={(p) => setV({ ...v, ...p })} full={false} />
+          <div className="row gap-2"><Btn type="submit" busy={m.isPending} disabled={!goodRoom(v)}>Зберегти</Btn><Btn kind="ghost" onClick={() => setV(null)}>Не зберігати</Btn></div>
+        </form>
+      ) : (
+        <div className="row gap-2 wrap">
+          <Btn size="sm" onClick={() => setV({ name: r.name, capacity: String(r.capacity), floor: '', area: '', description: r.description ?? '' })}>Змінити назву, місткість, опис</Btn>
+          {r.kind === 'bookable' ? <Btn size="sm" kind="ghost" busy={m.isPending} onClick={() => { void off(); }}>Прибрати з бронювання</Btn> : <Btn size="sm" busy={m.isPending} onClick={() => m.mutate({ kind: 'bookable' })}>Повернути в бронювання</Btn>}
+        </div>
+      )}
+      <ErrorNotice error={m.error} title="Зал не змінено" />
+    </Panel>
+  );
+}
+
+const NEW_TYPE = '+';
+/** Нова одиниця техніки: у залі або переносна (`room` немає). */
+function AddEquipment({ room, onDone }: { room?: S['Room']; onDone: () => void }) {
+  const ref = useReference();
+  const [open, setOpen] = useState(false);
+  const [type, setType] = useState('');
+  const [name, setName] = useState('');
+  const [no, setNo] = useState('');
+  const m = useMutation({
+    mutationFn: () => call(api.POST('/equipment', { body: { ...(type === NEW_TYPE ? { type_name: name.trim() } : { type_id: type }), room_id: room?.id ?? null, inventory_no: no.trim() || null } })),
+    onSuccess: (e) => { announce(`Додано: ${e.name}`); setOpen(false); setType(''); setName(''); setNo(''); onDone(); },
+  });
+  const ok = type && (type !== NEW_TYPE || name.trim().length > 1);
+  if (!open) return <div className="pad"><Btn size="sm" icon="plus" onClick={() => setOpen(true)}>{room ? 'Додати техніку' : 'Додати переносну техніку'}</Btn></div>;
+  return (
+    <form className="pad stack stack--tight" onSubmit={(e) => { e.preventDefault(); if (ok && !m.isPending) m.mutate(); }}>
+      <div className="form-grid">
+        <Field label="Вид техніки" req>{(id) => <div className="ab-input"><select id={id} value={type} onChange={(e) => setType(e.target.value)}><option value="">Оберіть</option>{ref.data?.equipment_types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}<option value={NEW_TYPE}>Інший, вписати назву</option></select><Icon name="chevron-down" size="sm" /></div>}</Field>
+        {type === NEW_TYPE && <Field label="Назва" req>{(id) => <div className="ab-input"><input id={id} maxLength={100} value={name} onChange={(e) => setName(e.target.value)} /></div>}</Field>}
+        <Field label="Інвентарний номер" opt>{(id) => <div className="ab-input"><input id={id} maxLength={60} value={no} onChange={(e) => setNo(e.target.value)} /></div>}</Field>
+      </div>
+      <ErrorNotice error={m.error} title="Техніку не додано" />
+      <div className="row gap-2"><Btn type="submit" size="sm" busy={m.isPending} disabled={!ok}>Додати</Btn><Btn size="sm" kind="ghost" onClick={() => setOpen(false)}>Не додавати</Btn></div>
+    </form>
   );
 }
 
@@ -161,7 +269,9 @@ export function RoomCard() {
                 <tbody>{r.equipment.map((e) => <EquipRow key={e.id} e={e} editable={can(me.data, 'equipment.update_status')} onDone={() => qc.invalidateQueries({ queryKey: ['room', id] })} />)}</tbody>
               </Table>
             )}
+            {manage && <AddEquipment room={r} onDone={() => { invalidateBookings(qc); qc.invalidateQueries({ queryKey: ['reference'] }); qc.invalidateQueries({ queryKey: ['equipment'] }); }} />}
           </Panel>
+          {manage && <EditRoom r={r} onDone={() => invalidateBookings(qc)} />}
           {manage && <Maintenance r={r} onDone={() => invalidateBookings(qc)} />}
         </div>
       </div>
@@ -224,6 +334,7 @@ function Maintenance({ r, onDone }: { r: S['Room']; onDone: () => void }) {
 }
 
 function EquipmentBoard() {
+  const me = useMe();
   const qc = useQueryClient();
   const eq = useQuery({ queryKey: ['equipment'], queryFn: () => call(api.GET('/equipment')) });
   const issues = useQuery({ queryKey: ['issues'], queryFn: () => call(api.GET('/issues', { params: { query: { status: 'new' } } })) });
@@ -245,7 +356,7 @@ function EquipmentBoard() {
     <div className="stack">
       <Panel title={`Повідомлення про несправність${issues.data?.length ? ` · ${issues.data.length}` : ''}`} flush>
         {issues.isPending ? <div className="pad"><Skeleton rows={2} /></div> : !issues.data ? <div className="pad"><LoadError error={issues.error} busy={issues.isFetching} onRetry={() => { void issues.refetch(); }} /></div> : !issues.data.length ? <p className="pad muted">Нових повідомлень немає. Їх надсилають з табло біля залу або служби.</p> : (
-          <Table>
+          <Table className="stack-table">
             <thead><tr><th>Зал</th><th>Що</th><th>Коли</th><th><span className="sr-only">Дії</span></th></tr></thead>
             <tbody>
               {issues.data.map((i) => (
@@ -266,13 +377,14 @@ function EquipmentBoard() {
       </Panel>
       <Panel title="Несправна техніка" flush>
         {eq.isPending ? <div className="pad"><Skeleton rows={3} /></div> : !eq.data ? <div className="pad"><LoadError error={eq.error} title="Перелік техніки не завантажився" busy={eq.isFetching} onRetry={() => { void eq.refetch(); }} /></div> : broken.length === 0 ? <div className="pad"><Empty title="Уся техніка працює" /></div> : (
-          <Table>
+          <Table className="stack-table">
             <thead><tr><th>Зал</th><th>Техніка</th><th>Стан</th></tr></thead>
             <tbody>{broken.map((e) => (
               <tr key={e.id}><td>{rooms.data?.find((r) => r.id === e.room_id)?.name ?? 'переносна'}</td><td>{e.name}{e.status_note && <span className="sub">{e.status_note}</span>}</td><td><EquipStatusSelect e={e} /></td></tr>
             ))}</tbody>
           </Table>
         )}
+        {can(me.data, 'rooms.manage') && <AddEquipment onDone={() => { qc.invalidateQueries({ queryKey: ['equipment'] }); qc.invalidateQueries({ queryKey: ['reference'] }); }} />}
       </Panel>
     </div>
   );

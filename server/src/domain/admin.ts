@@ -94,31 +94,104 @@ export function removeCalendarDay(db: Db, a: Actor, date: string) {
   });
 }
 
-// ---------- формати заходів ----------
-export const eventFormats = (db: Db, all = false) =>
-  db.all<{ id: string; name: string; is_active: number }>(`SELECT id, name, is_active FROM event_formats WHERE $all = 1 OR is_active = 1 ORDER BY sort_order, name`, { all: all ? 1 : 0 })
+// ---------- прості переліки: формати заходів, причини скасування ----------
+const LISTS = {
+  event_formats: { one: 'формату', whom: 'Формат', title: 'Формати заходів', prefix: 'ef', empty: 'Лишіть хоча б один формат: без нього заявку не подати' },
+  cancellation_reasons: { one: 'причини', whom: 'Причину', title: 'Причини скасування', prefix: 'cr', empty: 'Лишіть хоча б одну причину: без неї заявку не скасувати' },
+} as const;
+type ListName = keyof typeof LISTS;
+export type NameItem = { id?: string | null; name: string; is_active?: boolean };
+export const nameList = (db: Db, list: ListName, all = false) =>
+  db.all<{ id: string; name: string; is_active: number }>(`SELECT id, name, is_active FROM ${list} WHERE $all = 1 OR is_active = 1 ORDER BY sort_order, name`, { all: all ? 1 : 0 })
     .map((f) => ({ id: f.id, name: f.name, is_active: !!f.is_active }));
 
 /** Увесь перелік одразу, у потрібному порядку. Формат, якого в переліку немає, вимикається: у старих заявках назва лишається. */
-export function saveEventFormats(db: Db, a: Actor, items: { id?: string | null; name: string; is_active?: boolean }[]) {
+export function saveNameList(db: Db, a: Actor, list: ListName, items: NameItem[]) {
+  const L = LISTS[list];
   need(a, 'settings.manage');
   return db.tx(() => {
     const names = items.map((i) => i.name.trim());
-    if (names.some((n) => !n)) throw new ApiError(400, 'name_required', 'Вкажіть назву формату');
-    if (new Set(names.map((n) => n.toLowerCase())).size !== names.length) throw new ApiError(400, 'name_repeated', 'Дві однакові назви формату');
-    if (!items.some((i) => i.is_active !== false)) throw new ApiError(400, 'name_required', 'Лишіть хоча б один формат: без нього заявку не подати');
+    if (names.some((n) => !n)) throw new ApiError(400, 'name_required', `Вкажіть назву ${L.one}`);
+    if (new Set(names.map((n) => n.toLowerCase())).size !== names.length) throw new ApiError(400, 'name_repeated', `Дві однакові назви ${L.one}`);
+    if (!items.some((i) => i.is_active !== false)) throw new ApiError(400, 'name_required', L.empty);
     const kept: string[] = [];
     items.forEach((it, n) => {
-      const cur = it.id ? db.get('SELECT 1 FROM event_formats WHERE id = $id', { id: it.id }) : null;
-      if (it.id && !cur) throw notFound('Формат');
-      const id = it.id ?? `ef-${newId().slice(0, 8)}`;
+      const cur = it.id ? db.get(`SELECT 1 FROM ${list} WHERE id = $id`, { id: it.id }) : null;
+      if (it.id && !cur) throw notFound(L.whom);
+      const id = it.id ?? `${L.prefix}-${newId().slice(0, 8)}`;
       const row = { name: it.name.trim(), is_active: it.is_active ?? true, sort_order: n + 1 };
-      if (cur) db.update('event_formats', id, row); else db.insert('event_formats', { id, ...row });
+      if (cur) db.update(list, id, row); else db.insert(list, { id, ...row });
       kept.push(id);
     });
-    db.run('UPDATE event_formats SET is_active = 0 WHERE id NOT IN (SELECT value FROM json_each($ids))', { ids: json(kept) });
-    audit(db, a, { category: 'settings', action: 'event_formats', entityType: 'event_formats', summary: `Формати заходів: ${eventFormats(db).map((f) => f.name).join(', ')}` });
-    return eventFormats(db, true);
+    db.run(`UPDATE ${list} SET is_active = 0 WHERE id NOT IN (SELECT value FROM json_each($ids))`, { ids: json(kept) });
+    audit(db, a, { category: 'settings', action: list, entityType: list, summary: `${L.title}: ${nameList(db, list).map((f) => f.name).join(', ')}` });
+    return nameList(db, list, true);
+  });
+}
+
+// ---------- зони харчування ----------
+export interface ZoneInput { name?: string; floor?: number | null; capacity?: number; note?: string | null; is_active?: boolean }
+export const zoneList = (db: Db) =>
+  db.all<any>('SELECT * FROM catering_zones ORDER BY is_active DESC, sort_order, name')
+    .map((z) => ({ id: z.id, name: z.name, floor: z.floor, capacity: z.capacity, room_id: z.room_id, note: z.note, is_active: !!z.is_active }));
+
+export function saveZone(db: Db, a: Actor, input: ZoneInput, id: string | null) {
+  need(a, 'settings.manage');
+  return db.tx(() => {
+    const before = id ? db.get<any>('SELECT * FROM catering_zones WHERE id = $id', { id }) : null;
+    if (id && !before) throw notFound('Зону харчування');
+    const row: Record<string, any> = {};
+    for (const k of ['name', 'floor', 'capacity', 'note', 'is_active'] as const) if (input[k] !== undefined) row[k] = typeof input[k] === 'string' ? (input[k] as string).trim() || null : input[k];
+    if (!Object.keys(row).length) throw new ApiError(400, 'nothing_to_change', 'Немає полів для зміни');
+    if (row.name === null) throw new ApiError(400, 'name_required', 'Вкажіть назву зони');
+    if (row.name && db.all<{ name: string }>('SELECT name FROM catering_zones WHERE id <> $id', { id: id ?? '' }).some((z) => z.name.toLowerCase() === row.name.toLowerCase())) throw new ApiError(400, 'name_repeated', 'Зона з такою назвою вже є');
+    // без жодної зони кава й обід лишилися б без місця
+    if (before && input.is_active === false && !db.get('SELECT 1 FROM catering_zones WHERE is_active = 1 AND id <> $id', { id })) throw new ApiError(409, 'invalid_state', 'Це остання зона харчування: спершу додайте іншу');
+    const zid = id ?? `zone-${newId().slice(0, 8)}`;
+    if (before) db.update('catering_zones', zid, row);
+    else db.insert('catering_zones', { id: zid, ...row, sort_order: 100 } as any);
+    const z = zoneList(db).find((x) => x.id === zid)!;
+    audit(db, a, { category: 'settings', action: before ? 'zone_updated' : 'zone_created', entityType: 'catering_zone', entityId: zid, summary: `Зона харчування ${quote(z.name)}: до ${z.capacity} осіб${z.is_active ? '' : ', вимкнена'}` });
+    return z;
+  });
+}
+
+// ---------- нові зали й техніка ----------
+export interface RoomInput { name: string; capacity: number; floor?: number | null; area_m2?: number | null; description?: string | null }
+/** Новий зал одразу можна бронювати; розстановки, зв'язки з іншими залами й фото — справа довідників ІТ. */
+export function createRoom(db: Db, a: Actor, input: RoomInput) {
+  need(a, 'rooms.manage');
+  return db.tx(() => {
+    const name = input.name.trim();
+    if (!name) throw new ApiError(400, 'name_required', 'Вкажіть назву залу');
+    if (db.all<{ name: string }>('SELECT name FROM rooms').some((r) => r.name.toLowerCase() === name.toLowerCase())) throw new ApiError(400, 'name_repeated', 'Зал з такою назвою вже є');
+    const id = `room-${newId().slice(0, 8)}`;
+    db.insert('rooms', { id, code: id.slice(5), name, capacity: input.capacity, floor: input.floor ?? null, area_m2: input.area_m2 ?? null, description: input.description?.trim() || null, kind: 'bookable', photos_json: '[]', sort_order: 150 });
+    audit(db, a, { category: 'rooms', action: 'created', entityType: 'room', entityId: id, summary: `Додано зал ${quote(name)}, до ${input.capacity} осіб` });
+    return id;
+  });
+}
+
+export interface EquipmentInput { type_id?: string | null; type_name?: string | null; room_id?: string | null; inventory_no?: string | null }
+/** Одиниця техніки в залі або переносна (без залу). Нового виду немає в довіднику — його заводимо тут же за назвою. */
+export function createEquipment(db: Db, a: Actor, input: EquipmentInput) {
+  need(a, 'rooms.manage');
+  return db.tx(() => {
+    const room = input.room_id ? db.get<{ name: string }>('SELECT name FROM rooms WHERE id = $id', { id: input.room_id }) : null;
+    if (input.room_id && !room) throw new ApiError(400, 'room_not_found', 'Зал не знайдено');
+    const name = input.type_name?.trim();
+    let type = input.type_id ? db.get<{ id: string; name: string }>('SELECT id, name FROM equipment_types WHERE id = $id', { id: input.type_id })
+      : name ? db.all<{ id: string; name: string }>('SELECT id, name FROM equipment_types').find((t) => t.name.toLowerCase() === name.toLowerCase()) : undefined;
+    if (!type && input.type_id) throw new ApiError(400, 'unknown_equipment', 'Такої техніки немає в довіднику');
+    if (!type) {
+      if (!name) throw new ApiError(400, 'name_required', 'Оберіть вид техніки або впишіть назву нового');
+      type = { id: `eq-${newId().slice(0, 8)}`, name };
+      db.insert('equipment_types', { id: type.id, name, category: 'інше', is_critical: 0, is_portable: input.room_id ? 0 : 1 });
+    }
+    const id = `eqi-${newId().slice(0, 8)}`;
+    db.insert('equipment_items', { id, type_id: type.id, room_id: input.room_id ?? null, inventory_no: input.inventory_no?.trim() || null, status: 'working' });
+    audit(db, a, { category: 'equipment', action: 'created', entityType: 'equipment', entityId: id, summary: `Додано техніку: ${type.name}${room ? `, зал ${quote(room.name)}` : ', переносна'}` });
+    return id;
   });
 }
 

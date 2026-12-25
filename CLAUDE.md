@@ -13,7 +13,7 @@
 - `PRODUCT.md` — продуктовий контекст для дизайну (користувачі, принципи, доступність)
 - `api/openapi.yaml` — контракт API (джерело правди: маршрути сервера реєструються з нього за `operationId`, запити перевіряються його схемами); версії й зміни — `api/CHANGELOG.md`
 - `server/` — прототипний бекенд: Node 24 запускає TypeScript без збірки, `node:sqlite`, Hono. `src/domain` — правила (`rules.ts` доступність, `bookings.ts` життєвий цикл, `services.ts` запити службам і замовлення постачальникам, `meals.ts` зони й графік харчування, `placement.ts` розміщення дня, `jobs.ts` фонові правила, `stats.ts` і `exportXlsx.ts` статистика, `admin.ts` люди, свята, формати, строки служб), `src/http` — контракт і обробники, `src/demo` — довідники, генератор демо-даних, стенд, `src/mail` — лист і черга, `test/` — vitest
-- `web/` — інтерфейс: React 19 + TS + Vite, React Router, TanStack Query, `openapi-fetch`. `src/api` — клієнт і типи з контракту (`schema.d.ts` генерується), `src/ui` — тонкі обгортки над класами `design/components.css`, `src/features` — дії й рядок заявки, `src/pages` — екрани, `src/app.css` — розкладка й адаптив. Без Tailwind і без бібліотек форм — рішення в `docs/00-plan.md`
+- `web/` — інтерфейс: React 19 + TS + Vite, React Router, TanStack Query, `openapi-fetch`. `src/api` — клієнт і типи з контракту (`schema.d.ts` генерується), `src/ui` — тонкі обгортки над класами `design/components.css`, `src/features` — дії й рядок заявки, `src/features/wizard` — кроки форми заявки (сама форма — `pages/NewBooking.tsx`), `src/pages` — екрани, `src/app.css` — розкладка й адаптив. Без Tailwind і без бібліотек форм — рішення в `docs/00-plan.md`
 - `Dockerfile`, `docker-compose.yml`, `deploy/` — викладка стенду (`sh deploy/deploy.sh`), копії бази, блок nginx; як і що — `docs/31-deploy.md`
 - `docs/30-demo-stand.md` — демо-стенд на Games: сесія, особисті посилання з роллю, листи Brevo без ознак фішингу
 - `docs/report.html` — підсумковий звіт для власника (архітектура, процеси, етапи, функції, наступні кроки, критичні питання); оновлювати після кожного етапу
@@ -30,7 +30,8 @@
 - `npm install` у корені (workspaces); `npm run dev -w server` — сервер на :8787/booking, порожня база заповнюється сама
 - `npm test -w server`, `npm run typecheck -w server` (тест «без емоджі» перевіряє й `web/src`, `design/`)
 - `npm run dev -w web` — інтерфейс на :5173/booking/ (проксі на :8787); `npm run build -w web` → `web/dist`, його віддає сервер під `/booking/`; `npm run typecheck -w web`
-- `PLAYWRIGHT_DIR=<…/node_modules/playwright> npm run e2e -w web [-- назви]` — 11 сценаріїв інтерфейсу на власному сервері й тимчасовій базі (спершу збірка); Playwright у залежностях немає
+- `PLAYWRIGHT_DIR=<…/node_modules/playwright> npm run e2e -w web [-- назви]` — 14 сценаріїв інтерфейсу на власному сервері й тимчасовій базі (спершу збірка); Playwright у залежностях немає
+- `node api/conformance/check.mjs --api <адреса>/api --guest [--write]` — чи відповідає будь-який бекенд контракту (для ІТ; лише тестове середовище); `node api/conformance/diff.mjs <старий.yaml>` — несумісні зміни контракту
 - `npm run gen:api -w web` — після зміни `api/openapi.yaml` перегенерувати типи фронту (openapi-typescript через npx з TS 5)
 - `.claude/launch.json` — `api` і `web` для вбудованого браузера
 - `node src/demo/cli.ts init | reset <regenerate|keep_participants|full> | import-people <файл> | invite <email>` (з теки `server`)
@@ -60,11 +61,11 @@
 - Звіти: години — за датою дня, захід — раз, за першим днем; факт (`outcome`, `actual_*`) важливіший за план; час відповіді — робочі години (`WorkCalendar`). Визначення — `docs/11-lifecycle.md`, розділ 10.
 - Новий стовпець бази — і в `schema.sql`, і в `migrate()` (`db.ts`), і `SCHEMA_VERSION` + 1.
 - `healthz` → `problems`: `jobs`, `mail`, `backup`; у помилці 500 — номер, той самий у журналі контейнера (`X-Request-Id`).
-- Рішення, прийняті за власника 2026-12-25 (П-47…П-54), — у `docs/13-assumptions.md`; більшість — налаштування в `domain/settings.ts`.
+- Рішення, прийняті за власника 2026-12-25 (П-47…П-56), — у `docs/13-assumptions.md`; більшість — налаштування в `domain/settings.ts`.
 - Фронт: таблиця — `Table` з `ui/ui.tsx` (сама прокручується на телефоні); вкладки «Налаштувань» показуються за дозволом.
 - Фронт: одна жовта (primary) кнопка на екран; кольори лише змінними з `design/tokens.css`; події «зайнято» в календарі приходять без `booking_id`.
 - Дні в майстрі змінювати лише через `setDays()` (`web/src/lib/servings.ts`): подачі прив'язані до днів, `day: ''` — перший день. На сервері те саме робить `shiftServeTimes`.
-- «Люди й ролі» на стенді — лише вигадані адреси; справжні колеги — тільки учасниками (сторінка «Учасники й дані»). Тіло запиту до API — лише `application/json`, інакше 415.
+- «Люди й ролі» на стенді змінює лише учасник за особистим посиланням (`notGuest`), гість бачить; адреси — лише вигадані; справжні колеги — тільки учасниками (сторінка «Учасники й дані»). Тіло запиту до API — лише `application/json`, інакше 415.
 - Час у сервері — лише через `clock`/`nowIso()` з `domain/time.ts` (тести й генератор підміняють годинник); дати-час в UTC ISO, показ — Europe/Kyiv.
 - TypeScript лише зі стираним синтаксисом (`erasableSyntaxOnly`): без enum, namespace і параметрів-властивостей у конструкторі; імпорти з `.ts`.
 - `node:sqlite` пише ExperimentalWarning — це нормально; запуск з `--no-warnings`, щоб прибрати.

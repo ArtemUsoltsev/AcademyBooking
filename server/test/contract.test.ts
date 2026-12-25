@@ -10,7 +10,7 @@ import { PERMISSIONS, ROLE_PERMISSIONS, ROLES } from '../src/domain/access.ts';
 import { clock } from '../src/domain/time.ts';
 import { contract, operations } from '../src/http/contract.ts';
 import { mailConfigFromEnv } from '../src/mail/queue.ts';
-import { MAX } from '../../web/src/lib/limits.ts';
+import { MAX, MAX_PEOPLE } from '../../web/src/lib/limits.ts';
 import { errorProblems, NOW } from './helpers.ts';
 
 const METHODS = ['get', 'post', 'patch', 'put', 'delete'];
@@ -73,6 +73,7 @@ describe('межі в контракті', () => {
   it('форми інтерфейсу обмежені тими самими числами', () => {
     const f = contract.components.schemas;
     const body = (op: string) => spec.get(op).requestBody.content['application/json'].schema.properties;
+    expect(MAX_PEOPLE).toBe(f.BookingFields.properties.participants.maximum);
     expect(MAX).toEqual({
       title: f.BookingFields.properties.title.maxLength, text: f.BookingFields.properties.notes.maxLength, person: f.Responsible.properties.name.maxLength, phone: f.Responsible.properties.phone.maxLength,
       requestItem: f.RequestItem.properties.name.maxLength, orderNote: body('orderServiceRequest').note.maxLength, issue: body('reportIssueFromDisplay').comment.maxLength,
@@ -154,6 +155,7 @@ describe('права в контракті', () => {
         : path.startsWith('/approval-rules') ? id('SELECT id FROM approval_rules LIMIT 1')
         : path.startsWith('/calendar-days') ? '2027-02-01'
         : path.startsWith('/users') ? 'u-viewer'
+        : path.startsWith('/catering-zones') ? id('SELECT id FROM catering_zones LIMIT 1')
         : path.startsWith('/service-types') ? 'catering'
         : 'нема-такого';
       const wrong: string[] = [];
@@ -171,6 +173,8 @@ describe('права в контракті', () => {
           const has = need.includes('signed_in') || need.some((p) => (ROLE_PERMISSIONS as Record<string, string[]>)[role].includes(p));
           // кожен запит — на тих самих даних: зміни відкочуємо
           db.raw.exec('SAVEPOINT probe');
+          // гість-адміністратор людей не змінює (правило відкритого стенду): тут адміністратор — за особистим посиланням
+          if (/^(create|update)User$/.test(o.id)) db.run(`UPDATE sessions SET via = 'invite'`);
           const tx = db.tx.bind(db);
           db.tx = (fn) => fn();
           let res: Response;

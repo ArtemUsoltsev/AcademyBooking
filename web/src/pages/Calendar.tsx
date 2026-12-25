@@ -53,13 +53,14 @@ export function CalendarPage() {
   const narrow = useNarrow();
   const asked = sp.get('view');
   // на телефоні сітка залів читається погано: спершу перелік подій дня
-  const view = asked === 'week' || asked === 'list' || asked === 'day' ? asked : narrow ? 'list' : 'day';
+  const view = asked === 'month' || asked === 'week' || asked === 'list' || asked === 'day' ? asked : narrow ? 'list' : 'day';
   const raw = sp.get('date');
   const parsed = raw ? DateTime.fromISO(raw, { zone: ZONE }) : null;
   const date = parsed?.isValid ? raw! : nowKyiv().toISODate()!;
   const d = DateTime.fromISO(date, { zone: ZONE });
-  const from = view !== 'week' ? d.startOf('day') : d.startOf('week');
-  const to = view !== 'week' ? from.plus({ days: 1 }) : from.plus({ days: 7 });
+  // місяць — цілими тижнями: сусідні дні першого й останнього тижня теж видно
+  const from = view === 'month' ? d.startOf('month').startOf('week') : view === 'week' ? d.startOf('week') : d.startOf('day');
+  const to = view === 'month' ? d.endOf('month').startOf('week').plus({ days: 7 }) : from.plus({ days: view === 'week' ? 7 : 1 });
   const cal = useQuery({
     queryKey: ['calendar', from.toISO(), to.toISO()],
     queryFn: () => call(api.GET('/calendar', { params: { query: { from: from.toUTC().toISO()!, to: to.toUTC().toISO()! } } })),
@@ -69,9 +70,11 @@ export function CalendarPage() {
   const set = (k: string, v: string) => update((n) => n.set(k, v));
   useEffect(() => { if (raw && !parsed?.isValid) update((n) => n.set('date', date), true); }, [raw]); // eslint-disable-line react-hooks/exhaustive-deps
   // вихідні не перескакуємо: заходи бувають і в суботу
-  const shift = (n: number) => set('date', (view !== 'week' ? d.plus({ days: n }) : d.plus({ weeks: n })).toISODate()!);
+  const shift = (n: number) => set('date', d.plus(view === 'month' ? { months: n } : view === 'week' ? { weeks: n } : { days: n }).toISODate()!);
   const canCreate = can(me.data, 'booking.create.any') || can(me.data, 'booking.create.own_company');
-  const title = view !== 'week' ? d.setLocale('uk').toFormat('cccc, d MMMM') : `${from.toFormat('dd.MM')}–${to.minus({ days: 1 }).toFormat('dd.MM')}`;
+  const oneDay = view === 'day' || view === 'list';
+  const step = view === 'month' ? ['Попередній місяць', 'Наступний місяць'] : view === 'week' ? ['Попередній тиждень', 'Наступний тиждень'] : ['Попередній день', 'Наступний день'];
+  const title = view === 'month' ? d.setLocale('uk').toFormat('LLLL yyyy') : oneDay ? d.setLocale('uk').toFormat('cccc, d MMMM') : `${from.toFormat('dd.MM')}–${to.minus({ days: 1 }).toFormat('dd.MM')}`;
   const all = can(me.data, 'booking.view.all');
   const ref = useReference();
   const work = useWorkdays();
@@ -134,17 +137,17 @@ export function CalendarPage() {
         </>} />
       <div className="toolbar">
         <div className="row gap-1">
-          <button className="ab-iconbtn" aria-label={view !== 'week' ? 'Попередній день' : 'Попередній тиждень'} onClick={() => shift(-1)}><Icon name="chevron-left" /></button>
+          <button className="ab-iconbtn" aria-label={step[0]} onClick={() => shift(-1)}><Icon name="chevron-left" /></button>
           <Btn size="sm" onClick={() => set('date', nowKyiv().toISODate()!)}>Сьогодні</Btn>
-          <button className="ab-iconbtn" aria-label={view !== 'week' ? 'Наступний день' : 'Наступний тиждень'} onClick={() => shift(1)}><Icon name="chevron-right" /></button>
+          <button className="ab-iconbtn" aria-label={step[1]} onClick={() => shift(1)}><Icon name="chevron-right" /></button>
         </div>
-        <h2 className="toolbar__title">{title}{view !== 'week' && !work.isWorking(d) && <span className="muted small"> · вихідний</span>}</h2>
+        <h2 className="toolbar__title">{title}{oneDay && !work.isWorking(d) && <span className="muted small"> · вихідний</span>}</h2>
         <label className="ab-input toolbar__date">
           <span className="sr-only">Дата</span>
           <input type="date" value={date} onChange={(e) => e.target.value && set('date', e.target.value)} />
         </label>
         <div className="toolbar__spacer" />
-        <Seg label="Вигляд" value={view} onChange={(v) => set('view', v)} options={[{ value: 'day', label: 'День' }, { value: 'week', label: 'Тиждень' }, { value: 'list', label: 'Перелік' }]} />
+        <Seg label="Вигляд" value={view} onChange={(v) => set('view', v)} options={[{ value: 'day', label: 'День' }, { value: 'week', label: 'Тиждень' }, { value: 'month', label: 'Місяць' }, { value: 'list', label: 'Перелік' }]} />
         {all && narrow && (
           <Btn size="sm" kind="ghost" icon="filter" aria-expanded={showFilters} aria-controls="cal-filters" onClick={() => setShowFilters((x) => !x)}>
             Фільтри{nFilters ? ` (${nFilters})` : ''}
@@ -173,7 +176,7 @@ export function CalendarPage() {
               {people.map(([k, n]) => <option key={k} value={k}>{n}</option>)}
             </select><Icon name="chevron-down" size="sm" />
           </label>
-          <span className="small cal-found" role="status">{filtered ? `Знайдено: ${shown}${view === 'list' ? '' : '. Решту заходів показано блідо'}` : ''}</span>
+          <span className="small cal-found" role="status">{filtered ? `Знайдено: ${shown}${view === 'list' || view === 'month' ? '' : '. Решту заходів показано блідо'}` : ''}</span>
           {filtered && <Btn size="sm" kind="ghost" onClick={() => update((n) => ['group', 'company', 'person'].forEach((k) => n.delete(k)), true)}>Скинути фільтри</Btn>}
         </div>
       )}
@@ -182,8 +185,9 @@ export function CalendarPage() {
         : cal.data && (view === 'day'
           ? <DayGrid cal={cal.data} day={from} canCreate={canCreate} v={viewOpts} />
           : view === 'list' ? <DayList cal={cal.data} v={viewOpts} />
+          : view === 'month' ? <MonthGrid cal={cal.data} from={from} to={to} month={d.month} v={viewOpts} sp={sp} isWorking={work.isWorking} />
           : <WeekGrid cal={cal.data} from={from} chosen={d} v={viewOpts} sp={sp} />)}
-      {view !== 'list' && <Legend />}
+      {view !== 'list' && view !== 'month' && <Legend />}
     </div>
   );
 }
@@ -441,6 +445,64 @@ function WeekGrid({ cal, from, chosen, v, sp }: { cal: Cal; from: DateTime; chos
                         : <span key={e.slot_id} className={cls} title={evTip(e)}>{text}</span>;
                     })}
                     {via.length > 0 && evs.length === 0 && <span className="chip chip--via">через {via[0].through_room_name}</span>}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Скільки заходів показати в клітинці місяця; решта — у переліку дня. */
+const MONTH_SHOWN = 3;
+
+/** Місяць: заходи всіх залів по днях. На телефоні в клітинці лише кількість, а день відкривається переліком. */
+function MonthGrid({ cal, from, to, month, v, sp, isWorking }: { cal: Cal; from: DateTime; to: DateTime; month: number; v: CalView; sp: URLSearchParams; isWorking: (d: DateTime) => boolean }) {
+  const rooms = new Map(cal.rooms.map((r) => [r.id, r.name]));
+  const days = Array.from({ length: Math.round(to.diff(from, 'days').days) }, (_, i) => from.plus({ days: i }));
+  const weeks = Array.from({ length: days.length / 7 }, (_, i) => days.slice(i * 7, i * 7 + 7));
+  const byDay = new Map<string, Ev[]>();
+  // тут фільтр ховає зайве, а не приглушує: у клітинці місця на кілька рядків
+  for (const e of cal.events.filter(v.match)) {
+    const k = kyiv(e.start_at).toISODate()!;
+    byDay.set(k, [...(byDay.get(k) ?? []), e]);
+  }
+  const today = nowKyiv().toISODate();
+  const href = (iso: string) => { const n = new URLSearchParams(sp); n.set('view', 'list'); n.set('date', iso); return `?${n}`; };
+  return (
+    <div className="ab-cal">
+      <table className="month">
+        <caption className="sr-only">Заходи місяця по днях</caption>
+        <thead><tr>{weeks[0].map((d) => <th key={d.weekday} scope="col">{d.setLocale('uk').toFormat('ccc')}</th>)}</tr></thead>
+        <tbody>
+          {weeks.map((w) => (
+            <tr key={w[0].toISODate()}>
+              {w.map((d) => {
+                const iso = d.toISODate()!;
+                const evs = (byDay.get(iso) ?? []).sort((a, b) => a.start_at.localeCompare(b.start_at));
+                const count = `${evs.length} ${plural(evs.length, 'захід', 'заходи', 'заходів')}`;
+                return (
+                  <td key={iso} data-today={iso === today || undefined} className={cx(d.month !== month && 'is-other', !isWorking(d) && 'is-off')}>
+                    <Link className="month__day" to={href(iso)}>
+                      <span className="ab-num" aria-hidden>{d.day}</span>
+                      <span className="sr-only">{d.setLocale('uk').toFormat('d MMMM')}, {evs.length ? count : 'заходів немає'}: відкрити день</span>
+                      {evs.length > 0 && <span className="month__count ab-num" aria-hidden>{evs.length}</span>}
+                    </Link>
+                    <div className="month__evs">
+                      {evs.slice(0, MONTH_SHOWN).map((e) => {
+                        const cls = cx('chip', `chip--${e.visibility === 'busy' ? 'busy' : e.status}`, e.is_mine && 'chip--mine', e.needs_review && 'is-review');
+                        const room = e.room_id ? rooms.get(e.room_id) : 'зал підбере адміністратор';
+                        const text = <><time className="ab-num">{hmOf(e.start_at)}</time> {evText(e, v.label).main}<span className="sr-only">, {[room, statusText(e)].filter(Boolean).join(', ')}</span></>;
+                        const tip = [room, evTip(e), statusText(e)].filter(Boolean).join(' · ');
+                        return e.visibility === 'full' && e.booking_id
+                          ? <Link key={e.slot_id} className={cls} to={`/bookings/${e.booking_id}`} title={tip}>{text}</Link>
+                          : <span key={e.slot_id} className={cls} title={tip}>{text}</span>;
+                      })}
+                      {evs.length > MONTH_SHOWN && <Link className="month__more" to={href(iso)}>ще {evs.length - MONTH_SHOWN}<span className="sr-only">, {d.setLocale('uk').toFormat('d MMMM')}</span></Link>}
+                    </div>
                   </td>
                 );
               })}

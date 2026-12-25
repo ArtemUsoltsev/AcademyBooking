@@ -27,13 +27,17 @@ export function Shell() {
   const asking = useRef(false);
   const signedIn = useRef(false);
   signedIn.current = !!me.data;
+  // «Лишитися тут» діє до наступного успішного входу: фонові перевірки щохвилини не питають знову
+  const declined = useRef(false);
+  useEffect(() => { declined.current = false; }, [me.dataUpdatedAt]);
   useEffect(() => {
     const onExpired = async () => {
-      if (asking.current || !signedIn.current) return;
+      if (asking.current || declined.current || !signedIn.current) return;
       asking.current = true;
       const from = here.current;
       const ok = await confirmAction({ title: 'Сеанс закінчився', body: <p>Увійдіть ще раз, і ми повернемо вас на цю сторінку. Заявку, яку ви заповнювали, збережено в цьому браузері.</p>, confirm: 'Увійти', cancel: 'Лишитися тут' });
       asking.current = false;
+      declined.current = !ok;
       if (ok) nav('/vhid', { state: { from } });
     };
     window.addEventListener(SESSION_EXPIRED, onExpired);

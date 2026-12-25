@@ -16,8 +16,8 @@ type Day = { outcome: 'held' | 'not_held'; from: string; to: string };
 
 export function OutcomeDialog({ b, onClose }: { b: S['BookingDetail']; onClose: () => void }) {
   const inv = useInvalidate();
-  // записують лише дні, що вже почалися; перелік сталий, поки діалог відкрито: заявка під ним може оновитися
-  const [slots] = useState(() => b.slots.filter((s) => isPast(s.start_at)));
+  // записують лише дні, що вже минули: кінець дня, який ще триває, невідомий; перелік сталий, поки діалог відкрито: заявка під ним може оновитися
+  const [slots] = useState(() => b.slots.filter((s) => isPast(s.end_at)));
   const [days, setDays] = useState<Record<string, Day>>(() => Object.fromEntries(slots.map((s) => [s.id, {
     outcome: s.outcome ?? 'held', from: hm(s.actual_start_at ?? s.start_at), to: hm(s.actual_end_at ?? s.end_at),
   }])));
@@ -79,12 +79,13 @@ export function RepeatDialog({ b, onClose }: { b: S['BookingDetail']; onClose: (
   const next = (from: string) => { let d = DateTime.fromISO(from, { zone: ZONE }).plus({ weeks: 1 }); while (d.toISODate()! < today) d = d.plus({ weeks: 1 }); return d.toISODate()!; };
   const [dates, setDates] = useState<string[]>([next(day0)]);
   const [results, setResults] = useState<S['RepeatResult'][] | null>(null);
-  const [checked, setChecked] = useState<S['RepeatResult'][] | null>(null);
-  const change = (d: string[]) => { setDates(d); setChecked(null); };
   const list = [...new Set(dates.filter(Boolean))].sort();
+  // відповідь перевірки дійсна лише для тих дат, про які питали: поки вона йшла, перелік могли змінити
+  const [answer, setAnswer] = useState<{ dates: string; results: S['RepeatResult'][] } | null>(null);
+  const checked = answer?.dates === list.join() ? answer.results : null;
   const wrong = list.some((d) => d < today || d > last || d === day0);
   const body = (preview: boolean) => ({ params: { path: { id: b.id } }, body: { dates: list, preview, submit: true } });
-  const check = useMutation({ mutationFn: () => call(api.POST('/bookings/{id}/repeat', body(true))), onSuccess: (r) => setChecked(r.results) });
+  const check = useMutation({ mutationFn: async () => { const asked = list.join(); return { dates: asked, results: (await call(api.POST('/bookings/{id}/repeat', body(true)))).results }; }, onSuccess: setAnswer });
   const once = useOnce();
   const make = useMutation({
     mutationFn: () => call(api.POST('/bookings/{id}/repeat', body(false))),
@@ -110,11 +111,11 @@ export function RepeatDialog({ b, onClose }: { b: S['BookingDetail']; onClose: (
       <div className="stack stack--tight">
         {dates.map((d, i) => (
           <div className="row gap-2" key={i}>
-            <label className="ab-input field-narrow"><span className="sr-only">Дата повтору {i + 1}</span><input type="date" min={today} max={last} value={d} onChange={(e) => change(dates.map((x, k) => (k === i ? e.target.value : x)))} /></label>
-            {dates.length > 1 && <button type="button" className="ab-iconbtn" aria-label={`Прибрати дату ${i + 1}`} onClick={() => change(dates.filter((_, k) => k !== i))}><Icon name="x" size="sm" /></button>}
+            <label className="ab-input field-narrow"><span className="sr-only">Дата повтору {i + 1}</span><input type="date" min={today} max={last} value={d} onChange={(e) => setDates(dates.map((x, k) => (k === i ? e.target.value : x)))} /></label>
+            {dates.length > 1 && <button type="button" className="ab-iconbtn" aria-label={`Прибрати дату ${i + 1}`} onClick={() => setDates(dates.filter((_, k) => k !== i))}><Icon name="x" size="sm" /></button>}
           </div>
         ))}
-        {dates.length < MAX_DATES && <div><Btn size="sm" kind="ghost" icon="plus" onClick={() => change([...dates, next(dates.filter(Boolean).sort().at(-1) ?? day0)])}>Ще через тиждень</Btn></div>}
+        {dates.length < MAX_DATES && <div><Btn size="sm" kind="ghost" icon="plus" onClick={() => setDates([...dates, next(dates.filter(Boolean).sort().at(-1) ?? day0)])}>Ще через тиждень</Btn></div>}
       </div>
       {wrong && <span className="ab-error"><Icon name="x-circle" size="sm" />Дати мають бути від сьогодні, у межах двох років і не в день самого заходу.</span>}
       {checked && (

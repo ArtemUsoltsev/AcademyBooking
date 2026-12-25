@@ -2,6 +2,15 @@
 
 Правила сумісності — у вступі `openapi.yaml`, розділ «Версії й сумісність». Нові записи — зверху.
 
+## 0.9.0 — 2026-12-25
+- Заявка: питання замовнику й відповідь (`askCustomer`, `answerQuestion`, `question`, `question_open`), відкликання погодження (`reopenBooking`), код `text_required`.
+- Довідники: `listCancellationReasons`, `updateCancellationReasons`, `listCateringZones`, `createCateringZone`, `updateCateringZone`, `createRoom`, `createEquipment`; `RoomPatch` має `name` і `kind`.
+- Правило `ready_check_hours`: служба, що не підтвердила готовність напередодні, отримує нагадування. `retryMail` — повторити лист, що не пішов.
+- Обов'язкові поля позначено в усіх відповідях, які сервер справді завжди віддає; дати мають `format`.
+- `ALTERNATIVES` приходить і до `EQUIPMENT_ISSUE`; у звіті `interceptions.kind` — `responsible_changed`.
+- На відкритому стенді людей і ролі гість не змінює: 403.
+- Приклади запитів у ключових операціях. Перевірка бекенду — `api/conformance/check.mjs`, порівняння версій — `api/conformance/diff.mjs`.
+
 ## 0.8.0 — 2026-12-25
 - Вступ доповнено: часткові зміни, порядок у переліках, стани, правила за часом, вхід у продукті, адреси екранів, сумісність.
 - Таблиці переходів `BookingStatus.x-transitions` і `ServiceRequestStatus.x-transitions`, перелік `x-timed-rules`.

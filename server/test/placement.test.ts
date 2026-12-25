@@ -46,10 +46,10 @@ describe('розміщення дня', () => {
     const where = (id: string) => p.items.find((i) => i.booking_id === id)!.proposed_room_id;
     expect(where(a)).toBe('room-cinema');
     expect(where(b)).not.toBe('room-cinema');
-    expect(where(b)).toBeTruthy();
+    expect(new Rules(db).rooms.get(where(b)!)!.capacity).toBeGreaterThanOrEqual(18);
     const big = where(c)!;
     expect(new Rules(db).rooms.get(big)!.capacity).toBeGreaterThanOrEqual(100);
-    expect(where(d)).toBeTruthy();
+    expect(new Rules(db).rooms.get(where(d)!)!.capacity).toBeGreaterThanOrEqual(30);
     expect(p.unplaced).toEqual([]);
 
     applyPlacement(db, admin(db), p.moves.map((m) => ({ slot_id: m.slot_id, room_id: m.to_room_id })));
@@ -79,7 +79,7 @@ describe('розміщення дня', () => {
     clock.set(addMinutes(NOW, 5));
     const late = book(db, null, huge, '10:00', '12:00');
     const p = dayPlacement(db, admin(db), D);
-    expect(p.items.find((i) => i.booking_id === early)!.proposed_room_id).toBeTruthy();
+    expect(p.items.find((i) => i.booking_id === early)!.proposed_room_id).toBe(dayPlacement(db, admin(db), D).rooms.find((r) => r.movable && r.capacity === huge)!.id);
     expect(p.unplaced.map((u) => u.booking_id)).toEqual([late]);
     expect(p.unplaced[0].taken_by.flatMap((t) => t.titles)).toContain(`Захід ${huge}`);
     expect(p.unplaced[0].reason).toContain('учасників');
@@ -128,7 +128,6 @@ describe('розміщення дня', () => {
     expect(res.approved).toEqual([a]);
     expect(db.get<{ status: string }>('SELECT status FROM bookings WHERE id = $id', { id: a })!.status).toBe('confirmed');
     expect(db.get<{ status: string }>('SELECT status FROM bookings WHERE id = $id', { id: b })!.status).toBe('pending');
-    expect(mb).toBeTruthy();
     const res2 = applyPlacement(db, admin(db), [{ slot_id: mb.slot_id, room_id: ma.to_room_id }], { approve: false });
     expect(res2.approved).toEqual([]);
     expect(db.get<{ status: string }>('SELECT status FROM bookings WHERE id = $id', { id: b })!.status).toBe('pending');

@@ -57,10 +57,13 @@ type Span = { start_at: string; end_at: string };
 /**
  * Захід перенесли, а послуги окремо не чіпали: час подачі їде за своїм днем. Днів стільки ж — відповідність за порядком,
  * і час зсувається на стільки, на скільки змінився початок; кількість інша — за датою; дня вже немає — час лишається,
- * і людина побачить «поза часом заходу».
+ * і людина побачить «поза часом заходу». `paired` — дні вже стоять парами (розміщення дня знає, який куди переїхав).
  */
-export function shiftServeTimes<T extends { serve_at?: string | null }>(items: T[], was: Span[], now: Span[]): T[] {
-  const byStart = (xs: Span[]) => xs.map((s) => ({ start_at: new Date(s.start_at).toISOString(), end_at: new Date(s.end_at).toISOString() })).sort((a, b) => a.start_at.localeCompare(b.start_at));
+export function shiftServeTimes<T extends { serve_at?: string | null }>(items: T[], was: Span[], now: Span[], paired = false): T[] {
+  const byStart = (xs: Span[]) => {
+    const list = xs.map((s) => ({ start_at: new Date(s.start_at).toISOString(), end_at: new Date(s.end_at).toISOString() }));
+    return paired ? list : list.sort((a, b) => a.start_at.localeCompare(b.start_at));
+  };
   const old = byStart(was);
   const cur = byStart(now);
   return items.map((it) => {

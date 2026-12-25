@@ -191,7 +191,7 @@ describe('служби дізнаються про зміни', () => {
     expect(request(db, id)).toBeUndefined();
     updateBooking(db, admin(db), id, { items: [], acknowledge_warnings: true } as any);
     updateBooking(db, admin(db), id, { items: [coffee()], acknowledge_warnings: true } as any); // замовили знову
-    expect(request(db, id)).toBeTruthy();
+    expect(request(db, id)).toMatchObject({ booking_id: id, status: 'sent' });
   });
 
   it('відхилений резерв скасовує запити, створені вручну', () => {

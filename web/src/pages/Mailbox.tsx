@@ -3,12 +3,13 @@
  * На показі зручно глянути, що отримав кейтеринг чи HR, не відкриваючи пошту.
  */
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { api, call, type S } from '../api/client';
-import { can, useMe } from '../api/queries';
+import { can, useInvalidate, useMe } from '../api/queries';
 import { relative } from '../lib/format';
 import { ROLE } from '../lib/labels';
-import { Empty, Icon, LoadError, PageHead, Skeleton, cx } from '../ui/ui';
+import { announce } from '../ui/feedback';
+import { Btn, Empty, ErrorNotice, Icon, LoadError, PageHead, Skeleton, cx } from '../ui/ui';
 
 const MAIL: Record<string, string> = { queued: 'у черзі на відправку', sent: 'надіслано на пошту', failed: 'не надіслано' };
 
@@ -51,19 +52,26 @@ export function Mailbox() {
               </li>
             ))}
           </ul>
-          {mail && <Preview m={mail} />}
+          {mail && <Preview key={mail.id} m={mail} canRetry={!!me.data?.stand_admin} />}
         </div>
       )}
     </div>
   );
 }
 
-function Preview({ m }: { m: S['OutboxMail'] }) {
+function Preview({ m, canRetry }: { m: S['OutboxMail']; canRetry: boolean }) {
+  const inv = useInvalidate();
+  const retry = useMutation({
+    mutationFn: () => call(api.POST('/demo/outbox/{id}/retry', { params: { path: { id: m.id! } } })),
+    onSuccess: () => { inv(); announce('Лист повернуто в чергу на відправку'); },
+  });
   return (
     <section className="mailbox__view" aria-label="Лист">
       <header>
         <h2>{m.subject}</h2>
         <p className="muted small">Кому: {m.to_name}{m.to_email && ` <${m.to_email}>`} · {relative(m.created_at)}</p>
+        {canRetry && m.mail_status === 'failed' && <Btn size="sm" busy={retry.isPending} onClick={() => retry.mutate()}>Надіслати ще раз</Btn>}
+        <ErrorNotice error={retry.error} />
       </header>
       <iframe title={m.subject} srcDoc={m.html} sandbox="" className="mailbox__frame" />
     </section>

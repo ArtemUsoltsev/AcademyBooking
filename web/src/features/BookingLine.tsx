@@ -22,6 +22,7 @@ export function slotLine(b: Pick<S['BookingSummary'], 'slots'>) {
 
 /** Чого чекає заявка — людською мовою (DESIGN.md: статус з очікуванням). Позначка «Резерв сплив» уже є в бейджі, тут — що зробити. */
 export function waitingFor(b: S['BookingSummary']) {
+  if (b.question_open) return { tone: 'warning' as const, text: 'Адміністратор поставив питання: чекаємо відповіді замовника' };
   if (b.status === 'pending' && b.respond_by)
     return isPast(b.respond_by)
       ? { tone: 'danger' as const, text: `Відповідь прострочено: мали відповісти ${relative(b.respond_by)}` }

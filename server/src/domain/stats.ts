@@ -211,6 +211,12 @@ export function dashboard(db: Db, f: StatsFilter) {
     if (e.actor_id && e.actor_id !== b.created_by && !e.asked) interceptions.push({ kind: 'moved_by_admin', room_name: null, start_at: null, released_by: b.company, released_number: b.number, taken_by: null, taken_number: null, hours_after: null, at: e.at });
   }
 
+  // передали іншій відповідальній особі: захід той самий, а людина на місці інша
+  for (const e of db.all<{ booking_id: string; at: string }>(`SELECT booking_id, MAX(at) AS at FROM booking_events WHERE booking_id ${IN_IDS} AND kind = 'responsible_changed' GROUP BY booking_id`, { ids })) {
+    const b = byId.get(e.booking_id)!;
+    interceptions.push({ kind: 'responsible_changed', room_name: null, start_at: null, released_by: b.company, released_number: b.number, taken_by: null, taken_number: null, hours_after: null, at: e.at });
+  }
+
   // 6. Процес
   const submittedEv = db.all<any>(`SELECT booking_id, at FROM booking_events WHERE booking_id ${IN_IDS} AND kind = 'submitted'`, { ids });
   const decided = new Map(db.all<any>(`SELECT booking_id, MIN(at) AS at FROM booking_events WHERE booking_id ${IN_IDS} AND kind IN ('approved','rejected','held') GROUP BY booking_id`, { ids }).map((x) => [x.booking_id, x.at as string]));

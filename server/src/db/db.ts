@@ -9,7 +9,7 @@ export type Row = Record<string, any>;
 const schema = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
 
 /** Номер схеми бази (PRAGMA user_version). Збільшувати з кожним новим стовпцем чи таблицею. */
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 export const EVENT_FORMATS = ['Тренінг', 'Нарада', 'Стратегічна сесія', 'Конференція', 'Воркшоп', 'Лекція', 'Співбесіди', 'Нетворкінг', 'Інше'];
 
@@ -52,11 +52,21 @@ export class Db {
       ['bookings', 'outcome_at', 'TEXT'],
       ['bookings', 'change_reminded_at', 'TEXT'],
       ['service_requests', 'done_escalated_at', 'TEXT'],
+      ['bookings', 'question', 'TEXT'],
+      ['bookings', 'question_by', 'TEXT'],
+      ['bookings', 'question_at', 'TEXT'],
+      ['bookings', 'answer', 'TEXT'],
+      ['bookings', 'answered_at', 'TEXT'],
+      ['bookings', 'ready_checked_at', 'TEXT'],
       ['change_requests', 'base_slots_json', 'TEXT'],
     ];
     for (const [t, c, def] of add) {
       const cols = this.raw.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[];
-      if (!cols.some((x) => x.name === c)) this.raw.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${def}`);
+      if (cols.some((x) => x.name === c)) continue;
+      this.raw.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${def}`);
+      // правило «не позначено виконаним» — для нових заходів: про всю минулу історію адміністратора не засипаємо
+      if (c === 'done_escalated_at') this.raw.exec(`UPDATE service_requests SET done_escalated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+        WHERE status IN ('sent','accepted','problem') AND booking_id IN (SELECT id FROM bookings WHERE status = 'completed')`);
     }
     // Версія заявки росте сама з кожною зміною змісту чи статусу: усі вони пишуть updated_at.
     // Службові позначки (нагадування, «потребує перевірки») його не чіпають, тож форму не застарюють.
@@ -81,7 +91,11 @@ export class Db {
     }
     for (const [c, def] of [['outcome', "TEXT CHECK (outcome IN ('held','not_held'))"], ['actual_start_at', 'TEXT'], ['actual_end_at', 'TEXT']])
       if (!(this.raw.prepare('PRAGMA table_info(booking_slots)').all() as { name: string }[]).some((x) => x.name === c)) this.raw.exec(`ALTER TABLE booking_slots ADD COLUMN ${c} ${def}`);
-    // довідник форматів заходу раніше був у коді: у наявній базі заповнюємо його тими самими назвами
+    this.seedFormats();
+  }
+
+  /** Довідник форматів заходу раніше був у коді: порожній заповнюємо тими самими назвами. */
+  seedFormats() {
     if (!(this.raw.prepare('SELECT COUNT(*) AS n FROM event_formats').get() as { n: number }).n)
       EVENT_FORMATS.forEach((name, i) => this.raw.prepare('INSERT INTO event_formats(id, name, sort_order) VALUES (?, ?, ?)').run(`ef-${i + 1}`, name, i + 1));
   }

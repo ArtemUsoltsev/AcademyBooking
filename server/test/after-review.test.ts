@@ -36,17 +36,27 @@ describe('форма: подачі лишаються при своїх днях
   const two = { coffee: { day: '' }, 'coffee#2': { day: D2 } };
   const days = (r: Record<string, { day?: string }>, first: string) => Object.values(r).map((v) => v.day || first);
   it('день прибрали — його подача зникає, інша лишається', () => {
-    expect(days(moveServings(two, [D, D2], [D], id, true), D)).toEqual([D]);
-    expect(days(moveServings(two, [D, D2], [D2], id, true), D2)).toEqual([D2]);
+    expect(days(moveServings(two, [D, D2], [D], id, 1), D)).toEqual([D]);
+    expect(days(moveServings(two, [D, D2], [D2], id, 0), D2)).toEqual([D2]);
   });
   it('єдина подача послуги не зникає разом з днем', () => {
-    expect(days(moveServings({ clean: { day: '' } }, [D, D2], [D2], id, true), D2)).toEqual([D2]);
+    expect(days(moveServings({ clean: { day: '' } }, [D, D2], [D2], id, 0), D2)).toEqual([D2]);
   });
   it('день перенесли — подача їде за ним, і через порожню дату теж', () => {
-    expect(days(moveServings(two, [D, D2], [D2, D3], id), D2)).toEqual([D3, D2]);
-    expect(days(moveServings(two, [D, D2], ['2027-01-18', D], id), '2027-01-18')).toEqual([D, '2027-01-18']);
-    const cleared = moveServings(two, [D, D2], [D2], id);
-    expect(days(moveServings(cleared, [D2], [D2, D3], id), D2)).toEqual([D3, D2]);
+    expect(days(moveServings(two, [D, D2], [D3, D2], id), D2)).toEqual([D3, D2]);
+    const cleared = moveServings(two, [D, D2], ['', D2], id);
+    expect(days(moveServings(cleared, ['', D2], [D3, D2], id), D2)).toEqual([D3, D2]);
+  });
+  it('перенесли весь захід на день пізніше, день за днем: дні не міняються місцями', () => {
+    const half = moveServings(two, [D, D2], [D2, D2], id); // на мить обидва дні мають одну дату
+    expect(days(moveServings(half, [D2, D2], [D2, D3], id), D2)).toEqual([D2, D3]);
+    const back = moveServings(two, [D, D2], [D, D], id);
+    expect(days(moveServings(back, [D, D], ['2027-01-18', D], id), '2027-01-18')).toEqual(['2027-01-18', D]);
+  });
+  it('два зали одного дня перенесли, потім додали день: кава на своєму дні', () => {
+    const one = { coffee: { day: '' } };
+    const both = moveServings(moveServings(one, [D, D], [D2, D], id), [D2, D], [D2, D2], id);
+    expect(days(moveServings(both, [D2, D2], [D2, D2, D3], id), D2)).toEqual([D2]);
   });
   it('додали день — наявні подачі не рухаються', () => {
     expect(moveServings(two, [D, D2], [D, D2, D3], id)).toEqual(two);

@@ -7,7 +7,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { api, ApiError, call, type S } from '../api/client';
 import { can, roomName, useInvalidate, useMe, useReference, useRooms } from '../api/queries';
-import { CancelDialog, HoldDialog, RejectDialog, WarningsConfirm, useApprove, useRefreshStale } from '../features/actions';
+import { CancelDialog, HoldDialog, RejectDialog, TextDialog, WarningsConfirm, useApprove, useRefreshStale } from '../features/actions';
 import { itemQty, risksFor, waitingFor, when } from '../features/BookingLine';
 import { OrderSupplier, OrderedVia } from '../features/OrderSupplier';
 import { OutcomeDialog, RepeatDialog } from '../features/AfterEvent';
@@ -33,7 +33,7 @@ function Card({ b }: { b: S['BookingDetail'] }) {
   const nav = useNavigate();
   const inv = useInvalidate();
   const statusRef = useRef<HTMLDivElement>(null);
-  const [dlg, setDlg] = useState<null | 'reject' | 'cancel' | 'hold' | 'service' | 'outcome' | 'repeat'>(null);
+  const [dlg, setDlg] = useState<null | 'reject' | 'cancel' | 'hold' | 'service' | 'outcome' | 'repeat' | 'ask' | 'reopen'>(null);
   const toStatus = () => setTimeout(() => statusRef.current?.focus(), 400);
   // Після погодження кнопка зникає: фокус переводимо на блок стану, де видно новий етап.
   const ap = useApprove(b, () => requestAnimationFrame(() => statusRef.current?.focus()));
@@ -70,6 +70,7 @@ function Card({ b }: { b: S['BookingDetail'] }) {
           <>
             {A.has('approve') && <Btn kind="primary" busy={ap.busy} disabled={blockRisk} aria-describedby={blockRisk ? 'approve-why' : undefined} onClick={() => ap.approve(warnRisk)}>{b.status === 'tentative' ? 'Підтвердити резерв' : 'Погодити'}</Btn>}
             {A.has('submit') && <Link className="ab-btn ab-btn--primary" to={`/bookings/${b.id}/edit`}>Продовжити заявку</Link>}
+            {A.has('ask') && <Btn onClick={() => setDlg('ask')}>Поставити питання</Btn>}
             {A.has('reject') && <Btn onClick={() => setDlg('reject')}>Відхилити</Btn>}
             {A.has('hold') && b.status !== 'tentative' && <Btn onClick={() => setDlg('hold')}>Поставити резерв</Btn>}
             {A.has('extend_hold') && <Btn busy={extend.isPending} onClick={() => extend.mutate()}>Продовжити резерв</Btn>}
@@ -78,6 +79,7 @@ function Card({ b }: { b: S['BookingDetail'] }) {
             {A.has('record_outcome') && <Btn onClick={() => setDlg('outcome')}>{b.outcome ? 'Змінити факт' : 'Як пройшов захід'}</Btn>}
             {A.has('repeat') ? <Btn kind="ghost" icon="repeat" onClick={() => setDlg('repeat')}>Повторити</Btn>
               : A.has('copy') && <Btn kind="ghost" icon="repeat" busy={copy.isPending} onClick={() => once(() => copy.mutateAsync())}>Створити копію</Btn>}
+            {A.has('reopen') && <Btn kind="ghost" onClick={() => setDlg('reopen')}>Відкликати погодження</Btn>}
             {A.has('cancel') && <Btn kind="danger" onClick={() => setDlg('cancel')}>{b.status === 'draft' ? 'Видалити чернетку' : 'Скасувати'}</Btn>}
           </>
         }
@@ -85,6 +87,7 @@ function Card({ b }: { b: S['BookingDetail'] }) {
       {A.has('approve') && blockRisk && <p id="approve-why" className={cx('small card-why', !noRoomOnly && 'danger-text')}>{noRoomOnly
         ? <>Щоб погодити, оберіть зал: відкрийте {placeLink} або натисніть «Змінити».</>
         : <>Погодити не можна, доки є конфлікт: змініть час чи зал або розведіть заходи: {placeLink}.</>}</p>}
+      {b.question && ['pending', 'tentative', 'confirmed'].includes(b.status) && <Question b={b} />}
       {justDone && <DoneNotice b={b} kind={justDone} />}
       {ap.warnings && <WarningsConfirm warnings={ap.warnings} busy={ap.busy} onConfirm={() => ap.approve(true)} onCancel={ap.reset} />}
       <ErrorNotice error={ap.error ?? extend.error ?? copy.error} />
@@ -175,12 +178,48 @@ function Card({ b }: { b: S['BookingDetail'] }) {
       </div>
 
       <RejectDialog booking={b} open={dlg === 'reject'} onClose={() => setDlg(null)} onDone={toStatus} />
+      {(dlg === 'ask' || dlg === 'reopen') && <TextDialog kind={dlg} booking={b} onClose={() => setDlg(null)} onDone={toStatus} />}
       <CancelDialog booking={b} open={dlg === 'cancel'} onClose={() => setDlg(null)} onDone={toStatus} />
       {dlg === 'outcome' && <OutcomeDialog b={b} onClose={() => setDlg(null)} />}
       {dlg === 'repeat' && <RepeatDialog b={b} onClose={() => setDlg(null)} />}
       <HoldDialog booking={b} open={dlg === 'hold'} onClose={() => setDlg(null)} />
       {dlg === 'service' && <AddServiceDialog b={b} onClose={() => setDlg(null)} />}
     </div>
+  );
+}
+
+/** Питання адміністратора до заявки і відповідь: замовник відповідає тут же або змінює заявку. */
+function Question({ b }: { b: S['BookingDetail'] }) {
+  const q = b.question!;
+  const inv = useInvalidate();
+  const [text, setText] = useState('');
+  const [touched, setTouched] = useState(false);
+  const m = useMutation({
+    mutationFn: () => call(api.POST('/bookings/{id}/answer', { params: { path: { id: b.id } }, body: { text: text.trim() } })),
+    onError: useRefreshStale(),
+    onSuccess: () => { inv(); announce('Відповідь надіслано адміністратору'); },
+  });
+  const mine = b.allowed_actions.includes('answer') && !b.allowed_actions.includes('ask');
+  const invalid = touched && !text.trim();
+  return (
+    <Notice tone={b.question_open ? 'warning' : 'info'} title={b.question_open && mine ? 'Адміністратор чекає вашої відповіді' : 'Питання до заявки'}>
+      <p><b>{q.by_name ?? 'Адміністратор'}, {at(q.at)}:</b> {q.text}</p>
+      {q.answered_at && <p className="mt-2">{q.answer ? <><b>Відповідь, {at(q.answered_at)}:</b> {q.answer}</> : `Замовник змінив заявку ${at(q.answered_at)}.`}</p>}
+      {b.question_open && !mine && <p className="muted small mt-2">Чекаємо відповіді замовника. Строк рішення поки не спливає.</p>}
+      {mine && (
+        <div className="stack mt-2">
+          <Field label="Ваша відповідь" req hint="Або натисніть «Змінити» й виправте заявку: це теж відповідь." error={invalid ? 'Напишіть відповідь.' : null}>
+            {(id) => (
+              <div className={cx('ab-input ab-input--area', invalid && 'ab-input--invalid')}>
+                <textarea id={id} maxLength={MAX.text} value={text} onChange={(e) => setText(e.target.value)} aria-invalid={invalid || undefined} aria-required />
+              </div>
+            )}
+          </Field>
+          <ErrorNotice error={m.error} />
+          <div><Btn kind="primary" busy={m.isPending} onClick={() => { setTouched(true); if (text.trim()) m.mutate(); }}>Надіслати відповідь</Btn></div>
+        </div>
+      )}
+    </Notice>
   );
 }
 

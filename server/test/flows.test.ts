@@ -126,7 +126,7 @@ describe('запити службам', () => {
     submitBooking(db, customer(db), id, {});
     approveBooking(db, admin(db), id, {});
     clock.set(at('2027-01-15', '09:00'));
-    expect(tick(db).sent).toBeGreaterThan(0);
+    expect(tick(db).sent).toBe(1);
     let cat = requests(db, id).find((r) => r.code === 'catering')!;
     expect(cat.status).toBe('sent');
     expect(cat.is_urgent).toBe(0);

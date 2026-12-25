@@ -31,7 +31,7 @@ function useSeen(open: boolean, version: number, reset: () => void) {
 
 /**
  * Погодити (або підтвердити резерв). Перед першою спробою питаємо підтвердження: після погодження замовник отримує лист,
- * а служби — запити, повернути це не можна. Якщо бекенд повернув попередження — показуємо їх (WarningsConfirm),
+ * а служби — запити: відкликання (ReopenDialog) шле їм ще й скасування. Якщо бекенд повернув попередження — показуємо їх (WarningsConfirm),
  * і повторне approve(true) вже не питає вдруге. Після успіху — announce; фокус переводить той, хто викликав (onDone).
  */
 export function useApprove(o: Pick<S['BookingSummary'], 'id' | 'version' | 'title' | 'status'>, onDone?: (b: S['BookingDetail']) => void) {
@@ -54,7 +54,7 @@ export function useApprove(o: Pick<S['BookingSummary'], 'id' | 'version' | 'titl
       const hold = o.status === 'tentative';
       const ok = await confirmAction({
         title: hold ? 'Підтвердити резерв?' : 'Погодити заявку?',
-        body: <p>{quote(o.title)}. Замовник отримає лист, служби — запити у свій строк. Скасувати погодження не можна, лише скасувати саму заявку.</p>,
+        body: <p>{quote(o.title)}. Замовник отримає лист, служби — запити у свій строк. Помилкове погодження можна відкликати до початку заходу.</p>,
         confirm: hold ? 'Підтвердити резерв' : 'Погодити',
       });
       if (!ok) return;
@@ -85,6 +85,50 @@ export function RejectDialog({ booking, open, onClose, onDone }: { booking: Pick
         {(id) => (
           <div className={`ab-input ab-input--area${invalid ? ' ab-input--invalid' : ''}`}>
             <textarea id={id} maxLength={MAX.text} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Наприклад: зал зайнятий для програми Академії, вільний Unity" aria-invalid={invalid || undefined} aria-required />
+          </div>
+        )}
+      </Field>
+      <ErrorNotice error={m.error} />
+    </Dialog>
+  );
+}
+
+const TEXT_DIALOG = {
+  ask: {
+    title: 'Поставити питання замовнику', label: 'Питання', send: 'Надіслати питання', keep: 'Не надсилати', need: 'Напишіть питання.', danger: false,
+    lead: 'Заявка лишиться на погодженні, а строк вашої відповіді чекатиме на замовника. Він отримає сповіщення з вашим питанням.', done: 'Питання надіслано',
+  },
+  reopen: {
+    title: 'Відкликати погодження?', label: 'Причина', send: 'Відкликати погодження', keep: 'Не відкликати', need: 'Напишіть причину: замовник побачить її в сповіщенні.', danger: true,
+    lead: 'Заявка знову чекатиме рішення, зал лишиться за нею. Запити службам буде скасовано: ті, хто їх уже отримав, дістануть лист про скасування.', done: 'Погодження відкликано',
+  },
+} as const;
+
+/** Питання замовнику або відкликання погодження: обидва — один обов'язковий текст, який побачить замовник. */
+export function TextDialog({ kind, booking, onClose, onDone }: { kind: keyof typeof TEXT_DIALOG; booking: Pick<S['BookingSummary'], 'id' | 'title' | 'version'>; onClose: () => void; onDone?: () => void }) {
+  const t = TEXT_DIALOG[kind];
+  const inv = useInvalidate();
+  const [text, setText] = useState('');
+  const [touched, setTouched] = useState(false);
+  const seen = useRef(booking.version);
+  const m = useMutation({
+    mutationFn: () => {
+      const params = { path: { id: booking.id } };
+      const version = seen.current;
+      return kind === 'ask' ? call(api.POST('/bookings/{id}/question', { params, body: { text: text.trim(), version } })) : call(api.POST('/bookings/{id}/reopen', { params, body: { reason: text.trim(), version } }));
+    },
+    onError: useRefreshStale(),
+    onSuccess: () => { inv(); onClose(); announce(`${t.done}: ${booking.title}`); onDone?.(); },
+  });
+  const invalid = touched && !text.trim();
+  return (
+    <Dialog open title={t.title} onClose={onClose}
+      footer={<><Btn onClick={onClose}>{t.keep}</Btn><Btn kind={t.danger ? 'danger' : 'primary'} busy={m.isPending} onClick={() => { setTouched(true); if (text.trim()) m.mutate(); }}>{t.send}</Btn></>}>
+      <p>{quote(booking.title)}. {t.lead}</p>
+      <Field label={t.label} req error={invalid ? t.need : null}>
+        {(id) => (
+          <div className={`ab-input ab-input--area${invalid ? ' ab-input--invalid' : ''}`}>
+            <textarea id={id} maxLength={MAX.text} value={text} onChange={(e) => setText(e.target.value)} aria-invalid={invalid || undefined} aria-required />
           </div>
         )}
       </Field>
