@@ -73,6 +73,8 @@ export const fieldsText = (keys: string[]) =>
   keys.filter((k) => k !== 'acknowledge_warnings').map((k) => BOOKING_FIELD[k] ?? k).join(', ');
 
 /** Налаштування: підпис і одиниця — для журналу дій. */
+const hoursText = (v: number) => count(v, 'година', 'години', 'годин');
+const keepText = (v: number) => (v ? count(v, 'день', 'дні', 'днів') : 'без обмеження');
 export const SETTING_LABEL: Record<string, { label: string; unit?: (v: number) => string }> = {
   buffer_before_default_min: { label: 'буфер до заходу', unit: minutesText },
   buffer_after_default_min: { label: 'буфер після заходу', unit: minutesText },
@@ -93,6 +95,13 @@ export const SETTING_LABEL: Record<string, { label: string; unit?: (v: number) =
   provider_link_days: { label: 'строк дії посилання виконавцю', unit: (v) => count(v, 'день', 'дні', 'днів') },
   reliability_attention_late_per_quarter: { label: 'позначка «увага»: пізніх скасувань за квартал' },
   reliability_attention_cancel_share: { label: 'позначка «увага»: частка скасувань', unit: (v) => `${Math.round(v * 100)} %` },
+  accept_before_event_hours: { label: 'відповідь служби потрібна до початку заходу', unit: hoursText },
+  done_reminder_hours: { label: 'нагадати про незакритий запит після заходу', unit: hoursText },
+  auto_approve_with_warnings: { label: 'без погодження навіть із застереженнями' },
+  placement_consent_required: { label: 'згода замовника на перенесення погодженого заходу' },
+  keep_notifications_days: { label: 'зберігати сповіщення', unit: keepText },
+  keep_audit_days: { label: 'зберігати журнал змін', unit: keepText },
+  keep_personal_days: { label: 'зберігати контакти в заявках після заходу', unit: keepText },
   interception_working_days: { label: 'чужий звільнений час зайняли протягом', unit: workDaysText },
 };
 const VISIBILITY: Record<string, string> = { busy_only: 'лише «зайнято»', titles: 'назва заходу і бізнес' };

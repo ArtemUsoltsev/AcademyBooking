@@ -1,6 +1,4 @@
 // Перевірка коду й безпеки 2026-12-22: кожен тест — окрема знахідка.
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import ExcelJS from 'exceljs';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -14,11 +12,11 @@ import { cancelRequest, createManualRequest, orderRequest, providerAction } from
 import { clock, nowIso } from '../src/domain/time.ts';
 import { inviteParticipant, upsertParticipant } from '../src/demo/stand.ts';
 import { mailConfigFromEnv, processMailQueue } from '../src/mail/queue.ts';
-import { actor, admin, at, customer, freshDb, slot } from './helpers.ts';
+import { actor, admin, at, customer, freshDb, slot, tempDir } from './helpers.ts';
 
 type TestDb = ReturnType<typeof freshDb>;
 const D = '2027-01-20';
-const backupDir = mkdtempSync(join(tmpdir(), 'ab-review-'));
+const backupDir = tempDir('ab-review-');
 afterEach(() => clock.set(null));
 
 const realMail = (db: TestDb) => db.run(`INSERT INTO meta(key, value) VALUES ('real_mail', '1')`);
@@ -290,7 +288,7 @@ describe('розміщення дня', () => {
     const db = freshDb();
     const id = confirmed(db);
     const s = getSlots(db, id)[0];
-    applyPlacement(db, admin(db), [{ slot_id: s.id, room_id: 'room-cinema', date: '2027-01-21' }]);
+    applyPlacement(db, admin(db), [{ slot_id: s.id, room_id: 'room-cinema', date: '2027-01-21', consent: true }]);
     expect(JSON.parse(getBooking(db, id)!.items_json)[0].serve_at).toBe(at('2027-01-21', '11:30'));
     const unity = db.get<{ name: string }>(`SELECT name FROM rooms WHERE id = 'room-unity'`)!.name;
     expect(notes(db, 'booking_changed').at(-1).body_text).toContain(`було ${unity}`);

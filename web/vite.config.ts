@@ -12,5 +12,5 @@ export default defineConfig({
     fs: { allow: ['..'] }, // токени, шрифти й іконки лежать у ../design
     proxy: { '/booking/api': api, '/booking/healthz': api },
   },
-  build: { outDir: 'dist', sourcemap: true },
+  build: { outDir: 'dist' }, // без карт коду: на стенді вони вдвічі збільшували б викладку
 });

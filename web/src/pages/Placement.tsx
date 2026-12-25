@@ -9,24 +9,20 @@ import { Link, useSearchParams } from 'react-router';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DateTime } from 'luxon';
 import { api, call, type S } from '../api/client';
-import { can, useMe } from '../api/queries';
-import { ZONE, hm, nowKyiv, plural, weekdayDm, quote } from '../lib/format';
+import { can, invalidateBookings, useMe } from '../api/queries';
+import { useSettings } from '../features/actions';
+import { useWorkdays } from '../lib/workdays';
+import { ZONE, hm, nowKyiv, people, plural, weekdayDm, quote } from '../lib/format';
 import { STATUS } from '../lib/labels';
 import { announce, confirmAction } from '../ui/feedback';
-import { Badge, Btn, Empty, ErrorNotice, Icon, Notice, PageHead, Panel, Seg, Skeleton } from '../ui/ui';
-import { DayGrid, nextWorkday, type CalView } from './Calendar';
+import { Badge, Btn, Empty, ErrorNotice, Icon, LoadError, Notice, PageHead, Panel, Seg, Skeleton } from '../ui/ui';
+import { DayGrid, type CalView } from './Calendar';
 
 const ALL: CalView = { label: 'title', match: () => true, filtered: false };
 
-// Поля, що з'являються після оновлення контракту (`gen:api`); до того фронт працює і без них.
-type Opt = { room_id: string; room_name: string; capacity: number };
-type Move = S['Placement']['moves'][number] & { options?: Opt[] };
-type Unplaced = S['Placement']['unplaced'][number] & { taken_by?: { room_id: string; room_name: string; titles: string[] }[] };
-type Item = S['Placement']['items'][number] & { kept?: boolean; pinned?: boolean };
-type ApplyResult = { applied?: number; booking_ids?: string[]; approved?: string[]; still_pending?: { booking_id: string; title: string; reason: string }[] };
-type ApplyMove = { slot_id: string; room_id: string; date?: string };
+type Move = S['Placement']['moves'][number];
+type ApplyMove = { slot_id: string; room_id: string; date?: string; consent?: boolean };
 
-const people = (n?: number) => (n == null ? '' : `${n} ${plural(n, 'учасник', 'учасники', 'учасників')}`);
 const dayLabel = (iso: string) => weekdayDm(DateTime.fromISO(iso, { zone: ZONE }).toUTC().toISO()!);
 
 export function Placement() {
@@ -40,12 +36,13 @@ export function Placement() {
   useEffect(() => { if (raw && !parsed?.isValid) setSp({ date }, { replace: true }); }, [raw]); // eslint-disable-line react-hooks/exhaustive-deps
   const d = DateTime.fromISO(date, { zone: ZONE });
   const set = (iso: string) => setSp({ date: iso });
+  const work = useWorkdays();
   const qc = useQueryClient();
 
   const [off, setOff] = useState<Set<string>>(new Set()); // заходи, які адміністратор лишає на місці
   const [pins, setPins] = useState<Map<string, string>>(new Map()); // свій зал замість запропонованого
   const [approve, setApprove] = useState(true);
-  const [left, setLeft] = useState<ApplyResult['still_pending']>([]);
+  const [left, setLeft] = useState<{ booking_id?: string; title?: string; reason?: string }[]>([]);
   useEffect(() => { setOff(new Set()); setPins(new Map()); setLeft([]); }, [date]);
   const keep = [...off].sort().join(',');
   const pin = [...pins].map(([s, r]) => `${s}:${r}`).sort().join(',');
@@ -66,21 +63,22 @@ export function Placement() {
   });
   const [view, setView] = useState<'after' | 'now'>('after');
   const apply = useMutation({
-    mutationFn: (body: { moves: ApplyMove[]; approve: boolean }) => call(api.POST('/placement/apply', { body })) as Promise<ApplyResult>,
+    mutationFn: (body: { moves: ApplyMove[]; approve: boolean }) => call(api.POST('/placement/apply', { body })),
     onSuccess: (res, body) => {
-      qc.invalidateQueries({ queryKey: ['placement'] }); qc.invalidateQueries({ queryKey: ['calendar'] }); qc.invalidateQueries({ queryKey: ['bookings'] });
+      invalidateBookings(qc);
       setOff(new Set()); setPins(new Map());
       const n = res.applied ?? body.moves.length;
       const ok = res.approved?.length ?? 0;
       announce(`Перенесено: ${n} ${plural(n, 'захід', 'заходи', 'заходів')}${ok ? `, погоджено: ${ok}` : ''}`);
       setLeft(res.still_pending ?? []);
     },
+    onError: () => invalidateBookings(qc), // день тим часом змінили: показати, як є
   });
 
   const p = pl.data;
-  const items = (p?.items ?? []) as Item[];
-  const moves = (p?.moves ?? []) as Move[];
-  const unplaced = (p?.unplaced ?? []) as Unplaced[];
+  const items = (p?.items ?? []);
+  const moves = (p?.moves ?? []);
+  const unplaced = (p?.unplaced ?? []);
   const byBooking = useMemo(() => new Map(items.map((i) => [i.booking_id!, i])), [items]); // лише для назв: у заявки може бути кілька слотів на день
   const bySlot = useMemo(() => new Map(items.map((i) => [i.slot_id!, i])), [items]);
   const roomOf = (m: Move) => pins.get(m.slot_id!) ?? m.to_room_id!;
@@ -104,12 +102,16 @@ export function Placement() {
     return n;
   });
 
+  // погоджений захід замовник уже вважає своїм: перенесення — лише після розмови з ним [П-49]
+  const needsTalk = (slot: string) => (settings.data?.placement_consent_required ?? true) && bySlot.get(slot)?.status === 'confirmed';
+  const settings = useSettings();
   const pendingChosen = chosen.filter((m) => bySlot.get(m.slot_id!)?.status === 'pending');
   const lettersChosen = chosen.filter((m) => ['confirmed', 'tentative'].includes(bySlot.get(m.slot_id!)?.status ?? ''));
 
   async function run(list: ApplyMove[], what: string) {
     const pend = list.filter((m) => bySlot.get(m.slot_id)?.status === 'pending').length;
     const letters = list.length - pend;
+    const talk = list.filter((m) => needsTalk(m.slot_id));
     const ok = await confirmAction({
       title: what,
       body: (
@@ -119,11 +121,12 @@ export function Placement() {
             ? <li>{pend} {plural(pend, 'заявку', 'заявки', 'заявок')} на погодженні буде погоджено, якщо після перенесення не лишиться конфлікту. Замовники отримають лист про погодження.</li>
             : <li>{pend} {plural(pend, 'заявка лишиться', 'заявки лишаться', 'заявок лишиться')} на погодженні: погодите їх у черзі «Сьогодні».</li>)}
           <li>Кожна зміна потрапить у журнал заявки.</li>
+          {talk.length > 0 && <li><b>Уже погоджено:</b> {talk.map((m) => quote(bySlot.get(m.slot_id)?.title)).join(', ')}. Переносьте, лише якщо домовилися із замовником.</li>}
         </ul>
       ),
-      confirm: 'Перенести',
+      confirm: talk.length ? 'Замовник згоден, перенести' : 'Перенести',
     });
-    if (ok) apply.mutate({ moves: list, approve });
+    if (ok) apply.mutate({ moves: list.map((m) => (needsTalk(m.slot_id) ? { ...m, consent: true } : m)), approve });
   }
 
   if (me.data && !allowed) {
@@ -137,6 +140,7 @@ export function Placement() {
     );
   }
 
+  const nextDay = work.nearest(d.plus({ days: 1 })).toISODate()!;
   const unassigned = items.filter((i) => !i.room_id).length;
   const recalculating = pl.isFetching && pl.isPlaceholderData;
   return (
@@ -145,15 +149,16 @@ export function Placement() {
         sub="Сервіс пропонує, як розвести заходи по залах за кількістю учасників і часом, з поділом Big Idea на 218.1–3 і Unity на дві половини. Нічого не зміниться, доки ви не застосуєте вибрані." />
       <div className="toolbar">
         <div className="row gap-1">
-          <button className="ab-iconbtn" aria-label="Попередній робочий день" onClick={() => set(nextWorkday(d, -1).toISODate()!)}><Icon name="chevron-left" /></button>
-          <button className="ab-iconbtn" aria-label="Наступний робочий день" onClick={() => set(nextWorkday(d, 1).toISODate()!)}><Icon name="chevron-right" /></button>
+          <button className="ab-iconbtn" aria-label="Попередній день" onClick={() => set(d.minus({ days: 1 }).toISODate()!)}><Icon name="chevron-left" /></button>
+          <button className="ab-iconbtn" aria-label="Наступний день" onClick={() => set(d.plus({ days: 1 }).toISODate()!)}><Icon name="chevron-right" /></button>
         </div>
         <h2 className="toolbar__title">{d.setLocale('uk').toFormat('cccc, d MMMM')}</h2>
         <label className="ab-input toolbar__date"><span className="sr-only">Дата</span><input type="date" value={date} onChange={(e) => e.target.value && set(e.target.value)} /></label>
         <div className="toolbar__spacer" />
         <Link className="ab-btn ab-btn--ghost" to={`/calendar?date=${date}`}><Icon name="calendar" size="sm" />Календар дня</Link>
       </div>
-      <ErrorNotice error={pl.error ?? apply.error} />
+      <LoadError error={pl.error} title={p ? 'Пропозиція не оновилась' : 'Розміщення не завантажилось'} busy={pl.isFetching} onRetry={() => { void pl.refetch(); void cal.refetch(); }} />
+      <ErrorNotice error={apply.error} title="Заходи не перенесено" />
       {left && left.length > 0 && (
         <Notice tone="warning" title={`Лишились на погодженні: ${left.length}`}
           action={<Btn size="sm" kind="ghost" onClick={() => setLeft([])}>Закрити</Btn>}>
@@ -162,9 +167,9 @@ export function Placement() {
           </ul>
         </Notice>
       )}
-      {pl.isPending || !p ? <Skeleton rows={8} /> : items.length === 0 ? (
+      {!p ? !pl.error && <Skeleton rows={8} /> : items.length === 0 ? (
         <Empty title="Цього дня заходів немає"
-          action={<Btn onClick={() => set(nextWorkday(d, 1).toISODate()!)}>Наступний робочий день: {dayLabel(nextWorkday(d, 1).toISODate()!)}</Btn>}>
+          action={<Btn onClick={() => set(nextDay)}>Наступний робочий день: {dayLabel(nextDay)}</Btn>}>
           Розміщувати нічого. Оберіть інший день у полі дати вгорі.
         </Empty>
       ) : (
@@ -266,7 +271,7 @@ export function Placement() {
                   const taken = u.taken_by ?? [];
                   return (
                     <li key={u.slot_id}>
-                      <div className="row gap-2 wrap"><Badge tone="danger" icon="warning">Конфлікт</Badge><Link to={`/bookings/${u.booking_id}`}>{it?.title}</Link> <span className="muted small">{it?.company_short_name} · {people(it?.participants)} · {hm(it?.start_at)}–{hm(it?.end_at)}</span></div>
+                      <div className="row gap-2 wrap"><Badge tone="danger" icon="warning">Конфлікт</Badge><Link to={`/bookings/${u.booking_id}`}>{it?.title}</Link> <span className="muted small">{it?.company_short_name} · {people(it?.participants ?? 0)} · {hm(it?.start_at)}–{hm(it?.end_at)}</span></div>
                       <div className="small">{u.reason}.</div>
                       {taken.length > 0 && (
                         <div className="small muted">Зали на цю групу зайняті: {taken.slice(0, 4).map((t) => `${t.room_name} (${(t.titles ?? []).map(quote).join(', ')})`).join('; ')}.</div>
@@ -313,7 +318,7 @@ export function Placement() {
             <h2 className="h-sec">Розклад залів</h2>
             {moves.length > 0 && <Seg label="Розклад" value={view} onChange={setView} options={[{ value: 'after', label: 'Як буде' }, { value: 'now', label: 'Як зараз' }]} />}
           </div>
-          {cal.isPending || !after ? <Skeleton rows={6} /> : (
+          {!after ? (cal.error ? <LoadError error={cal.error} title="Розклад залів не завантажився" busy={cal.isFetching} onRetry={() => { void cal.refetch(); }} /> : <Skeleton rows={6} />) : (
             <DayGrid cal={view === 'after' ? after : cal.data!} day={d.startOf('day')} canCreate={false} v={ALL}
               conflicts={view === 'after' ? conflictSlots : undefined} tightMin={p.turnover_warn_min ?? undefined} />
           )}

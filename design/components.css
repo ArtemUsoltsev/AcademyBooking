@@ -86,7 +86,7 @@
 .ab-check{display:inline-flex;align-items:center;gap:8px;font-size:var(--ab-fs-sm);cursor:pointer}
 .ab-check input{width:16px;height:16px;margin:0;accent-color:var(--ab-black)}
 .ab-switch{display:inline-flex;align-items:center;gap:10px;font-size:var(--ab-fs-sm);cursor:pointer}
-.ab-switch input{appearance:none;width:34px;height:20px;margin:0;border-radius:10px;background:var(--ab-n-300);position:relative;cursor:pointer;transition:background var(--ab-dur) var(--ab-ease)}
+.ab-switch input{appearance:none;flex:none;width:34px;height:20px;margin:0;border-radius:10px;background:var(--ab-n-500);position:relative;cursor:pointer;transition:background var(--ab-dur) var(--ab-ease)}
 .ab-switch input::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--ab-white);box-shadow:var(--ab-shadow-1);transition:transform var(--ab-dur) var(--ab-ease)}
 .ab-switch input:checked{background:var(--ab-black)}
 .ab-switch input:checked::after{transform:translateX(14px);background:var(--ab-yellow)}
@@ -233,7 +233,7 @@
 .ab-room__reason{font-size:var(--ab-fs-sm);color:var(--ab-n-700);display:flex;gap:6px;align-items:flex-start}
 
 /* ---------- Календар: смуги зали × час ---------- */
-.ab-cal{--hours:12;--start:8;background:var(--ab-white);border:var(--ab-border);border-radius:var(--ab-r-3);overflow:auto}
+.ab-cal{--hours:14;--start:7;position:relative;background:var(--ab-white);border:var(--ab-border);border-radius:var(--ab-r-3);overflow:auto}
 .ab-cal__grid{display:grid;grid-template-columns:168px 1fr;min-width:880px}
 .ab-cal__corner,.ab-cal__hours{position:sticky;top:0;z-index:2;background:var(--ab-n-50);border-bottom:var(--ab-border);height:30px}
 .ab-cal__corner{left:0;z-index:3;font-size:var(--ab-fs-xs);color:var(--ab-text-muted);display:flex;align-items:center;padding:0 10px;font-weight:var(--ab-fw-semibold)}
@@ -253,8 +253,9 @@
 .ab-ev b{font-weight:var(--ab-fw-semibold);overflow:hidden;text-overflow:ellipsis}
 .ab-ev b{display:flex;align-items:center;gap:4px;min-width:0}
 .ab-ev b .ab-icon{flex:none}
+.ab-ev__name{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .ab-ev span{overflow:hidden;text-overflow:ellipsis;color:inherit}
-.ab-ev__flag{flex:none;font-style:normal;font-weight:var(--ab-fw-bold);text-transform:uppercase;letter-spacing:.02em;font-size:11px}
+.ab-ev__flag{flex:none;font-style:normal;font-weight:var(--ab-fw-bold);text-transform:uppercase;letter-spacing:.02em;font-size:var(--ab-fs-xs)}
 a.ab-ev:hover{box-shadow:0 0 0 2px var(--ab-yellow)}
 /* підтверджене: світле тло й суцільна чорна рамка (без чорних площин); на погодженні — пунктир, резерв — штрихування */
 .ab-ev--confirmed{background:var(--ab-white);border:2px solid var(--ab-black);color:var(--ab-black)}
@@ -298,7 +299,7 @@ a.ab-ev:hover{box-shadow:0 0 0 2px var(--ab-yellow)}
 
 /* ---------- Діалог (лише коли треба захистити рішення: скасування, відхилення) ---------- */
 .ab-dialog{width:min(520px,calc(100vw - 32px));padding:0;border:0;border-radius:var(--ab-r-3);box-shadow:var(--ab-shadow-pop);color:var(--ab-text)}
-.ab-dialog::backdrop{background:rgba(0,0,0,.4)}
+.ab-dialog::backdrop{background:color-mix(in srgb,var(--ab-black) 40%,transparent)}
 .ab-dialog__head{padding:var(--ab-s-4) var(--ab-s-5) 0}
 .ab-dialog__head h2,.ab-dialog__head h3{margin:0;font-size:var(--ab-fs-xl)}
 .ab-dialog__body{padding:var(--ab-s-4) var(--ab-s-5);display:flex;flex-direction:column;gap:var(--ab-s-4)}
@@ -331,7 +332,7 @@ a.ab-ev:hover{box-shadow:0 0 0 2px var(--ab-yellow)}
 .ab-sign__now{margin:var(--ab-s-8) 0 var(--ab-s-6)}
 .ab-sign__label{display:inline-block;padding:2px 8px;border-radius:var(--ab-r-1);background:var(--ab-yellow);color:var(--ab-black);font-size:var(--ab-fs-sm);font-weight:var(--ab-fw-bold);letter-spacing:.04em;text-transform:uppercase}
 .ab-sign__label--quiet{background:var(--ab-n-100)}
-.ab-sign__title{font-size:var(--ab-fs-display);font-weight:var(--ab-fw-bold);line-height:1.05;letter-spacing:-.02em;margin:6px 0}
+.ab-sign__title{font-size:var(--ab-fs-display);font-weight:var(--ab-fw-bold);line-height:1.1;letter-spacing:-.02em;margin:6px 0 12px;overflow-wrap:anywhere}
 .ab-sign__time{font-size:var(--ab-fs-2xl);color:var(--ab-n-700)}
 .ab-sign__next{font-size:var(--ab-fs-xl);border-top:var(--ab-border);padding-top:var(--ab-s-4);display:flex;gap:var(--ab-s-6)}
 

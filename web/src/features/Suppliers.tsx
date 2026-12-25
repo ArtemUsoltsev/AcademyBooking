@@ -3,7 +3,9 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, call, type S } from '../api/client';
 import { announce } from '../ui/feedback';
-import { Badge, Btn, ErrorNotice, Field, Icon, Panel, Skeleton } from '../ui/ui';
+import { badEmail, badPhone } from '../lib/format';
+import { MAX } from '../lib/limits';
+import { Badge, Btn, ErrorNotice, Field, Icon, LoadError, Panel, Skeleton, Table, cx } from '../ui/ui';
 
 type Sup = S['Supplier'];
 const FIELDS = [
@@ -23,13 +25,13 @@ export function Suppliers() {
     onSuccess: (_r, v) => { announce(v.done); done(); },
   });
   const [edit, setEdit] = useState<string | null>(null);
-  if (!q.data) return <Skeleton rows={5} />;
+  if (!q.data) return q.error ? <LoadError error={q.error} title="Постачальники не завантажились" busy={q.isFetching} onRetry={() => { void q.refetch(); }} /> : <Skeleton rows={5} />;
   return (
     <div className="stack">
       <p className="prose">Кейтеринг замовляють двома шляхами: через Д.Сервіс, службу Академії, яка отримує запит у сервісі й виконує його, або листом напряму постачальнику з цього переліку. Лист сервіс складає з даних заявки. Вимкнений постачальник зникає зі списку вибору.</p>
       <ErrorNotice error={upd.error} title="Зміну не збережено" />
       <Panel title="Постачальники кейтерингу" flush>
-        <table className="ab-table">
+        <Table>
           <thead><tr><th>Постачальник</th><th>Контакти</th><th>Примітка</th><th>У виборі</th></tr></thead>
           <tbody>
             {q.data.map((s) => edit === s.id ? (
@@ -44,7 +46,7 @@ export function Suppliers() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </Table>
         {q.data.length === 0 && <p className="pad muted">Постачальників ще немає. Додайте першого нижче, щоб замовляти кейтеринг листом.</p>}
       </Panel>
       <AddSupplier onDone={done} />
@@ -54,16 +56,18 @@ export function Suppliers() {
 
 function SupplierForm({ init, onSave, onCancel, busy }: { init?: Partial<Sup>; onSave: (b: S['SupplierInput']) => void; onCancel?: () => void; busy: boolean }) {
   const [v, setV] = useState<Record<string, string>>(Object.fromEntries(FIELDS.map((f) => [f.k, (init?.[f.k] as string | null) ?? ''])));
+  const errOf = (k: string) => (k === 'email' && badEmail(v.email) ? 'Перевірте адресу: на неї підуть замовлення.' : k === 'phone' && badPhone(v.phone) ? 'Перевірте номер.' : null);
+  const ok = v.name.trim().length >= 2 && !errOf('email') && !errOf('phone');
   const submit = () => onSave(Object.fromEntries(FIELDS.map((f) => [f.k, v[f.k].trim() || null])) as S['SupplierInput']);
   return (
-    <form className="stack" onSubmit={(e) => { e.preventDefault(); if (v.name.trim().length >= 2) submit(); }}>
+    <form className="stack" onSubmit={(e) => { e.preventDefault(); if (ok) submit(); }}>
       <div className="sup-form">
         {FIELDS.map((f) => (
-          <Field key={f.k} label={f.label} req={f.k === 'name'} opt={f.k !== 'name'}>{(id) => <div className="ab-input"><input id={id} name={f.k} type={'type' in f ? f.type : 'text'} autoComplete={'auto' in f ? f.auto : 'off'} value={v[f.k]} placeholder={f.ph} onChange={(e) => setV({ ...v, [f.k]: e.target.value })} /></div>}</Field>
+          <Field key={f.k} label={f.label} req={f.k === 'name'} opt={f.k !== 'name'} error={errOf(f.k)}>{(id) => <div className={cx('ab-input', errOf(f.k) && 'ab-input--invalid')}><input id={id} name={f.k} maxLength={f.k === 'note' ? MAX.orderNote : f.k === 'phone' ? 40 : f.k === 'contact_name' ? 120 : 160} type={'type' in f ? f.type : 'text'} autoComplete={'auto' in f ? f.auto : 'off'} value={v[f.k]} placeholder={f.ph} onChange={(e) => setV({ ...v, [f.k]: e.target.value })} /></div>}</Field>
         ))}
       </div>
       <div className="row gap-2">
-        <Btn type="submit" size="sm" busy={busy} disabled={v.name.trim().length < 2}>{init ? 'Зберегти' : 'Додати постачальника'}</Btn>
+        <Btn type="submit" size="sm" busy={busy} disabled={!ok}>{init ? 'Зберегти' : 'Додати постачальника'}</Btn>
         {onCancel && <Btn size="sm" kind="ghost" onClick={onCancel}>{init ? 'Не зберігати' : 'Закрити'}</Btn>}
       </div>
     </form>

@@ -38,6 +38,8 @@ const c = new DatabaseSync('/data/$NEW');
 const ok = c.prepare('PRAGMA integrity_check').get().integrity_check;
 if (ok !== 'ok') { console.error('integrity: ' + ok); process.exit(1); }
 console.log('заявок у копії: ' + c.prepare('SELECT COUNT(*) n FROM bookings').get().n);
+// листи, що стояли в черзі, коли робили копію, давно пішли: вдруге їх не надсилаємо
+console.log('знято з черги листів: ' + c.prepare(\"UPDATE notifications SET mail_status = 'none' WHERE mail_status = 'queued'\").run().changes);
 c.close();
 " || { echo "Копія пошкоджена або це не база стенду. Нічого не змінено."; exit 1; }
 

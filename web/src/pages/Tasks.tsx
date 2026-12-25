@@ -7,19 +7,21 @@ import { OrderSupplier, OrderedVia } from '../features/OrderSupplier';
 import { MealsPanel } from '../features/MealsPanel';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { useMutation, useQuery } from '@tanstack/react-query';
-import { api, call, type S } from '../api/client';
+import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
+import { api, ApiError, call, type S } from '../api/client';
 import { can, useInvalidate, useMe, useReference } from '../api/queries';
-import { weekdayDm, at, hm, isPast, kyiv, nowKyiv, people, plural, relative, quote } from '../lib/format';
+import { weekdayDm, at, dm, hm, isPast, kyiv, nowKyiv, people, plural, relative, quote } from '../lib/format';
 import { SR_STATUS } from '../lib/labels';
 import { announce, confirmAction } from '../ui/feedback';
-import { Badge, Btn, Empty, ErrorNotice, Icon, PageHead, Skeleton, TabPanel, Tabs, cx } from '../ui/ui';
+import { Badge, Btn, Empty, ErrorNotice, Icon, LoadError, PageHead, Skeleton, TabPanel, Tabs, cx } from '../ui/ui';
 import { MAX } from '../lib/limits';
 
 type Group = 'await' | 'overdue' | 'today' | 'tomorrow' | 'week' | 'later' | 'done';
 const GROUP: Record<Group, string> = { await: 'Чекають вашої відповіді', overdue: 'Прострочено', today: 'Сьогодні', tomorrow: 'Завтра', week: 'Цей тиждень', later: 'Пізніше', done: 'Виконано' };
 const ORDER: Group[] = ['await', 'overdue', 'today', 'tomorrow', 'week', 'later', 'done'];
 type Details = Partial<S['TaskDetails']>;
+/** Скільки запитів просити за раз; решта — за кнопкою. */
+const PAGE = 200;
 type Item = NonNullable<S['Task']['items']>[number];
 type RefItem = S['Reference']['service_items'][number];
 
@@ -68,7 +70,7 @@ function itemText(i: Item, ref: RefItem[] | undefined) {
 }
 
 const slotText = (s: { start_at: string; end_at: string }) => `${weekdayDm(s.start_at)}, ${hm(s.start_at)}–${hm(s.end_at)}`;
-const serveText = (i: Item) => `${i.name} ${i.until ? `з ${hm(i.serve_at)} до ${hm(i.until)}` : `о ${hm(i.serve_at)}`}${i.place ? `, ${i.place}` : ''}`;
+const serveText = (i: Item, days: boolean) => `${i.name} ${i.until ? `з ${hm(i.serve_at)} до ${hm(i.until)}` : `о ${hm(i.serve_at)}`}${days ? `, ${dm(i.serve_at)}` : ''}${i.place ? `, ${i.place}` : ''}`;
 
 export function Tasks() {
   const me = useMe();
@@ -79,19 +81,23 @@ export function Tasks() {
   const view: 'open' | 'done' = sp.get('view') === 'done' ? 'done' : 'open';
   const setParam = (k: string, v: string) => setSp((p) => { const n = new URLSearchParams(p); if (v) n.set(k, v); else n.delete(k); n.delete('request'); return n; });
   const [more, setMore] = useState<Set<Group>>(new Set());
-  // запит до заходу, що минув понад 3 дні тому, — уже історія: не тримаємо його серед активних
+  // запит до заходу, що минув понад 3 дні тому, — згорнуто, але його ще можна закрити: інакше у звітах він назавжди «не виконано»
   const staleBefore = nowKyiv().minus({ days: 3 }).toISODate()!;
+  const [showStale, setShowStale] = useState(false);
+  const [limitAll, setLimitAll] = useState(PAGE);
   const q = useQuery({
-    queryKey: ['tasks', view, code],
+    queryKey: ['tasks', view, code, limitAll],
     queryFn: () => call(api.GET('/tasks', { params: { query: view === 'open'
-      ? { status: all ? 'planned,sent,accepted,problem' : 'sent,accepted,problem', service_code: code || undefined }
-      : { status: 'done', from: nowKyiv().minus({ days: 14 }).toISODate()!, service_code: code || undefined } } })),
+      ? { status: all ? 'planned,sent,accepted,problem' : 'sent,accepted,problem', service_code: code || undefined, limit: limitAll }
+      : { status: 'done', from: nowKyiv().minus({ days: 14 }).toISODate()!, service_code: code || undefined, limit: limitAll } } })),
     refetchInterval: 60_000,
+    placeholderData: keepPreviousData,
   });
   const focus = sp.get('request');
   const stale = (t: S['Task']) => { const day = dayOf(t); return view === 'open' && !!day && !isoAfter(day, staleBefore); };
-  const items = (q.data ?? []).filter((t) => !stale(t));
-  const staleCount = (q.data ?? []).length - items.length;
+  const loaded = q.data?.items ?? [];
+  const items = loaded.filter((t) => showStale || !stale(t));
+  const staleCount = loaded.filter(stale).length;
   const groups = ORDER
     .map((g) => ({
       g,
@@ -158,8 +164,8 @@ export function Tasks() {
         )}
       </div>
       <TabPanel tabsId="task-tabs" value={view}>
-      <ErrorNotice error={q.error} title="Завдання не завантажились" />
-      {q.isPending ? <Skeleton rows={6} /> : groups.length === 0 ? (
+      {q.data ? <ErrorNotice error={q.error} title="Перелік не оновився" /> : <LoadError error={q.error} title="Завдання не завантажились" busy={q.isFetching} onRetry={() => { void q.refetch(); }} />}
+      {q.isPending ? <Skeleton rows={6} /> : !q.data ? null : groups.length === 0 ? (
         <>
           <Empty title={view === 'open' ? 'Нових запитів немає' : 'За два тижні нічого не виконано'}>
             {view === 'open' ? 'Коли Академія надішле запит вашій службі, він з\'явиться тут і прийде листом.' : 'Позначені виконаними запити з\'являться тут.'}
@@ -174,7 +180,15 @@ export function Tasks() {
         </>
       )}
       </TabPanel>
-      {staleCount > 0 && <p className="muted small">Ще {staleCount} {plural(staleCount, 'запит', 'запити', 'запитів')} до заходів, що минули понад 3 дні тому, без відмітки «Виконано». Вони в звітах, тут не показуються.</p>}
+      {staleCount > 0 && !showStale && (
+        <div className="row gap-2 wrap"><span className="muted small">Ще {staleCount} {plural(staleCount, 'запит', 'запити', 'запитів')} до заходів, що минули понад 3 дні тому, без позначки «Виконано».</span>
+          <Btn size="sm" kind="ghost" onClick={() => setShowStale(true)}>Показати й закрити</Btn></div>
+      )}
+      {q.data && loaded.length < q.data.total && (
+        <div className="row gap-2 wrap"><span className="muted small" aria-live="polite">Завантажено {loaded.length} з {q.data.total}.</span>
+          {limitAll < 500 && <Btn size="sm" kind="ghost" busy={q.isFetching} onClick={() => setLimitAll((n) => Math.min(500, n + PAGE))}>Завантажити ще</Btn>}
+          {limitAll >= 500 && all && <span className="muted small">Оберіть службу, щоб побачити решту.</span>}</div>
+      )}
     </div>
   );
 }
@@ -192,32 +206,41 @@ function TaskCard({ t, focus, lead, showService, refItems }: { t: S['Task']; foc
   const A = new Set(t.allowed_actions ?? []);
   const title = t.items?.map((i) => itemText(i, refItems)).join('; ') || t.service_name || 'Запит';
   const act = useMutation({
-    mutationFn: (kind: 'accept' | 'done' | 'problem') => {
+    mutationFn: (kind: 'accept' | 'done' | 'problem' | 'reopen') => {
       const p = { params: { path: { id: t.id } } };
       if (kind === 'accept') return call(api.POST('/tasks/{id}/accept', p));
+      if (kind === 'reopen') return call(api.POST('/tasks/{id}/reopen', p));
       if (kind === 'done') return call(api.POST('/tasks/{id}/done', { ...p, body: { comment: null } }));
       return call(api.POST('/tasks/{id}/problem', { ...p, body: { comment: problem!.trim() } }));
     },
     onSuccess: (_r, kind) => {
       setProblem(null);
-      announce(kind === 'accept' ? `Прийнято: ${title}` : kind === 'done' ? `Позначено виконаним: ${title.replace(/\.$/, '')}. Запит — у вкладці «Виконані»` : 'Проблему надіслано: адміністратор отримає сповіщення');
+      announce(kind === 'accept' ? (t.status === 'problem' ? `Проблему розв'язано, запит знову в роботі: ${title}` : `Прийнято: ${title}`) : kind === 'reopen' ? `Повернуто в роботу: ${title.replace(/\.$/, '')}. Запит — у вкладці «Активні»` : kind === 'done' ? `Позначено виконаним: ${title.replace(/\.$/, '')}. Запит — у вкладці «Виконані»` : 'Проблему надіслано: адміністратор отримає сповіщення');
       inv();
       // кнопка, що мала фокус, зникла: фокус на саму картку, щоб не опинитися на початку сторінки
-      requestAnimationFrame(() => { if (cardRef.current && document.contains(cardRef.current)) cardRef.current.focus({ preventScroll: true }); });
+      const card = cardRef.current;
+      const next = card?.nextElementSibling as HTMLElement | null;
+      setTimeout(() => { // список оновиться після відповіді сервера: картка може зникнути, тоді фокус — на сусідню або на заголовок
+        if (document.activeElement && document.activeElement !== document.body) return;
+        const el = [card, next].find((x) => x && document.contains(x)) ?? document.querySelector<HTMLElement>('.app__main');
+        el?.focus({ preventScroll: true });
+      }, 400);
+      if (card && document.contains(card)) card.focus({ preventScroll: true });
     },
+    onError: (e) => { if (e instanceof ApiError && (e.stale || e.status === 409)) inv(); },
   });
 
-  // «Виконано» не відкотити, тож питаємо; до дня заходу — з окремим попередженням
+  // до дня заходу «Виконано» — найчастіше помилка: окреме попередження. Помилкову позначку можна повернути в роботу.
   const markDone = async () => {
     const last = slots.at(-1)?.start_at ?? t.first_start_at;
     const ahead = last && dayDiff(last) > 0;
     const ok = await confirmAction(ahead ? {
       title: slots.length > 1 ? 'Попереду ще є дні заходу' : 'Захід ще не відбувся',
-      body: <p>Захід {quote(t.booking_title)}{slots.length > 1 ? ': останній день — ' : ' відбудеться '}{relative(last)}. Позначайте запит виконаним, коли все подано. Повернути позначку не можна.</p>,
+      body: <p>Захід {quote(t.booking_title)}{slots.length > 1 ? ': останній день — ' : ' відбудеться '}{relative(last)}. Позначайте запит виконаним, коли все подано.</p>,
       confirm: 'Все одно позначити',
     } : {
       title: 'Позначити виконаним?',
-      body: <p>{title}. Захід {quote(t.booking_title)}. Повернути позначку не можна.</p>,
+      body: <p>{title}. Захід {quote(t.booking_title)}. Помилкову позначку можна повернути у вкладці «Виконані».</p>,
       confirm: 'Позначити виконаним',
     });
     if (ok) act.mutate('done');
@@ -255,14 +278,14 @@ function TaskCard({ t, focus, lead, showService, refItems }: { t: S['Task']; foc
           {slots.map((s, i) => <li key={i} className={cx(isPast(s.end_at) && 'muted')}>{slotText(s)}{s.room && ` · ${s.room}`}{isPast(s.end_at) && ' · минув'}</li>)}
         </ul>
       )}
-      {serve.length > 0 && <div className="small">Подача: {serve.map(serveText).join('; ')}</div>}
+      {serve.length > 0 && <div className="small">Подача: {serve.map((i) => serveText(i, slots.length > 1)).join('; ')}</div>}
       <div className="small muted">Захід: {t.booking_title} · <span className="ab-num">{t.booking_number}</span></div>
       {d.dietary_notes && <div className="small"><b>Харчування:</b> {d.dietary_notes}</div>}
       {d.responsible?.name && (
         <div className="ab-task__onsite">
           <div className="small"><b>На місці:</b> {d.responsible.name}</div>
           {d.responsible.phone && (
-            <a className="ab-btn ab-task__call" href={`tel:${d.responsible.phone.replace(/[^\d+]/g, '')}`} aria-label={`Подзвонити: ${d.responsible.name}, ${d.responsible.phone}`}>
+            <a className="ab-btn ab-task__call" href={`tel:${d.responsible.phone.replace(/[^\d+]/g, '')}`} aria-label={`Подзвонити ${d.responsible.phone}, ${d.responsible.name}`}>
               <Icon name="phone" size="sm" />Подзвонити <span className="ab-num">{d.responsible.phone}</span>
             </a>
           )}
@@ -272,10 +295,10 @@ function TaskCard({ t, focus, lead, showService, refItems }: { t: S['Task']; foc
         <div className="ab-task__diff"><ul className="plain-list">{t.changes.map((c, i) => <li key={i}>{c.summary} <span className="muted">· {at(c.at)}</span></li>)}</ul></div>
       )}
       {t.status === 'sent' && t.accept_due_at && <div className={cx('small', overdue && 'danger-text')}>{overdue ? 'Прийняти треба було' : 'Прийміть до'} {relative(t.accept_due_at)}</div>}
-      {t.provider_comment && <div className="small">Ваш коментар: {quote(t.provider_comment)}</div>}
-      <OrderedVia r={t as any} executor />
+      {t.provider_comment && <div className="small">{showService ? 'Коментар служби' : 'Ваш коментар'}: {quote(t.provider_comment)}</div>}
+      <OrderedVia r={t} executor />
       {A.has('order') && (ordering
-        ? <OrderSupplier r={t as any} onDone={inv} onClose={() => setOrdering(false)} />
+        ? <OrderSupplier r={t} onDone={inv} onClose={() => setOrdering(false)} />
         : <div><Btn size="sm" kind="ghost" icon="mail" onClick={() => setOrdering(true)}>{t.channel === 'supplier' ? 'Замовити інакше' : 'Замовити в постачальника'}</Btn></div>)}
 
       {problem != null ? (
@@ -286,10 +309,11 @@ function TaskCard({ t, focus, lead, showService, refItems }: { t: S['Task']; foc
             <Btn kind="ghost" onClick={() => setProblem(null)}>Назад</Btn>
           </div>
         </div>
-      ) : A.size > 0 && (A.has('accept') || A.has('done') || A.has('problem')) && (
+      ) : A.size > 0 && (A.has('accept') || A.has('done') || A.has('problem') || A.has('reopen')) && (
         <div className="ab-task__actions">
-          {A.has('accept') && <Btn kind={lead ? 'primary' : undefined} busy={act.isPending && act.variables === 'accept'} aria-describedby={titleId} onClick={() => act.mutate('accept')}>{t.changed_since_sent ? 'Прийняти зміни' : 'Прийняти'}</Btn>}
+          {A.has('accept') && <Btn kind={lead ? 'primary' : undefined} busy={act.isPending && act.variables === 'accept'} aria-describedby={titleId} onClick={() => act.mutate('accept')}>{t.status === 'problem' ? 'Проблему розв\'язано' : t.changed_since_sent ? 'Прийняти зміни' : 'Прийняти'}</Btn>}
           {A.has('done') && !A.has('accept') && <Btn kind={lead ? 'primary' : undefined} busy={act.isPending && act.variables === 'done'} aria-describedby={titleId} onClick={markDone}>Позначити виконаним</Btn>}
+          {A.has('reopen') && <Btn kind="ghost" busy={act.isPending && act.variables === 'reopen'} aria-describedby={titleId} onClick={() => act.mutate('reopen')}>Повернути в роботу</Btn>}
           {A.has('problem') && <Btn aria-describedby={titleId} onClick={() => setProblem('')}>Є проблема</Btn>}
         </div>
       )}

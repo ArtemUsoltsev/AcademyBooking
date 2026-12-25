@@ -1,6 +1,7 @@
 # Демо-стенд AcademyBooking: прототипний бекенд (Node 24 запускає TypeScript без збірки) + зібраний інтерфейс.
 # Збирається на сервері: docker-compose build (deploy/deploy.sh).
-FROM node:24-alpine AS build
+# Версію закріплено: та сама, на якій проходять тести на ПК. Оновлювати свідомо — тут двічі, після `npm test -w server` на новій.
+FROM node:24.14.1-alpine AS build
 LABEL service=academybooking
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -12,10 +13,10 @@ COPY data data
 COPY design design
 COPY server server
 COPY web web
-# Тести правил і контракту: якщо впадуть, образ не збереться і старий контейнер працюватиме далі.
-RUN npm test -w server && npm run build -w web
+# Тести проходять на ПК перед викладкою (deploy.sh): на спільному сервері з одним процесором вони гальмували б сусідні сервіси.
+RUN npm run typecheck -w server && npm run build -w web
 
-FROM node:24-alpine
+FROM node:24.14.1-alpine
 LABEL service=academybooking
 WORKDIR /app
 ENV NODE_ENV=production \
@@ -24,7 +25,7 @@ ENV NODE_ENV=production \
     DB_PATH=/data/academybooking.sqlite \
     BACKUP_DIR=/backup \
     WEB_DIR=/app/web/dist \
-    NODE_OPTIONS="--disable-warning=ExperimentalWarning --max-old-space-size=160"
+    NODE_OPTIONS="--disable-warning=ExperimentalWarning --max-old-space-size=160 --max-semi-space-size=8"
 COPY package.json package-lock.json ./
 COPY server/package.json server/
 COPY web/package.json web/

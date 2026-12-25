@@ -15,7 +15,9 @@ export function slotLine(b: Pick<S['BookingSummary'], 'slots'>) {
   const s = b.slots;
   if (!s.length) return 'час не обрано';
   const rooms = [...new Set(s.map((x) => x.room_name ?? 'зал підбере адміністратор'))].join(', ');
-  return `${datesOf(s)} · ${hm(s[0].start_at)}–${hm(s[s.length - 1].end_at)} · ${rooms}`;
+  // у днів різний час: «10:00–18:00» з початку першого й кінця останнього було б вигадкою
+  const times = [...new Set(s.map((x) => `${hm(x.start_at)}–${hm(x.end_at)}`))];
+  return `${datesOf(s)} · ${times.length > 2 ? `${times[0]} та інший час` : times.join(' і ')} · ${rooms}`;
 }
 
 /** Чого чекає заявка — людською мовою (DESIGN.md: статус з очікуванням). Позначка «Резерв сплив» уже є в бейджі, тут — що зробити. */

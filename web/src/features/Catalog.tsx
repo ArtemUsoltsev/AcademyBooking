@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, call, type S } from '../api/client';
 import { useReference } from '../api/queries';
 import { announce } from '../ui/feedback';
-import { Badge, Btn, ErrorNotice, Field, Icon, Panel, Skeleton } from '../ui/ui';
+import { Badge, Btn, ErrorNotice, Field, Icon, LoadError, Panel, Skeleton, Table } from '../ui/ui';
 
 const UNIT: Record<string, string> = { per_person: 'на учасника', per_item: 'штук / упаковок', per_hour: 'за годину', fixed: 'разово' };
 const EDITABLE = ['stationery', 'catering', 'tech'];
@@ -17,7 +17,7 @@ export function Catalog() {
     mutationFn: ({ id, body }: { id: string; body: S['ServiceItemInput']; done: string }) => call(api.PATCH('/service-items/{item_id}', { params: { path: { item_id: id } }, body })),
     onSuccess: (_r, v) => { announce(v.done); done(); },
   });
-  if (!ref.data) return <Skeleton rows={6} />;
+  if (!ref.data) return ref.error ? <LoadError error={ref.error} title="Каталог не завантажився" busy={ref.isFetching} onRetry={() => { void ref.refetch(); }} /> : <Skeleton rows={6} />;
   const types = ref.data.service_types.filter((t) => EDITABLE.includes(t.code!));
   const flip = ref.data.equipment_types.find((e) => e.id === 'eq-flipchart');
   return (
@@ -26,14 +26,14 @@ export function Catalog() {
       {upd.error && <ErrorNotice error={upd.error} title="Зміну не збережено" />}
       {types.map((t) => (
         <Panel key={t.code} title={t.name} flush>
-          <table className="ab-table">
+          <Table>
             <thead><tr><th>Позиція</th><th>Як рахується</th><th>Разом з обладнанням</th><th>У формі</th></tr></thead>
             <tbody>
               {ref.data!.service_items.filter((i) => i.service_code === t.code).map((i) => (
                 <Row key={i.id} i={i} flipName={flip?.name} busy={upd.isPending} onSave={(body, msg) => upd.mutate({ id: i.id!, body, done: msg })} />
               ))}
             </tbody>
-          </table>
+          </Table>
           <AddItem code={t.code!} onDone={done} />
         </Panel>
       ))}
@@ -51,8 +51,8 @@ function Row({ i, flipName, busy, onSave }: { i: S['ServiceItem']; flipName?: st
       <td>
         {edit ? (
           <div className="set-edit">
-            <span className="ab-input"><input aria-label="Назва" value={name} onChange={(e) => setName(e.target.value)} /></span>
-            <span className="ab-input"><input aria-label="Упаковка" placeholder="пачка 20 арк." value={pack} onChange={(e) => setPack(e.target.value)} /></span>
+            <span className="ab-input"><input aria-label="Назва" maxLength={160} value={name} onChange={(e) => setName(e.target.value)} /></span>
+            <span className="ab-input"><input aria-label="Упаковка" maxLength={60} placeholder="пачка 20 арк." value={pack} onChange={(e) => setPack(e.target.value)} /></span>
             <Btn size="sm" busy={busy} disabled={name.trim().length < 2} onClick={() => { onSave({ name: name.trim(), pack_label: pack.trim() || null }, `Збережено: ${name.trim()}`); setEdit(false); }}>Зберегти</Btn>
             <Btn size="sm" kind="ghost" onClick={() => { setName(i.name ?? ''); setPack(i.pack_label ?? ''); setEdit(false); }}>Не зберігати</Btn>
           </div>
@@ -92,13 +92,13 @@ function AddItem({ code, onDone }: { code: string; onDone: () => void }) {
   return (
     <form className="pad stack" onSubmit={(e) => { e.preventDefault(); if (name.trim().length >= 2) add.mutate(); }}>
       <div className="set-form">
-        <Field label="Назва" req>{(id) => <div className="ab-input"><input id={id} value={name} onChange={(e) => setName(e.target.value)} placeholder="Наприклад: Скотч малярний" /></div>}</Field>
+        <Field label="Назва" req>{(id) => <div className="ab-input"><input id={id} maxLength={160} value={name} onChange={(e) => setName(e.target.value)} placeholder="Наприклад: Скотч малярний" /></div>}</Field>
         <Field label="Як рахується">{(id) => (
           <div className="ab-input"><select id={id} value={unit} onChange={(e) => setUnit(e.target.value as typeof unit)}>
             <option value="per_item">штук / упаковок</option><option value="per_person">на учасника</option>
           </select><Icon name="chevron-down" size="sm" /></div>
         )}</Field>
-        <Field label="Упаковка" opt>{(id) => <div className="ab-input"><input id={id} value={pack} onChange={(e) => setPack(e.target.value)} placeholder="рулон, пачка 20 арк." /></div>}</Field>
+        <Field label="Упаковка" opt>{(id) => <div className="ab-input"><input id={id} maxLength={60} value={pack} onChange={(e) => setPack(e.target.value)} placeholder="рулон, пачка 20 арк." /></div>}</Field>
       </div>
       {add.error && <ErrorNotice error={add.error} title="Позицію не додано" />}
       <div className="row gap-2"><Btn type="submit" busy={add.isPending} disabled={name.trim().length < 2}>Додати позицію</Btn><Btn kind="ghost" onClick={() => setOpen(false)}>Закрити</Btn></div>

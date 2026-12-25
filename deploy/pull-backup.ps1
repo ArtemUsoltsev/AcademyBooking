@@ -4,11 +4,12 @@
 # Потрібен вхід на сервер за SSH-ключем, як для deploy.sh, і node.
 #
 # У копії імена, пошти й посилання учасників: тека поза git і доступна лише власнику комп'ютера. На сервері скрипт нічого не змінює.
-# Код виходу: 0 — свіжа копія є, 1 — не вдалося, 3 — копію взято, але сервер давно не робив нових.
+# Код виходу: 0 — свіжа копія є, 1 — не вдалося, 3 — копію взято, але сервер давно не робив нових, 4 — копія є, але стенд повідомляє про збій.
 param(
   [string]$Server = 'root@45.129.97.102',
   [string]$RemoteDir = '/srv/academybooking-backup',
   [string]$Dest = 'C:\Claude\_data\academybooking-backups',
+  [string]$HealthUrl = 'http://127.0.0.1:8190/booking/healthz',
   [int]$Keep = 30,
   [int]$StaleHours = 6,
   [int]$Tries = 5,         # після пробудження ноутбука мережа з'являється не одразу
@@ -71,7 +72,7 @@ function Get-Copy {
   $latest = "$(& ssh -n @ssh $Server "ls -1 $RemoteDir/booking-2*.sqlite 2>/dev/null | sort | tail -n 1")"
   if ($LASTEXITCODE -ne 0) { throw 'сервер не відповідає або не прийняв ключ' }
   $name = $latest.Trim().Split('/')[-1]
-  if ($name -notmatch '^booking-(\d{8}-\d{4})\.sqlite$') { throw "на сервері немає жодної погодинної копії в $RemoteDir" }
+  if ($name -notmatch '^booking-(\d{8}-\d{4})(\d\d)?\.sqlite$') { throw "на сервері немає жодної погодинної копії в $RemoteDir" }
   $made = [datetime]::ParseExact($Matches[1], 'yyyyMMdd-HHmm', $null)
   $sum = ([string](& ssh -n @ssh $Server "sha256sum $RemoteDir/$name")).Split(' ')[0]
   if ($LASTEXITCODE -ne 0) { throw "не вдалося прочитати $name на сервері" }
@@ -102,7 +103,7 @@ try {
   }
 
   # Старі копії прибираємо лише після вдалої нової і лише файли з точною назвою.
-  Get-ChildItem -LiteralPath $Dest -File | Where-Object { $_.Name -match '^booking-\d{8}-\d{4}\.sqlite$' } |
+  Get-ChildItem -LiteralPath $Dest -File | Where-Object { $_.Name -match '^booking-\d{8}-\d{4}(\d\d)?\.sqlite$' } |
     Sort-Object Name -Descending | Select-Object -Skip $Keep | ForEach-Object { Remove-Item -LiteralPath $_.FullName }
 
   $age = ((Get-Date) - $made).TotalHours
@@ -111,6 +112,17 @@ try {
     Write-Log 'УВАГА' $msg
     Show-Problem $msg
     $exit = 3
+  }
+
+  # Заодно питаємо сам стенд: він знає про збої фонових правил, пошти й копій, але сказати про них нікому.
+  $state = [string](& ssh -n @ssh $Server "curl -fsS -m 10 $HealthUrl")
+  if ($LASTEXITCODE -ne 0) { $msg = 'стенд не відповідає на перевірку стану' }
+  elseif ($state -match '"problems":\[([^\]]+)\]') { $msg = "стенд повідомляє про збій: $($Matches[1] -replace '"', '')" }
+  else { $msg = $null }
+  if ($msg) {
+    Write-Log 'УВАГА' $msg
+    Show-Problem $msg
+    if ($exit -eq 0) { $exit = 4 }
   }
 } catch {
   Write-Log 'ПОМИЛКА' $_.Exception.Message

@@ -103,11 +103,34 @@ export function operations(): Operation[] {
   return out;
 }
 
+const TYPES: Record<string, string> = { string: 'текст', integer: 'ціле число', number: 'число', boolean: 'так чи ні', array: 'перелік', object: 'об\'єкт', null: 'порожнє значення' };
+const FORMATS: Record<string, string> = { 'date-time': 'дата з часом', date: 'дата', email: 'адреса пошти' };
+/** Пояснення порушення схеми людською мовою: бібліотека дає лише англійські. */
+export function explain(e: { keyword: string; params: Record<string, any> }): string {
+  const p = e.params;
+  switch (e.keyword) {
+    case 'required': return `немає обов'язкового поля ${p.missingProperty}`;
+    case 'type': return `очікується ${[p.type].flat().map((t: string) => TYPES[t] ?? t).join(' або ')}`;
+    case 'enum': return `дозволені значення: ${(p.allowedValues ?? []).filter((v: unknown) => v !== null).join(', ')}`;
+    case 'const': return `має бути «${p.allowedValue}»`;
+    case 'format': return `має бути ${FORMATS[p.format] ?? p.format}`;
+    case 'maxLength': return `задовгий текст: не більше ${p.limit} символів`;
+    case 'minLength': return p.limit === 1 ? 'не може бути порожнім' : `закороткий текст: від ${p.limit} символів`;
+    case 'maximum': return `не більше ${p.limit}`;
+    case 'minimum': return `не менше ${p.limit}`;
+    case 'maxItems': return `забагато позицій: не більше ${p.limit}`;
+    case 'minItems': return `замало позицій: не менше ${p.limit}`;
+    case 'pattern': return 'значення записано не так';
+    case 'additionalProperties': return `зайве поле ${p.additionalProperty}`;
+    default: return 'значення не підходить';
+  }
+}
+
 export function check(fn: ValidateFunction | null, data: unknown, where: string) {
   if (!fn) return;
   if (!fn(data)) {
     throw new ApiError(400, 'validation_error', `Некоректні дані запиту (${where})`, {
-      errors: (fn.errors ?? []).map((e) => ({ path: e.instancePath || '/', message: e.message, params: e.params })),
+      errors: (fn.errors ?? []).map((e) => ({ path: e.instancePath || '/', message: explain(e), params: e.params })),
     });
   }
 }

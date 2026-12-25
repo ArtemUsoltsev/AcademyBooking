@@ -28,12 +28,12 @@ export function renderMail(m: RenderInput): { html: string; text: string } {
     ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 8px"><tr><td style="background:#FFE500;border-radius:3px">
 <a href="${esc(m.button.url)}" style="display:inline-block;padding:12px 20px;font-size:15px;font-weight:600;color:#000;text-decoration:none">${esc(m.button.label)}</a>
 </td></tr></table>
-<p style="margin:0 0 16px;font-size:13px;color:#626466">Якщо кнопка не працює, скопіюйте адресу в браузер:<br>${esc(m.button.url)}</p>`
+<p style="margin:0 0 16px;font-size:13px;color:#626466">Якщо кнопка не працює, скопіюйте адресу в браузер:<br><span style="word-break:break-all">${esc(m.button.url)}</span></p>`
     : '';
-  const html = `<!DOCTYPE html><html lang="uk"><head><meta charset="utf-8"><title>${esc(m.subject)}</title></head>
+  const html = `<!DOCTYPE html><html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(m.subject)}</title></head>
 <body style="margin:0;padding:0;background:#F4F4F5;font-family:Segoe UI,Arial,sans-serif">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px 12px">
-<table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;background:#FFFFFF;border:1px solid #DCDDDE;border-radius:4px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;max-width:560px;background:#FFFFFF;border:1px solid #DCDDDE;border-radius:4px">
 <tr><td style="padding:16px 24px;border-bottom:4px solid #FFE500;font-size:14px;font-weight:600;color:#000">Академія ДТЕК · Бронювання (демо)</td></tr>
 <tr><td style="padding:24px">${para}${button}
 ${m.personal ? `<p style="margin:0 0 8px;font-size:13px;color:#626466">${PERSONAL}</p>` : ''}

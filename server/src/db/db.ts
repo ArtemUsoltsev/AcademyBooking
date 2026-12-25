@@ -8,6 +8,11 @@ export type Row = Record<string, any>;
 
 const schema = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
 
+/** Номер схеми бази (PRAGMA user_version). Збільшувати з кожним новим стовпцем чи таблицею. */
+export const SCHEMA_VERSION = 3;
+
+export const EVENT_FORMATS = ['Тренінг', 'Нарада', 'Стратегічна сесія', 'Конференція', 'Воркшоп', 'Лекція', 'Співбесіди', 'Нетворкінг', 'Інше'];
+
 export class Db {
   readonly raw: DatabaseSync;
   private depth = 0;
@@ -17,6 +22,10 @@ export class Db {
     this.raw.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
     this.raw.exec(schema);
     this.migrate();
+    // базу, яку вже відкривала новіша версія, старий код зазвичай читає (стовпці лише додаються), але про це варто знати
+    const was = (this.raw.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
+    if (was > SCHEMA_VERSION) console.warn(`База новіша за код: схема ${was}, код знає ${SCHEMA_VERSION}`);
+    else if (was < SCHEMA_VERSION) this.raw.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
     // LIKE і lower() у SQLite зводять регістр лише для латиниці; для пошуку кирилицею — своя функція
     this.raw.function('ulower', { deterministic: true }, (s) => (s == null ? null : String(s).toLowerCase()));
   }
@@ -37,6 +46,13 @@ export class Db {
       ['service_requests', 'cancelled_by_hand', 'INTEGER NOT NULL DEFAULT 0'],
       ['bookings', 'request_key', 'TEXT'],
       ['bookings', 'version', 'INTEGER NOT NULL DEFAULT 1'],
+      ['bookings', 'series_id', 'TEXT'],
+      ['bookings', 'outcome_note', 'TEXT'],
+      ['bookings', 'outcome_by', 'TEXT'],
+      ['bookings', 'outcome_at', 'TEXT'],
+      ['bookings', 'change_reminded_at', 'TEXT'],
+      ['service_requests', 'done_escalated_at', 'TEXT'],
+      ['change_requests', 'base_slots_json', 'TEXT'],
     ];
     for (const [t, c, def] of add) {
       const cols = this.raw.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[];
@@ -63,6 +79,11 @@ export class Db {
         CREATE INDEX IF NOT EXISTS slots_booking ON booking_slots(booking_id);
         COMMIT; PRAGMA foreign_keys = ON;`);
     }
+    for (const [c, def] of [['outcome', "TEXT CHECK (outcome IN ('held','not_held'))"], ['actual_start_at', 'TEXT'], ['actual_end_at', 'TEXT']])
+      if (!(this.raw.prepare('PRAGMA table_info(booking_slots)').all() as { name: string }[]).some((x) => x.name === c)) this.raw.exec(`ALTER TABLE booking_slots ADD COLUMN ${c} ${def}`);
+    // довідник форматів заходу раніше був у коді: у наявній базі заповнюємо його тими самими назвами
+    if (!(this.raw.prepare('SELECT COUNT(*) AS n FROM event_formats').get() as { n: number }).n)
+      EVENT_FORMATS.forEach((name, i) => this.raw.prepare('INSERT INTO event_formats(id, name, sort_order) VALUES (?, ?, ?)').run(`ef-${i + 1}`, name, i + 1));
   }
 
   private bind(p?: Params): Record<string, SQLInputValue> {

@@ -199,6 +199,10 @@ CREATE TABLE IF NOT EXISTS cancellation_reasons (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, is_active INTEGER NOT NULL DEFAULT 1, sort_order INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS event_formats (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, is_active INTEGER NOT NULL DEFAULT 1, sort_order INTEGER NOT NULL DEFAULT 0
+);
+
 -- ---------- Бронювання ----------
 CREATE TABLE IF NOT EXISTS bookings (
   id TEXT PRIMARY KEY,
@@ -240,6 +244,9 @@ CREATE TABLE IF NOT EXISTS bookings (
   is_late_cancellation INTEGER NOT NULL DEFAULT 0,
   reject_reason TEXT, rejected_by TEXT, rejected_at TEXT,
   copied_from_id TEXT,
+  series_id TEXT,                            -- повторюваний захід: спільний ключ усіх його заявок
+  outcome_note TEXT, outcome_by TEXT, outcome_at TEXT,   -- хто й коли записав, як захід пройшов насправді (ТЗ 2.5.4); самі факти — у слотах
+  /* замовнику нагадали, що спливає строк змін послуг */ change_reminded_at TEXT,
   request_key TEXT                           -- ключ повтору від фронту: той самий запит удруге не заводить дубля
 );
 CREATE INDEX IF NOT EXISTS bookings_status ON bookings(status);
@@ -256,8 +263,11 @@ CREATE TABLE IF NOT EXISTS booking_slots (
   blocked_from TEXT NOT NULL,
   blocked_to TEXT NOT NULL,
   participants INTEGER,
+  outcome TEXT CHECK (outcome IN ('held','not_held')),   -- факт після заходу: відбувся чи ні; NULL — ніхто не записав
+  actual_start_at TEXT, actual_end_at TEXT,
   CHECK (end_at > start_at)
 );
+CREATE INDEX IF NOT EXISTS slots_start ON booking_slots(start_at);
 CREATE INDEX IF NOT EXISTS slots_room_time ON booking_slots(room_id, blocked_from, blocked_to);
 CREATE INDEX IF NOT EXISTS slots_booking ON booking_slots(booking_id);
 
@@ -267,6 +277,7 @@ CREATE TABLE IF NOT EXISTS change_requests (
   requested_by TEXT NOT NULL,
   requested_at TEXT NOT NULL,
   changes_json TEXT NOT NULL,
+  base_slots_json TEXT,                -- дні й зали заявки на мить запиту: чи не перенесли її відтоді
   reason TEXT,
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
   decided_by TEXT, decided_at TEXT, decision_note TEXT
@@ -295,6 +306,7 @@ CREATE TABLE IF NOT EXISTS service_requests (
   change_deadline TEXT,
   accept_due_at TEXT,
   escalated_at TEXT,
+  done_escalated_at TEXT,                                   -- захід минув, а запит не закрито: про це вже нагадали
   sent_at TEXT, accepted_at TEXT, done_at TEXT, cancelled_at TEXT,
   changed_since_sent INTEGER NOT NULL DEFAULT 0,
   changes_json TEXT NOT NULL DEFAULT '[]',

@@ -1,14 +1,14 @@
 /** Оболонка: біла шапка з жовтою смугою, меню за роллю, сповіщення, перемикач ролі для демо. */
 import { LogoMark } from '../ui/Logo';
-import { useEffect, useRef, useState, type Ref } from 'react';
+import { Suspense, useEffect, useRef, useState, type Ref } from 'react';
 import { Link, NavLink, Navigate, Outlet, ScrollRestoration, useLocation, useNavigate } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, ApiError, call, type Role, type S } from '../api/client';
+import { api, ApiError, call, SESSION_EXPIRED, type Role, type S } from '../api/client';
 import { can, homeOf, useMe } from '../api/queries';
 import { ROLE } from '../lib/labels';
 import { dm, relative } from '../lib/format';
 import { clearUnsavedBookings, hasUnsavedBooking } from '../lib/wizardStore';
-import { confirmAction } from '../ui/feedback';
+import { announce, confirmAction } from '../ui/feedback';
 import { Icon, Skeleton, cx } from '../ui/ui';
 
 type Item = { to: string; label: string; icon: string; count?: number; show: boolean };
@@ -20,6 +20,25 @@ export function Shell() {
   const burger = useRef<HTMLButtonElement>(null);
   const side = useRef<HTMLElement>(null);
   useEffect(() => setMenuOpen(false), [loc.pathname]);
+  // Сеанс закінчився посеред роботи: питаємо один раз, введене в заявці лишається в браузері й відновиться після входу.
+  const nav = useNavigate();
+  const here = useRef('');
+  here.current = loc.pathname + loc.search;
+  const asking = useRef(false);
+  const signedIn = useRef(false);
+  signedIn.current = !!me.data;
+  useEffect(() => {
+    const onExpired = async () => {
+      if (asking.current || !signedIn.current) return;
+      asking.current = true;
+      const from = here.current;
+      const ok = await confirmAction({ title: 'Сеанс закінчився', body: <p>Увійдіть ще раз, і ми повернемо вас на цю сторінку. Заявку, яку ви заповнювали, збережено в цьому браузері.</p>, confirm: 'Увійти', cancel: 'Лишитися тут' });
+      asking.current = false;
+      if (ok) nav('/vhid', { state: { from } });
+    };
+    window.addEventListener(SESSION_EXPIRED, onExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED, onExpired);
+  }, [nav]);
   useEffect(() => {
     if (!menuOpen) return;
     // висувне меню: фокус на перший пункт, Esc закриває й повертає фокус на кнопку «Меню»
@@ -30,9 +49,9 @@ export function Shell() {
   }, [menuOpen]);
 
   if (me.isPending) return <div className="boot"><Skeleton rows={3} /></div>;
-  if (me.error) {
+  if (!me.data) { // тимчасовий збій фонової перевірки не прибирає екран, з яким людина працює
     if (me.error instanceof ApiError && me.error.status === 401) return <Navigate to="/vhid" replace state={{ from: loc.pathname + loc.search }} />;
-    return <div className="boot"><p>Сервер недоступний. Оновіть сторінку за хвилину.</p></div>;
+    return <div className="boot"><p>Сервер зараз не відповідає.</p><button className="ab-btn" onClick={() => { void me.refetch(); }}>Спробувати ще раз</button></div>;
   }
   const m = me.data;
   if (loc.pathname === '/') return <Navigate to={homeOf(m)} replace />;
@@ -53,7 +72,7 @@ export function Shell() {
             Ви заміщуєте <b>{m.on_behalf_of.name}</b>{m.on_behalf_of.until && <> до {dm(m.on_behalf_of.until)}</>}. Дії записуються «за дорученням».
           </div>
         )}
-        <Outlet />
+        <Suspense fallback={<div className="page"><Skeleton rows={8} /></div>}><Outlet /></Suspense>
       </main>
     </div>
   );
@@ -66,7 +85,7 @@ function Nav({ me }: { me: S['Me'] }) {
       const out: { queue?: number; tasks?: number } = {};
       if (can(me, 'booking.approve')) out.queue = (await call(api.GET('/bookings', { params: { query: { needs_action: true, limit: 1 } } }))).total;
       if (can(me, 'service.update.own_type') || can(me, 'service.manage'))
-        out.tasks = (await call(api.GET('/tasks', { params: { query: { status: 'sent' } } }))).length;
+        out.tasks = (await call(api.GET('/tasks', { params: { query: { status: 'sent', limit: 0 } } }))).total;
       return out;
     },
     refetchInterval: 60_000,
@@ -81,7 +100,7 @@ function Nav({ me }: { me: S['Me'] }) {
     { to: '/rooms', label: 'Зали', icon: 'room', show: role !== 'provider' },
     { to: '/tasks', label: can(me, 'service.manage') ? 'Запити службам' : 'Мої завдання', icon: 'tasks', count: counts.data?.tasks, show: can(me, 'service.update.own_type') || can(me, 'service.manage') },
     { to: '/reports', label: 'Показники і звіти', icon: 'chart', show: can(me, 'reports.view') },
-    { to: '/settings', label: 'Налаштування', icon: 'settings', show: can(me, 'settings.manage') || can(me, 'delegation.manage') },
+    { to: '/settings', label: 'Налаштування', icon: 'settings', show: can(me, 'settings.manage') || can(me, 'audit.view') },
   ];
   return (
     <nav className="ab-nav">
@@ -92,6 +111,11 @@ function Nav({ me }: { me: S['Me'] }) {
           {!!i.count && <span className="ab-nav__count">{i.count}<span className="sr-only"> чекають</span></span>}
         </NavLink>
       ))}
+      {/* на телефоні імені й ролі в шапці немає: перемикач ролі тут */}
+      <div className="nav-role">
+        <span className="muted small">{me.user.full_name}</span>
+        <RolePick me={me} />
+      </div>
       <div className="ab-nav__group">Демо-стенд</div>
       <NavLink to="/mailbox" className="ab-nav__item"><Icon name="mail" />Скринька демо</NavLink>
       {me.stand_admin && <NavLink to="/stand" className="ab-nav__item"><Icon name="users" />Учасники й дані</NavLink>}
@@ -99,7 +123,8 @@ function Nav({ me }: { me: S['Me'] }) {
   );
 }
 
-function Header({ me, onMenu, menuOpen, burgerRef }: { me: S['Me']; onMenu: () => void; menuOpen: boolean; burgerRef: Ref<HTMLButtonElement> }) {
+/** Роль: перемикач, якщо їх кілька, інакше просто назва. */
+function RolePick({ me }: { me: S['Me'] }) {
   const qc = useQueryClient();
   const nav = useNavigate();
   const switchRole = useMutation({
@@ -109,10 +134,27 @@ function Header({ me, onMenu, menuOpen, burgerRef }: { me: S['Me']; onMenu: () =
       qc.setQueryData(['me'], m);
       nav(homeOf(m));
     },
+    onError: (e) => announce(`Роль не змінено. ${e instanceof ApiError ? e.message : ''}`, 'danger'),
   });
+  if (me.roles.length < 2) return <span>{ROLE[me.active_role]}</span>;
+  return (
+    <label className="role-pick">
+      <span className="sr-only">Роль</span>
+      <select value={me.active_role} onChange={(e) => switchRole.mutate(e.target.value as Role)} disabled={switchRole.isPending}>
+        {me.roles.map((r) => <option key={r.role} value={r.role}>{ROLE[r.role]}</option>)}
+      </select>
+      <Icon name="chevron-down" size="sm" />
+    </label>
+  );
+}
+
+function Header({ me, onMenu, menuOpen, burgerRef }: { me: S['Me']; onMenu: () => void; menuOpen: boolean; burgerRef: Ref<HTMLButtonElement> }) {
+  const qc = useQueryClient();
+  const nav = useNavigate();
   const logout = useMutation({
     mutationFn: () => call(api.POST('/auth/logout')),
     onSuccess: () => { clearUnsavedBookings(); qc.clear(); nav('/vhid'); },
+    onError: (e) => announce(`Вийти не вдалося. ${e instanceof ApiError ? e.message : ''}`, 'danger'),
   });
   const askLogout = async () => {
     if (!hasUnsavedBooking() || await confirmAction({
@@ -132,17 +174,7 @@ function Header({ me, onMenu, menuOpen, burgerRef }: { me: S['Me']; onMenu: () =
       <div className="ab-header__user">
         <span className="who">
           <b>{me.user.full_name}</b>
-          {me.roles.length > 1 ? (
-            <label className="role-pick">
-              <span className="sr-only">Роль</span>
-              <select value={me.active_role} onChange={(e) => switchRole.mutate(e.target.value as Role)} disabled={switchRole.isPending}>
-                {me.roles.map((r) => <option key={r.role} value={r.role}>{ROLE[r.role]}</option>)}
-              </select>
-              <Icon name="chevron-down" size="sm" />
-            </label>
-          ) : (
-            <span>{ROLE[me.active_role]}</span>
-          )}
+          <RolePick me={me} />
         </span>
         <button className="ab-iconbtn" aria-label="Вийти" title="Вийти" onClick={() => { void askLogout(); }}><Icon name="logout" /></button>
       </div>
@@ -189,7 +221,7 @@ function Bell() {
             <b>Сповіщення</b>
             {unread > 0 && <button className="ab-btn ab-btn--ghost ab-btn--sm" onClick={() => read.mutate({ all: true })}>Позначити всі прочитаними</button>}
           </div>
-          {!q.data?.items.length && <p className="muted pad">Сповіщень поки немає.</p>}
+          {q.error && !q.data ? <p className="danger-text pad">Сповіщення не завантажились. Спробуйте за хвилину.</p> : !q.data?.items.length && <p className="muted pad">{q.isPending ? 'Завантаження…' : 'Сповіщень поки немає.'}</p>}
           <ul className="bell__list" aria-label="Сповіщення">
             {q.data?.items.map((n) => {
               const body = (

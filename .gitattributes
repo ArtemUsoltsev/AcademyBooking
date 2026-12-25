@@ -3,4 +3,6 @@
 Dockerfile text eol=lf
 *.yml text eol=lf
 *.conf text eol=lf
-.env.example text eol=lf
+*.example text eol=lf
+*.snippet text eol=lf
+.dockerignore text eol=lf

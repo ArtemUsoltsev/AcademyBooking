@@ -1,4 +1,5 @@
 // HTTP-застосунок: усі маршрути API беруться з контракту api/openapi.yaml і ведуть до обробника з тим самим operationId.
+import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { extname, join, normalize } from 'node:path';
 import { Hono, type Context } from 'hono';
@@ -8,7 +9,7 @@ import type { Db } from './db/db.ts';
 import { actorFromSession, SESSION_COOKIE } from './domain/auth.ts';
 import { ApiError } from './domain/errors.ts';
 import { checkShape, MAX_BODY_BYTES } from './domain/limits.ts';
-import { check, contractText, operations } from './http/contract.ts';
+import { check, contract, contractText, operations } from './http/contract.ts';
 import { peopleMask } from './domain/privacy.ts';
 import { FileResult, handlers, hidesPeople, type AppConfig, type Ctx } from './http/handlers.ts';
 
@@ -29,8 +30,24 @@ const MIME: Record<string, string> = {
   '.jpg': 'image/jpeg', '.webp': 'image/webp', '.woff2': 'font/woff2', '.json': 'application/json', '.ico': 'image/x-icon',
 };
 
-export function createApp(db: Db, cfg: AppConfig, webDir?: string) {
-  const app = new Hono();
+/** Запит, що змінює дані, прийшов зі сторінки іншого сайту. Новіші браузери кажуть про це самі (Sec-Fetch-Site), старіші — адресою сторінки. */
+function fromOtherSite(c: Context, publicUrl: string) {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) return false;
+  const site = c.req.header('sec-fetch-site');
+  if (site) return site !== 'same-origin' && site !== 'none';
+  const origin = c.req.header('origin');
+  if (!origin) return false; // не браузер
+  try {
+    const host = new URL(origin).host;
+    return host !== c.req.header('host') && host !== new URL(publicUrl).host;
+  } catch {
+    return true;
+  }
+}
+
+/** `problems` — що зараз працює погано (фонові правила, пошта): сервер відповідає, але хтось має подивитися. */
+export function createApp(db: Db, cfg: AppConfig, webDir?: string, problems: () => string[] = () => []) {
+  const app = new Hono<{ Variables: { requestId: string; op?: string; user?: string } }>();
   const base = cfg.basePath.replace(/\/$/, '');
   const api = `${base}/api`;
   const cookiePath = base || '/';
@@ -42,13 +59,23 @@ export function createApp(db: Db, cfg: AppConfig, webDir?: string) {
     const msg = String((err as Error)?.message ?? '');
     if ((err as { code?: string })?.code === 'ERR_SQLITE_ERROR' && /FOREIGN KEY|CHECK constraint|UNIQUE constraint|NOT NULL constraint/.test(msg))
       return c.json({ code: 'bad_reference', message: /UNIQUE/.test(msg) ? 'Такий запис уже є' : 'Дані запиту посилаються на запис, якого немає, або мають неприпустиме значення' }, 400);
-    console.error(err);
-    return c.json({ code: 'internal', message: 'Внутрішня помилка сервера' }, 500);
+    // за номером із повідомлення людини знаходять саме цей рядок журналу; самих даних запиту тут немає
+    const id = c.get('requestId');
+    console.error(JSON.stringify({ at: new Date().toISOString(), request: id, op: c.get('op') ?? c.req.path, user: c.get('user') ?? null, error: msg }), '\n', err);
+    return c.json({ code: 'internal', message: `Внутрішня помилка сервера. Номер для підтримки: ${id}` }, 500);
   });
 
   // Особисті посилання (/i/<токен>, /t/<токен>) не мають витікати в Referer; стенд не індексується пошуковиками.
   app.use('*', async (c, next) => {
+    const id = randomUUID().slice(0, 8);
+    c.set('requestId', id);
     await next();
+    c.header('X-Request-Id', id);
+    // у відповідях API — люди й заявки: ні браузер, ні проксі не мають їх зберігати
+    if (c.req.path.startsWith(`${api}/`)) {
+      c.header('Cache-Control', 'no-store');
+      c.header('X-Contract-Version', contract.info.version);
+    }
     c.header('Referrer-Policy', 'no-referrer');
     c.header('X-Content-Type-Options', 'nosniff');
     c.header('X-Robots-Tag', 'noindex, nofollow');
@@ -57,12 +84,18 @@ export function createApp(db: Db, cfg: AppConfig, webDir?: string) {
   });
   app.use(`${api}/*`, bodyLimit({ maxSize: MAX_BODY_BYTES, onError: (c) => c.json({ code: 'body_too_large', message: 'Запит завеликий. Скоротіть текст або кількість днів і позицій' }, 413) }));
 
+  app.use(`${api}/*`, async (c, next) => {
+    if (fromOtherSite(c, cfg.publicUrl)) return c.json({ code: 'cross_site', message: 'Запит прийшов з іншого сайту. Відкрийте сервіс і повторіть дію там' }, 403);
+    return next();
+  });
+
   app.get(`${api}/openapi.yaml`, (c) => c.body(contractText, 200, { 'content-type': 'text/yaml; charset=utf-8' }));
   // справний — це коли відповідає й база: без неї застосунок лише віддає сторінки
   app.get(`${base}/healthz`, (c) => {
     try {
       db.all('SELECT * FROM rooms'); // саме рядки, а не кількість: без залів не працює жоден екран
-      return c.json({ ok: true });
+      const bad = problems();
+      return c.json(bad.length ? { ok: true, problems: bad } : { ok: true });
     } catch (e) {
       console.error('Перевірка стану: база не відповідає —', (e as Error).message);
       return c.json({ ok: false }, 503);
@@ -72,9 +105,11 @@ export function createApp(db: Db, cfg: AppConfig, webDir?: string) {
   for (const op of operations()) {
     const handler = handlers[op.id];
     if (!handler) continue;
-    app.on(op.method.toUpperCase(), `${api}${op.honoPath}`, async (c: Context) => {
+    app.on(op.method.toUpperCase(), `${api}${op.honoPath}`, async (c) => {
       const token = getCookie(c, SESSION_COOKIE);
       const actor = actorFromSession(db, token);
+      c.set('op', op.id);
+      c.set('user', actor?.userId);
       if (!op.public && !actor) throw new ApiError(401, 'unauthorized', 'Потрібен вхід');
 
       const params = { ...c.req.param() } as Record<string, string>;
@@ -88,7 +123,11 @@ export function createApp(db: Db, cfg: AppConfig, webDir?: string) {
         if (!text) {
           if (op.bodyRequired) throw new ApiError(400, 'validation_error', 'Потрібне тіло запиту');
           body = {};
-        } else body = JSON.parse(text);
+        } else {
+          // чужа сторінка може надіслати форму без попиту браузера, але не JSON
+          if (!/^application\/json\b/i.test(c.req.header('content-type') ?? '')) throw new ApiError(415, 'unsupported_media_type', 'Тіло запиту має бути application/json');
+          body = JSON.parse(text);
+        }
         checkShape(body);
         check(op.validateBody, body, 'тіло');
       }
@@ -124,8 +163,11 @@ export function createApp(db: Db, cfg: AppConfig, webDir?: string) {
       return c.text('Некоректна адреса', 400);
     }
     const file = normalize(join(webDir, rel));
-    if (rel && file.startsWith(normalize(webDir)) && existsSync(file) && extname(file))
+    if (rel && file.startsWith(normalize(webDir + '/')) && existsSync(file) && extname(file))
       return c.body(readFileSync(file), 200, { 'content-type': MIME[extname(file)] ?? 'application/octet-stream', 'cache-control': rel.startsWith('assets/') ? 'public, max-age=31536000, immutable' : 'no-cache' });
+    // файл зі збірки, якого вже немає (сторінку відкрито до оновлення), — це 404, а не головна сторінка замість скрипта
+    if (rel.startsWith('assets/')) return c.text('Такого файлу немає', 404);
+    c.header('Cache-Control', 'no-cache');
     return c.html(readFileSync(join(webDir, 'index.html'), 'utf8'));
   });
   if (base) app.get('/', (c) => c.redirect(`${base}/`));

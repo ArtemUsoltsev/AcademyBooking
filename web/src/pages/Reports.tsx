@@ -5,12 +5,13 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
+import { announce } from '../ui/feedback';
 import { DateTime } from 'luxon';
-import { api, call, fileUrl, type S } from '../api/client';
+import { api, ApiError, call, download, fileUrl, type S } from '../api/client';
 import { can, useMe, useReference, useRooms } from '../api/queries';
 import { ZONE, at, dm, num, people, plural } from '../lib/format';
-import { Badge, ErrorNotice, Icon, PageHead, Panel, Skeleton, TabPanel, Tabs, cx } from '../ui/ui';
+import { Badge, Icon, LoadError, PageHead, Panel, Skeleton, TabPanel, Table, Tabs, cx } from '../ui/ui';
 
 type Tab = 'load' | 'people' | 'process';
 const TABS: { value: Tab; label: string }[] = [{ value: 'load', label: 'Завантаження' }, { value: 'people', label: 'Бізнеси й надійність' }, { value: 'process', label: 'Процес і служби' }];
@@ -26,11 +27,12 @@ const CUTS: { cut: string; label: string }[] = [
   { cut: 'service_requests', label: 'Запити службам' },
 ];
 
+const KINDS = ['internal', 'external'] as const;
 function periodRange(p: Period, from?: string, to?: string) {
   const now = DateTime.now().setZone(ZONE);
   if (p === 'prev') { const m = now.minus({ months: 1 }); return [m.startOf('month'), m.endOf('month')]; }
   if (p === 'quarter') return [now.startOf('quarter'), now.endOf('quarter')];
-  if (p === 'custom' && from && to) return [DateTime.fromISO(from), DateTime.fromISO(to)];
+  if (p === 'custom') { const a = DateTime.fromISO(from ?? ''), b = DateTime.fromISO(to ?? ''); if (a.isValid && b.isValid && a <= b) return [a, b]; }
   return [now.startOf('month'), now.endOf('month')];
 }
 
@@ -41,11 +43,15 @@ export function Reports() {
   const [sp, setSp] = useSearchParams();
   const period = (sp.get('p') as Period) || 'prev';
   const [a, b] = periodRange(period, sp.get('from') ?? undefined, sp.get('to') ?? undefined);
-  const filter = { from: a.toISODate()!, to: b.toISODate()!, room_id: sp.get('room') || undefined, company_id: sp.get('company') || undefined };
+  // поки дату набирають, показуємо цей місяць, а поле каже, що не так
+  const badPeriod = period === 'custom' && (a.toISODate() !== sp.get('from') || b.toISODate() !== sp.get('to'));
+  const filter = { from: a.toISODate()!, to: b.toISODate()!, room_id: sp.get('room') || undefined, company_id: sp.get('company') || undefined, user_id: sp.get('user') || undefined, event_kind: KINDS.find((k) => k === sp.get('kind')) };
+  const users = useQuery({ queryKey: ['users', 'authors'], queryFn: () => call(api.GET('/users', { params: { query: {} } })) });
   const q = useQuery({
     queryKey: ['dashboard', filter],
     queryFn: () => call(api.GET('/reports/dashboard', { params: { query: filter } })),
     placeholderData: keepPreviousData,
+    enabled: !badPeriod,
   });
   // вибір періоду, залу, компанії й вкладки — новий запис історії; набір дати в полі — заміна, щоб «Назад» не йшов по цифрах
   const set = (p: Record<string, string>, replace = false) => { const n = new URLSearchParams(sp); for (const [k, v] of Object.entries(p)) { if (v) n.set(k, v); else n.delete(k); } setSp(n, { replace, preventScrollReset: true }); };
@@ -55,7 +61,7 @@ export function Reports() {
   return (
     <div className="page page--wide">
       <PageHead title="Показники і звіти" sub={`${a.toFormat('dd.MM.yyyy')}–${b.toFormat('dd.MM.yyyy')}${q.data ? `, робочих днів: ${q.data.working_days}` : ''}`}
-        actions={exportOk && <ExportMenu filter={filter} />} />
+        actions={exportOk && !badPeriod && <ExportMenu filter={filter} />} />
       <div className="filters">
         <div className="ab-seg" role="group" aria-label="Період">
           {([['prev', 'Минулий місяць'], ['month', 'Цей місяць'], ['quarter', 'Квартал'], ['custom', 'Свій період']] as [Period, string][]).map(([v, l]) => (
@@ -68,6 +74,7 @@ export function Reports() {
             <label className="ab-input"><span className="sr-only">По</span><input type="date" value={sp.get('to') ?? ''} onChange={(e) => set({ to: e.target.value }, true)} /></label>
           </>
         )}
+        {badPeriod && <span className="danger-text small" role="status">Вкажіть обидві дати: кінець не раніше за початок.</span>}
         <label className="ab-input"><span className="sr-only">Зал</span>
           <select value={sp.get('room') ?? ''} onChange={(e) => set({ room: e.target.value })}>
             <option value="">Усі зали</option>
@@ -80,8 +87,19 @@ export function Reports() {
             {ref.data?.companies.map((c) => <option key={c.id} value={c.id}>{c.kind === 'external' ? c.name : c.short_name ?? c.name}</option>)}
           </select><Icon name="chevron-down" size="sm" />
         </label>
+        <label className="ab-input"><span className="sr-only">Хто подав заявку</span>
+          <select value={sp.get('user') ?? ''} onChange={(e) => set({ user: e.target.value })}>
+            <option value="">Усі люди</option>
+            {users.data?.filter((u) => !u.roles?.every((r) => r === 'provider' || r === 'viewer')).map((u) => <option key={u.id} value={u.id}>{u.full_name}</option>)}
+          </select><Icon name="chevron-down" size="sm" />
+        </label>
+        <label className="ab-input"><span className="sr-only">Тип заходу</span>
+          <select value={sp.get('kind') ?? ''} onChange={(e) => set({ kind: e.target.value })}>
+            <option value="">Внутрішні й зовнішні</option><option value="internal">Внутрішні</option><option value="external">Зовнішні клієнти</option>
+          </select><Icon name="chevron-down" size="sm" />
+        </label>
       </div>
-      <ErrorNotice error={q.error} title="Показники не завантажились" />
+      <LoadError error={q.error} title="Показники не завантажились" busy={q.isFetching} onRetry={() => { void q.refetch(); }} />
       {!q.data ? q.isPending && <Skeleton rows={10} /> : (
         <div className={cx('stack', q.isFetching && 'is-stale')}>
           <Totals d={q.data} />
@@ -100,6 +118,12 @@ export function Reports() {
 /** Меню вивантаження: закривається Esc (фокус повертається на кнопку), кліком поза меню і коли фокус іде з меню. */
 function ExportMenu({ filter }: { filter: Record<string, string | undefined> }) {
   const [open, setOpen] = useState(false);
+  // файл беремо через запит, а не посиланням: за помилки людина бачить пояснення, а не файл з текстом помилки
+  const dl = useMutation({
+    mutationFn: (cut: string) => download(fileUrl(`/reports/export/${cut}`, filter), `${cut}.xlsx`),
+    onSuccess: () => announce('Файл завантажено'),
+    onError: (e) => announce(`Файл не завантажено. ${e instanceof ApiError ? e.message : ''}`, 'danger'),
+  });
   const wrap = useRef<HTMLDivElement>(null);
   const btn = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -112,13 +136,13 @@ function ExportMenu({ filter }: { filter: Record<string, string | undefined> }) 
   }, [open]);
   return (
     <div className="menu-wrap" ref={wrap} onBlur={(e) => { if (!wrap.current?.contains(e.relatedTarget as Node | null)) setOpen(false); }}>
-      <button ref={btn} type="button" className="ab-btn" aria-expanded={open} aria-controls="export-menu" onClick={() => setOpen((v) => !v)}><Icon name="download" size="sm" />Вивантажити в Excel<Icon name="chevron-down" size="sm" /></button>
+      <button ref={btn} type="button" className="ab-btn" aria-expanded={open} aria-controls="export-menu" aria-busy={dl.isPending || undefined} aria-disabled={dl.isPending || undefined} onClick={() => { if (!dl.isPending) setOpen((v) => !v); }}><Icon name="download" size="sm" />{dl.isPending ? 'Готуємо файл…' : 'Вивантажити в Excel'}<Icon name="chevron-down" size="sm" /></button>
       {open && (
         <div className="ab-menu menu-pop" id="export-menu">
           {CUTS.map((c) => (
-            <a key={c.cut} className="menu-link" href={fileUrl(`/reports/export/${c.cut}`, filter)} download onClick={() => setOpen(false)}>
+            <button key={c.cut} type="button" className="menu-link" onClick={() => { setOpen(false); btn.current?.focus(); dl.mutate(c.cut); }}>
               <Icon name="sheet" size="sm" />{c.label}
-            </a>
+            </button>
           ))}
         </div>
       )}
@@ -129,7 +153,7 @@ function ExportMenu({ filter }: { filter: Record<string, string | undefined> }) 
 function Totals({ d }: { d: D }) {
   const t = d.totals, c = d.cancellations, p = d.process;
   const tiles: { label: string; value: string; note?: string; attention?: boolean }[] = [
-    { label: 'Заходів проведено', value: num(t.held), note: people(t.participants ?? 0) },
+    { label: 'Заходів погоджено', value: num(t.held), note: people(t.participants ?? 0) },
     { label: 'Завантаження залів', value: `${num(t.utilization_pct)}\u00A0%`, note: `${num(t.booked_hours)} год з норми ${num((d.utilization_norm_hours ?? 9) * (d.working_days ?? 0) * d.utilization.length)}` },
     { label: 'Скасовано', value: `${num(t.cancelled_pct, 1)}\u00A0%`, note: `пізніх: ${c.late ?? 0}, у день заходу: ${c.last_day ?? 0}${d.reliability.thresholds?.cancel_share_pct != null ? `; «увага» для бізнесу — понад ${d.reliability.thresholds.cancel_share_pct}\u00A0%` : ''}`, attention: (c.late ?? 0) > 0 && t.cancelled_pct > 15 },
     { label: 'Без погодження', value: `${num(t.auto_approved_pct)}\u00A0%`, note: `${p.auto_approved ?? 0} заявок за правилами` },
@@ -173,7 +197,7 @@ function LoadTab({ d }: { d: D }) {
         <Heatmap rows={d.heatmap ?? []} />
       </Panel>
       <Panel title="Бізнеси за годинами" flush className="span-all">
-        <div className="table-scroll"><table className="ab-table">
+        <Table>
           <thead><tr><th>Бізнес</th><th className="num">Заходів</th><th className="num">Годин</th><th className="num">Учасників</th><th className="num">Скасовано</th><th className="num">Пізніх</th></tr></thead>
           <tbody>
             {[...d.companies].sort((a, b) => (b.hours ?? 0) - (a.hours ?? 0)).map((c) => (
@@ -185,7 +209,7 @@ function LoadTab({ d }: { d: D }) {
               </tr>
             ))}
           </tbody>
-        </table></div>
+        </Table>
       </Panel>
     </div>
   );
@@ -195,7 +219,7 @@ function Heatmap({ rows }: { rows: NonNullable<D['heatmap']> }) {
   const hours = rows[0]?.hours?.map((h) => h.hour!) ?? [];
   const days = ['пн', 'вт', 'ср', 'чт', 'пт'];
   return (
-    <div className="heat-wrap">
+    <div className="heat-wrap" tabIndex={0} role="region" aria-label="Завантаженість за днями й годинами">
       <table className="heat">
         <thead><tr><th scope="col"><span className="sr-only">День</span></th>{hours.map((h) => <th key={h} scope="col" className="ab-num">{h}</th>)}</tr></thead>
         <tbody>
@@ -224,7 +248,7 @@ function PeopleTab({ d }: { d: D }) {
   return (
     <div className="stack">
       <Panel title="Надійність: люди" actions={<span className="muted small">«Увага» — від {th?.late_per_quarter} пізніх скасувань за квартал або понад {th?.cancel_share_pct}% скасувань</span>} flush>
-        <div className="table-scroll"><table className="ab-table">
+        <Table>
           <thead><tr><th>Хто</th><th className="num">Заявок</th><th className="num">Скасовано</th><th className="num">Пізніх</th><th className="num">Частка</th><th><span className="sr-only">Позначка</span></th></tr></thead>
           <tbody>
             {[...(r.people ?? [])].sort((a, b) => Number(b.attention) - Number(a.attention) || (b.cancel_pct ?? 0) - (a.cancel_pct ?? 0)).map((p) => (
@@ -235,18 +259,18 @@ function PeopleTab({ d }: { d: D }) {
               </tr>
             ))}
           </tbody>
-        </table></div>
+        </Table>
       </Panel>
       <div className="card-grid card-grid--even">
         <Panel title="Надійність: бізнеси" flush>
-          <table className="ab-table">
+          <Table>
             <thead><tr><th>Бізнес</th><th className="num">Заявок</th><th className="num">Пізніх</th><th className="num">Частка</th><th><span className="sr-only">Позначка</span></th></tr></thead>
             <tbody>
               {[...(r.companies ?? [])].sort((a, b) => (b.cancel_pct ?? 0) - (a.cancel_pct ?? 0)).map((c) => (
                 <tr key={c.company_id}><td>{c.company}</td><td className="num">{c.submitted}</td><td className="num">{c.late_cancelled}</td><td className="num">{num(c.cancel_pct)}%</td><td className="actions">{c.attention && <Badge tone="danger">Увага</Badge>}</td></tr>
               ))}
             </tbody>
-          </table>
+          </Table>
         </Panel>
         <Panel title="Причини скасувань">
           <div className="meters">
@@ -261,7 +285,7 @@ function PeopleTab({ d }: { d: D }) {
       </div>
       <Panel title={`Перехоплення · ${d.interceptions.length}`} actions={<span className="muted small">час, що звільнився після скасування, зайняв інший бізнес, або адміністратор переніс чужу заявку</span>} flush>
         {d.interceptions.length === 0 ? <p className="pad muted">За період перехоплень немає.</p> : (
-          <div className="table-scroll"><table className="ab-table">
+          <Table>
             <thead><tr><th>Що</th><th>Зал і час</th><th>Звільнив</th><th>Зайняв</th><th className="num">Через, год</th></tr></thead>
             <tbody>
               {d.interceptions.map((x, i) => (
@@ -274,7 +298,7 @@ function PeopleTab({ d }: { d: D }) {
                 </tr>
               ))}
             </tbody>
-          </table></div>
+          </Table>
         )}
       </Panel>
     </div>
@@ -304,10 +328,10 @@ function ProcessTab({ d }: { d: D }) {
         </dl>
       </Panel>
       <Panel title="Послуги" flush className="span-all">
-        <table className="ab-table">
+        <Table>
           <thead><tr><th>Служба</th><th className="num">Запитів</th><th className="num">Кількість</th></tr></thead>
           <tbody>{(s.by_type ?? []).map((t) => <tr key={t.code}><td>{t.name}</td><td className="num">{t.requests}</td><td className="num">{t.quantity ? num(t.quantity) : '—'}</td></tr>)}</tbody>
-        </table>
+        </Table>
         <p className="pad muted small">Порцій кейтерингу: {num(s.catering_portions)}. Заходів у позаробочий час: {s.after_hours_events ?? 0}.</p>
       </Panel>
     </div>

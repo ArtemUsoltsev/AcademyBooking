@@ -1,7 +1,4 @@
 // API на відповідність контракту api/openapi.yaml і механіка демо-стенду.
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp, missingHandlers } from '../src/app.ts';
 import { Db } from '../src/db/db.ts';
@@ -12,10 +9,10 @@ import { handlers } from '../src/http/handlers.ts';
 import { SYSTEM_ACTOR } from '../src/domain/access.ts';
 import { notifyUsers } from '../src/domain/notify.ts';
 import { mailConfigFromEnv } from '../src/mail/queue.ts';
-import { errorProblems, NOW } from './helpers.ts';
+import { errorProblems, NOW, tempDir } from './helpers.ts';
 
 const ops = new Map(operations().map((o) => [o.id, o]));
-const backupDir = mkdtempSync(join(tmpdir(), 'ab-backup-'));
+const backupDir = tempDir('ab-backup-');
 let db: Db;
 let app: ReturnType<typeof createApp>;
 
@@ -86,8 +83,9 @@ describe('сценарій замовника й адміністратора ч
   });
   it('виконавець бачить лише свою службу', async () => {
     const cat = await login('u-catering');
-    const tasks = (await call('listTasks', '/tasks', { cookie: cat })).data;
+    const { items: tasks, total } = (await call('listTasks', '/tasks', { cookie: cat })).data;
     expect(tasks.length).toBeGreaterThan(0);
+    expect(total).toBeGreaterThanOrEqual(tasks.length);
     expect(tasks.every((t: any) => t.service_code === 'catering' && t.status !== 'planned')).toBe(true);
     await call('listBookings', '/bookings', { cookie: cat });
   });

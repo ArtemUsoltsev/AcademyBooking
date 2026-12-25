@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Db } from '../src/db/db.ts';
 import { buildActor, type Role } from '../src/domain/access.ts';
 import { atKyiv, clock } from '../src/domain/time.ts';
@@ -37,3 +40,8 @@ export function errorProblems(opId: string, status: number, data: any): string[]
   if (!known?.on && !(op['x-error-codes'] ?? []).includes(data?.code)) out.push(`коду ${data?.code} немає в x-error-codes операції`);
   return out;
 }
+
+/** Тимчасова тека тесту; зникає разом із процесом. */
+const temps: string[] = [];
+process.on('exit', () => { for (const d of temps) try { rmSync(d, { recursive: true, force: true }); } catch { /* базу ще тримає Windows */ } });
+export function tempDir(prefix: string) { const d = mkdtempSync(join(tmpdir(), prefix)); temps.push(d); return d; }

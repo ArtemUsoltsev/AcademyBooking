@@ -4,14 +4,14 @@
  */
 import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { api, call } from '../api/client';
+import { api, call, type S } from '../api/client';
 import { can, useMe } from '../api/queries';
 import { at, quote } from '../lib/format';
-import { Btn, ErrorNotice, Field, Icon, Seg } from '../ui/ui';
+import { Btn, ErrorNotice, Field, Icon, LoadError, Seg } from '../ui/ui';
 import { announce } from '../ui/feedback';
 import { MAX } from '../lib/limits';
 
-type Req = { id: string; service_code: string; status: string; channel?: string | null; supplier?: { id?: string; name?: string; email?: string | null } | null; ordered_at?: string | null };
+type Req = S['ServiceRequest'];
 
 /**
  * Рядок «як замовлено» під запитом. Адміністратор позначає відповідь постачальника на картці заявки;
@@ -55,7 +55,7 @@ export function OrderSupplier({ r, onDone, onClose }: { r: Req; onDone: () => vo
           <div className="row gap-3 wrap">
             <Field label="Постачальник">{(id) => (
               <div className="ab-input"><select id={id} value={supplier} onChange={(e) => { setSupplier(e.target.value); preview.reset(); }}>
-                <option value="">Оберіть зі списку</option>
+                <option value="">{sups.isPending ? 'Завантаження…' : 'Оберіть зі списку'}</option>
                 {list.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select><Icon name="chevron-down" size="sm" /></div>
             )}</Field>
@@ -74,6 +74,8 @@ export function OrderSupplier({ r, onDone, onClose }: { r: Req; onDone: () => vo
         </div>
       )}
       <ErrorNotice error={preview.error ?? send.error} />
+      {channel === 'supplier' && <LoadError error={sups.error} title="Постачальників не завантажено" onRetry={() => { void sups.refetch(); }} />}
+      {channel === 'supplier' && sups.data?.length === 0 && <p className="small muted">У переліку ще немає постачальників цієї послуги. Їх додає адміністратор у налаштуваннях.</p>}
       {channel === 'supplier' && !letter && !supplier && <p className="small muted order__why">Щоб переглянути лист, спершу оберіть постачальника.</p>}
       <div className="row gap-2 wrap order__actions">
         {channel === 'supplier' && !letter && <Btn size="sm" disabled={!supplier} busy={preview.isPending} onClick={() => preview.mutate()}>Переглянути лист</Btn>}

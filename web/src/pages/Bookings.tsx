@@ -1,16 +1,16 @@
 /** Заявки: вкладки за станом, фільтри для адміністратора (docs/20-screens.md, 4.4). */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { api, call } from '../api/client';
 import { can, isAdminLike, useMe, useReference, useRooms } from '../api/queries';
 import { BookingLine } from '../features/BookingLine';
 import { nowKyiv } from '../lib/format';
-import { Btn, Empty, ErrorNotice, Icon, PageHead, Skeleton, Tabs } from '../ui/ui';
+import { Btn, Empty, Icon, LoadError, PageHead, Skeleton, TabPanel, Tabs } from '../ui/ui';
 import { MAX } from '../lib/limits';
 
 type Tab = 'action' | 'upcoming' | 'past' | 'cancelled' | 'drafts';
-const PAGE = 40;
+const PAGE = 40, MAX_LIMIT = 500;
 
 export function Bookings() {
   const me = useMe();
@@ -18,10 +18,12 @@ export function Bookings() {
   const rooms = useRooms();
   const [sp, setSp] = useSearchParams();
   const admin = isAdminLike(me.data);
-  const tab = (sp.get('tab') as Tab) || (can(me.data, 'booking.approve') ? 'action' : 'upcoming');
+  const known: Tab[] = ['action', 'upcoming', 'past', 'cancelled', 'drafts'];
+  const tab = known.find((t) => t === sp.get('tab')) ?? (can(me.data, 'booking.approve') ? 'action' : 'upcoming');
   // «Показати ще» живе в адресі: повернення з картки не скидає список до перших 40.
-  const limit = Math.max(PAGE, Number(sp.get('limit')) || PAGE);
+  const limit = Math.min(MAX_LIMIT, Math.max(PAGE, Math.floor(Number(sp.get('limit'))) || PAGE));
   const [q, setQ] = useState(sp.get('q') ?? '');
+  useEffect(() => { setQ(sp.get('q') ?? ''); }, [sp.get('q')]); // «Назад» повертає й текст пошуку
   const company = sp.get('company') ?? '';
   const room = sp.get('room') ?? '';
   const today = nowKyiv().toISODate()!;
@@ -55,7 +57,8 @@ export function Bookings() {
   return (
     <div className="page">
       <PageHead title="Заявки" sub={`Тут ${scope}.`} actions={canCreate && <Link className="ab-btn ab-btn--primary" to="/new"><Icon name="plus" size="sm" />Нова заявка</Link>} />
-      <Tabs value={tab} tabs={tabs} onChange={(v) => set('tab', v)} />
+      <Tabs id="bookings-tabs" label="Заявки за станом" value={tab} tabs={tabs} onChange={(v) => set('tab', v)} />
+      <TabPanel tabsId="bookings-tabs" value={tab} className="stack">
       <form className="filters" role="search" onSubmit={(e) => { e.preventDefault(); set('q', q.trim()); }}>
         <label className="ab-input filters__q">
           <Icon name="search" size="sm" />
@@ -83,8 +86,8 @@ export function Bookings() {
         <Btn type="submit" size="sm">Знайти</Btn>
         {filtered && <Btn size="sm" kind="ghost" onClick={reset}>Скинути фільтри</Btn>}
       </form>
-      <ErrorNotice error={list.error} title="Заявки не завантажились" />
-      {list.isPending ? <Skeleton rows={8} /> : list.data && list.data.items.length === 0 ? (
+      <LoadError error={list.error} title={list.data ? 'Перелік не оновився' : 'Заявки не завантажились'} busy={list.isFetching} onRetry={() => { void list.refetch(); }} />
+      {list.isPending ? <Skeleton rows={8} /> : !list.data ? null : list.data.items.length === 0 ? (
         filtered ? (
           <Empty title="За запитом нічого не знайдено" action={<Btn onClick={reset}>Скинути фільтри</Btn>}>
             Перевірте назву чи номер заявки або пошукайте в іншій вкладці.
@@ -97,13 +100,14 @@ export function Bookings() {
         )
       ) : (
         <>
-          <p className="muted small" aria-live="polite">Знайдено {list.data?.total}</p>
-          <div className="lines lines--boxed">{list.data?.items.map((b) => <BookingLine key={b.id} b={b} />)}</div>
-          {list.data && list.data.items.length < list.data.total && (
-            <div className="center mt-3"><Btn busy={list.isFetching} onClick={more}>Показати ще</Btn></div>
+          <p className="muted small" aria-live="polite">Знайдено: {list.data.total}{list.data.items.length < list.data.total && `, показано ${list.data.items.length}`}</p>
+          <div className="lines lines--boxed">{list.data.items.map((b) => <BookingLine key={b.id} b={b} />)}</div>
+          {list.data.items.length < list.data.total && (
+            <div className="center mt-3">{limit < MAX_LIMIT ? <Btn busy={list.isFetching} onClick={more}>Показати ще</Btn> : <p className="muted small">Щоб побачити решту, уточніть пошук або відбір.</p>}</div>
           )}
         </>
       )}
+      </TabPanel>
     </div>
   );
 }

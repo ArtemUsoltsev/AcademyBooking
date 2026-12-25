@@ -2,7 +2,9 @@
 // Посилання в листі створюються в момент відправки: виконавцю — особисте «Мої завдання», решті — адреса сторінки.
 import nodemailer from 'nodemailer';
 import type { Db } from '../db/db.ts';
+import { SYSTEM_ACTOR } from '../domain/access.ts';
 import { createAccessLink, dropAccessLink, revokeInvites } from '../domain/auth.ts';
+import { adminIds, notifyUsers } from '../domain/notify.ts';
 import { addMinutes, atKyiv, kyiv, kyivDate, nowIso } from '../domain/time.ts';
 import { renderMail } from './render.ts';
 
@@ -68,6 +70,24 @@ export async function processMailQueue(db: Db, send: Sender | null, cfg: MailCon
   }
 }
 
+/** Лист так і не пішов: адміністратор має знати, інакше служба чи постачальник просто мовчатимуть. */
+function tellAdmins(db: Db, n: any) {
+  if (n.template === 'mail_failed') return; // сам цей лист теж міг не піти — кола не робимо
+  notifyUsers(db, SYSTEM_ACTOR, adminIds(db), {
+    template: 'mail_failed', subject: `Лист не надіслано: ${n.subject}`,
+    lines: [`Лист «${n.subject}» не вдалося надіслати після кількох спроб.`, 'Повідомте людину іншим способом. Запит службі чи замовлення постачальнику можна надіслати ще раз із картки заявки.'],
+    ...(n.link_path?.startsWith('/bookings/') ? { button: { label: 'Відкрити заявку', path: n.link_path } } : {}),
+    entity: { type: n.entity_type ?? 'mail', id: n.entity_id ?? n.id },
+  });
+}
+
+/** Чи є біда з поштою: за дві доби якийсь лист так і не пішов або черга стоїть понад дві години в робочий для пошти час. */
+export function mailTrouble(db: Db) {
+  const now = nowIso();
+  if (db.get(`SELECT 1 FROM notifications WHERE mail_status = 'failed' AND created_at >= $d LIMIT 1`, { d: addMinutes(now, -2 * 1440) })) return true;
+  return !!db.get(`SELECT 1 FROM notifications WHERE mail_status = 'queued' AND mail_next_at <= $t LIMIT 1`, { t: addMinutes(now, -120) });
+}
+
 async function drain(db: Db, send: Sender | null, cfg: MailConfig) {
   const now = nowIso();
   const out = { sent: 0, failed: 0, deferred: 0 };
@@ -79,6 +99,13 @@ async function drain(db: Db, send: Sender | null, cfg: MailConfig) {
     return out;
   }
   if (!send) return out;
+  // після довгого простою старі листи лише збивали б з пантелику
+  const stale = db.run(`UPDATE notifications SET mail_status = 'failed', mail_next_at = NULL, mail_error = 'Лист застарів: понад три доби в черзі' WHERE mail_status = 'queued' AND created_at < $old`, { old: addMinutes(now, -3 * 1440) }).changes;
+  if (stale) notifyUsers(db, SYSTEM_ACTOR, adminIds(db), {
+    template: 'mail_failed', subject: `Застарілі листи не надіслано: ${stale}`,
+    lines: ['Вони простояли в черзі понад три доби, тож надсилати їх уже не варто.', 'Перевірте запити службам і запрошення: за потреби надішліть їх ще раз.'],
+    entity: { type: 'mail', id: now },
+  });
   const dayStart = atKyiv(kyivDate(now), '00:00');
   const sentToday = db.get<{ n: number }>(`SELECT COUNT(*) n FROM notifications WHERE mail_status = 'sent' AND mail_sent_at >= $d`, { d: dayStart })!.n;
   const room = Math.max(0, cfg.dailyLimit - sentToday);
@@ -102,6 +129,7 @@ async function drain(db: Db, send: Sender | null, cfg: MailConfig) {
         a: attempts, e: String((e as Error).message ?? e).slice(0, 500), s: final ? 'failed' : 'queued',
         next: final ? null : addMinutes(nowIso(), BACKOFF_MIN[attempts - 1]), id: n.id,
       });
+      if (final) tellAdmins(db, n);
       out.failed++;
     }
   }

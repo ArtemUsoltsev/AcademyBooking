@@ -12,14 +12,14 @@ export const useMe = () =>
   useQuery({ queryKey: keys.me, queryFn: () => call(api.GET('/auth/me')), staleTime: 60_000, retry: false });
 
 export const useReference = () =>
-  useQuery({ queryKey: keys.reference, queryFn: () => call(api.GET('/reference')), staleTime: Infinity });
+  useQuery({ queryKey: keys.reference, queryFn: () => call(api.GET('/reference')), staleTime: 5 * 60_000 });
 
 export const useRooms = () =>
   useQuery({ queryKey: keys.rooms, queryFn: () => call(api.GET('/rooms')), staleTime: 5 * 60_000 });
 
-/** Після будь-якої дії з заявкою: картка, списки, календар, «Сьогодні», сповіщення, завдання. */
+/** Після будь-якої дії з заявкою: картка, списки, календар, «Сьогодні», розміщення, харчування, зали, сповіщення, завдання. */
 export function invalidateBookings(qc: QueryClient) {
-  for (const k of ['booking', 'bookings', 'calendar', 'today', 'notifications', 'tasks', 'outbox', 'nav-counts'])
+  for (const k of ['booking', 'bookings', 'calendar', 'today', 'placement', 'meals', 'room', 'rooms', 'notifications', 'tasks', 'outbox', 'nav-counts', 'check', 'dashboard', 'audit'])
     qc.invalidateQueries({ queryKey: [k] });
 }
 export const useInvalidate = () => {

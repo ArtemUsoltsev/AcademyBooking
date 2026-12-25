@@ -1,7 +1,4 @@
 // Незалежний аудит 2026-12-23 (docs/audit/2026-12-23-fable/REPORT.md): межі вводу й приховування людей на відкритому стенді.
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.ts';
 import { approveBooking, createBooking, submitBooking } from '../src/domain/bookings.ts';
@@ -12,10 +9,10 @@ import { clock, WorkCalendar } from '../src/domain/time.ts';
 import { upsertParticipant } from '../src/demo/stand.ts';
 import { contract } from '../src/http/contract.ts';
 import { mailConfigFromEnv } from '../src/mail/queue.ts';
-import { actor, at, freshDb, slot } from './helpers.ts';
+import { actor, at, freshDb, slot, tempDir } from './helpers.ts';
 
 type TestDb = ReturnType<typeof freshDb>;
-const backupDir = mkdtempSync(join(tmpdir(), 'ab-fable-'));
+const backupDir = tempDir('ab-fable-');
 const HUGE = Number.MAX_SAFE_INTEGER + 2;
 afterEach(() => clock.set(null));
 

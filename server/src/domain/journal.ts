@@ -25,7 +25,7 @@ export function audit(
 
 export type EventKind =
   | 'created' | 'submitted' | 'approved' | 'auto_approved' | 'held' | 'hold_extended' | 'rejected'
-  | 'changed' | 'moved' | 'cancelled' | 'completed' | 'change_requested';
+  | 'changed' | 'moved' | 'cancelled' | 'completed' | 'change_requested' | 'outcome';
 
 export function bookingEvent(
   db: Db,

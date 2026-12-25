@@ -1,8 +1,6 @@
 // Одночасні зміни: хто діє з застарілою заявкою, той спершу бачить нове, і нічиї правки не зникають.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Db } from '../src/db/db.ts';
 import { approveBooking, cancelBooking, createBooking, decideChange, extendHold, getBooking, holdBooking, rejectBooking, requestChange, submitBooking, updateBooking } from '../src/domain/bookings.ts';
@@ -11,7 +9,7 @@ import { applyPlacement } from '../src/domain/placement.ts';
 import { tick } from '../src/domain/jobs.ts';
 import { clock } from '../src/domain/time.ts';
 import { rebase } from '../../web/src/lib/rebase.ts';
-import { actor, at, freshDb } from './helpers.ts';
+import { actor, at, freshDb, tempDir } from './helpers.ts';
 
 let db: Db;
 beforeEach(() => { db = freshDb(); });
@@ -97,7 +95,7 @@ describe('версія заявки', () => {
     grows(() => cancelBooking(db, admin(), id, db.get<{ id: string }>('SELECT id FROM cancellation_reasons LIMIT 1')!.id));
   });
   it('стара база отримує версії під час запуску', () => {
-    const file = join(mkdtempSync(join(tmpdir(), 'ab-ver-')), 'old.sqlite');
+    const file = join(tempDir('ab-ver-'), 'old.sqlite');
     new Db(file).close();
     const raw = new DatabaseSync(file);
     raw.exec('DROP TRIGGER bookings_version; ALTER TABLE bookings DROP COLUMN version;');

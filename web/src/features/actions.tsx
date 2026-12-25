@@ -4,12 +4,13 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { DateTime } from 'luxon';
+
 import { api, ApiError, call, type S } from '../api/client';
 import { useInvalidate, useReference } from '../api/queries';
 import { Btn, Dialog, ErrorNotice, Field, Notice } from '../ui/ui';
 import { announce, confirmAction } from '../ui/feedback';
-import { ZONE, dm, quote, toIso } from '../lib/format';
+import { dm, kyiv, nowKyiv, quote, toIso } from '../lib/format';
+import { useWorkdays } from '../lib/workdays';
 import { MAX } from '../lib/limits';
 
 export const useSettings = () =>
@@ -65,16 +66,16 @@ export function useApprove(o: Pick<S['BookingSummary'], 'id' | 'version' | 'titl
   return { approve: (ack = false) => { void approve(ack); }, busy: m.isPending, warnings, error: blocking, reset: () => { setWarnings(null); confirmed.current = null; m.reset(); } };
 }
 
-export function RejectDialog({ booking, open, onClose }: { booking: Pick<S['BookingSummary'], 'id' | 'title' | 'version'>; open: boolean; onClose: () => void }) {
+export function RejectDialog({ booking, open, onClose, onDone }: { booking: Pick<S['BookingSummary'], 'id' | 'title' | 'version'>; open: boolean; onClose: () => void; onDone?: () => void }) {
   const inv = useInvalidate();
   const [reason, setReason] = useState('');
   const [touched, setTouched] = useState(false);
   const m = useMutation({
     mutationFn: () => call(api.POST('/bookings/{id}/reject', { params: { path: { id: booking.id } }, body: { reason: reason.trim(), version: seen.current } })),
     onError: useRefreshStale(),
-    onSuccess: () => { inv(); setReason(''); onClose(); announce(`Заявку відхилено: ${booking.title}`); },
+    onSuccess: () => { inv(); onClose(); announce(`Заявку відхилено: ${booking.title}`); onDone?.(); },
   });
-  const seen = useSeen(open, booking.version, m.reset);
+  const seen = useSeen(open, booking.version, () => { m.reset(); setTouched(false); setReason(''); });
   const invalid = touched && !reason.trim();
   return (
     <Dialog open={open} title="Відхилити заявку" onClose={onClose}
@@ -92,7 +93,9 @@ export function RejectDialog({ booking, open, onClose }: { booking: Pick<S['Book
   );
 }
 
-export function CancelDialog({ booking, open, onClose }: { booking: Pick<S['BookingSummary'], 'id' | 'title' | 'first_start_at' | 'status'>; open: boolean; onClose: () => void }) {
+export function CancelDialog({ booking, open, onClose, onDone }: { booking: Pick<S['BookingSummary'], 'id' | 'title' | 'first_start_at' | 'status' | 'version'>; open: boolean; onClose: () => void; onDone?: () => void }) {
+  const work = useWorkdays();
+  const refreshStale = useRefreshStale();
   const inv = useInvalidate();
   const ref = useReference();
   const settings = useSettings();
@@ -104,10 +107,14 @@ export function CancelDialog({ booking, open, onClose }: { booking: Pick<S['Book
   const m = useMutation({
     // Чернетку бачив лише автор: причину не питаємо, сервер приймає порожнє тіло.
     mutationFn: () => call(api.POST('/bookings/{id}/cancel', { params: { path: { id: booking.id } }, body: draft ? {} : { reason_id: reasonId, comment: comment.trim() || null } })),
-    onSuccess: () => { inv(); onClose(); announce(draft ? `Чернетку видалено: ${booking.title}` : `Заявку скасовано: ${booking.title}`); },
+    onError: refreshStale,
+    onSuccess: () => { inv(); onClose(); onDone?.(); announce(draft ? `Чернетку видалено: ${booking.title}` : `Заявку скасовано: ${booking.title}`); },
   });
+  useSeen(open, booking.version, () => { m.reset(); setTouched(false); setReasonId(''); setComment(''); });
   const lateDays = settings.data?.late_cancellation_working_days ?? 2;
-  const late = !draft && booking.status !== 'pending' && booking.first_start_at && workingDaysUntil(booking.first_start_at) < lateDays;
+  // так само рахує сервер: повні робочі дні між сьогодні й днем заходу
+  const fullDays = (iso: string) => { const end = kyiv(iso).startOf('day'); let n = 0; for (let d = nowKyiv().startOf('day').plus({ days: 1 }); d < end && n < lateDays; d = d.plus({ days: 1 })) if (work.isWorking(d)) n++; return n; };
+  const late = !draft && booking.status !== 'pending' && booking.first_start_at && fullDays(booking.first_start_at) < lateDays;
   const invalid = touched && !reasonId;
   if (draft) return (
     <Dialog open={open} title="Видалити чернетку?" onClose={onClose}
@@ -143,45 +150,40 @@ export function CancelDialog({ booking, open, onClose }: { booking: Pick<S['Book
   );
 }
 
-export function HoldDialog({ booking, open, onClose }: { booking: Pick<S['BookingSummary'], 'id' | 'title' | 'version'>; open: boolean; onClose: () => void }) {
+export function HoldDialog({ booking, open, onClose }: { booking: Pick<S['BookingSummary'], 'id' | 'title' | 'version' | 'first_start_at'>; open: boolean; onClose: () => void }) {
+  const work = useWorkdays();
   const inv = useInvalidate();
   const settings = useSettings();
   const days = settings.data?.hold_default_working_days ?? 5;
-  const [date, setDate] = useState(() => addWorkingDays(DateTime.now().setZone(ZONE), days).toISODate()!);
+  const [picked, setDate] = useState<string | null>(null);
+  const today = nowKyiv().toISODate()!;
+  const eventDay = booking.first_start_at ? kyiv(booking.first_start_at).toISODate()! : undefined;
+  const usual = work.add(nowKyiv(), days).toISODate()!;
+  const date = picked ?? (eventDay && eventDay < usual ? eventDay : usual);
+  const bad = !date || date < today || (!!eventDay && date > eventDay);
   const m = useMutation({
     mutationFn: () => call(api.POST('/bookings/{id}/hold', { params: { path: { id: booking.id } }, body: { hold_until: toIso(date, '18:00'), version: seen.current } })),
     onError: useRefreshStale(),
-    onSuccess: () => { inv(); onClose(); announce(`Резерв поставлено до ${dm(toIso(date, '18:00'))}: ${booking.title}`); },
+    onSuccess: (b) => { inv(); onClose(); announce(`Резерв поставлено до ${dm(b.hold_until)}: ${booking.title}`); },
   });
-  const seen = useSeen(open, booking.version, m.reset);
+  const seen = useSeen(open, booking.version, () => { m.reset(); setDate(null); });
   return (
     <Dialog open={open} title="Поставити резерв" onClose={onClose}
-      footer={<><Btn onClick={onClose}>Не ставити</Btn><Btn kind="primary" busy={m.isPending} onClick={() => m.mutate()}>Поставити резерв до {dm(toIso(date, '18:00'))}</Btn></>}>
+      footer={<><Btn onClick={onClose}>Не ставити</Btn><Btn kind="primary" busy={m.isPending} disabled={bad} onClick={() => m.mutate()}>{bad ? 'Поставити резерв' : `Поставити резерв до ${dm(toIso(date, '18:00'))}`}</Btn></>}>
       <p>Зал закріплено за {quote(booking.title)}, але служби ще не отримують запитів. Коли резерв спливе, заявка потрапить у «Сьогодні» на перевірку.</p>
-      <Field label="Резерв до" hint={`За замовчуванням — ${days} робочих днів, до 18:00.`}>
-        {(id) => <div className="ab-input"><input id={id} type="date" value={date} onChange={(e) => setDate(e.target.value)} /></div>}
+      <Field label="Резерв до" hint={`За замовчуванням — ${days} робочих днів, до 18:00, але не довше, ніж до початку заходу.`} error={bad ? 'Оберіть день від сьогодні до дня заходу.' : null}>
+        {(id) => <div className="ab-input"><input id={id} type="date" min={today} max={eventDay} value={date} onChange={(e) => setDate(e.target.value)} /></div>}
       </Field>
       <ErrorNotice error={m.error} />
     </Dialog>
   );
 }
 
-function addWorkingDays(d: DateTime, n: number) {
-  let x = d;
-  while (n > 0 && x.isValid) { x = x.plus({ days: 1 }); if (x.weekday <= 5) n--; }
-  return x;
-}
-function workingDaysUntil(iso: string) {
-  const end = DateTime.fromISO(iso).setZone(ZONE).startOf('day');
-  let x = DateTime.now().setZone(ZONE).startOf('day'), n = 0;
-  while (x < end) { x = x.plus({ days: 1 }); if (x.weekday <= 5 && x < end) n++; }
-  return n;
-}
 
 /** Список попереджень з кнопкою «Погодити попри це». */
 export function WarningsConfirm({ warnings, busy, onConfirm, onCancel, action = 'Погодити попри попередження' }: { warnings: S['Violation'][]; busy?: boolean; onConfirm: () => void; onCancel: () => void; action?: string }) {
   return (
-    <Notice tone="warning" title="Перевірте попередження">
+    <Notice tone="warning" live title="Перевірте попередження">
       <ul className="plain-list">{warnings.map((w, i) => <li key={i}>{w.message}</li>)}</ul>
       <div className="row gap-2 mt-2 wrap">
         <Btn size="sm" busy={busy} onClick={onConfirm}>{action}</Btn>

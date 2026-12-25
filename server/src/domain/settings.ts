@@ -22,6 +22,13 @@ export const DEFAULT_SETTINGS = {
   reliability_attention_late_per_quarter: 3, // [П-40]
   reliability_attention_cancel_share: 0.3,
   interception_working_days: 2, // [П-39]
+  accept_before_event_hours: 24, // [П-47] відповідь служби чи постачальника потрібна не пізніше ніж за стільки годин до початку
+  done_reminder_hours: 3, // [П-47] через скільки годин після заходу нагадати про незакритий запит
+  auto_approve_with_warnings: false, // [П-48] «без погодження» не діє, коли є застереження (вечір, вихідний, місткість…)
+  placement_consent_required: true, // [П-49] погоджений захід «Розміщення дня» переносить лише з позначкою «замовник згоден»
+  keep_notifications_days: 365, // [П-52] строки зберігання; 0 — не видаляти
+  keep_audit_days: 1095,
+  keep_personal_days: 1095,
 };
 export type Settings = typeof DEFAULT_SETTINGS;
 export type SettingKey = keyof Settings;

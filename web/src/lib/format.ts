@@ -34,6 +34,9 @@ export function datesOf(slots: { start_at?: string }[]) {
   if (!ds.length) return '';
   const a = DateTime.fromISO(ds[0]), b = DateTime.fromISO(ds[ds.length - 1]);
   if (ds.length === 1) return a.toFormat('dd.MM');
+  // дні не поспіль: перелік, бо «04–18.02» читається як два тижні
+  if (b.diff(a, 'days').days !== ds.length - 1) return ds.length > 3 ? `${a.toFormat('dd.MM')}–${b.toFormat('dd.MM')}, днів: ${ds.length}` : ds.map((d) => DateTime.fromISO(d).toFormat('dd.MM')).join(', ');
+  if (a.year !== b.year) return `${a.toFormat('dd.MM.yyyy')}–${b.toFormat('dd.MM.yyyy')}`;
   if (a.month === b.month) return `${a.toFormat('dd')}–${b.toFormat('dd.MM')}`;
   return `${a.toFormat('dd.MM')}–${b.toFormat('dd.MM')}`;
 }
@@ -64,6 +67,15 @@ export function until(iso?: string | null) {
  * Зал зі статусом «обслуговування» з наступного тижня сьогодні ще можна бронювати.
  */
 type Closable = { status?: string; maintenance?: { from?: string | null; to?: string | null } | null };
+/** Коли відбувається захід, щоб знайти «сьогоднішній» день багатоденного. Час події — у годинах київської доби. */
+export const dayHours = (iso: string) => { const t = kyiv(iso); return t.hour + t.minute / 60; };
+/** Плавна прокрутка лише тим, хто не просив менше руху. */
+export const smooth = (): ScrollBehavior => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
+/** Так сервер показує гостю стенда контакти справжніх людей; збереження їх не змінює. */
+const HIDDEN = 'приховано';
+/** Пошта й телефон: груба перевірка на описку. Порожнє — дозволено, поля необов'язкові. */
+export const badEmail = (s: string) => !!s.trim() && s !== HIDDEN && !/^[^\s@]+@[^\s@]+\.[^\s@.]{2,}$/.test(s.trim());
+export const badPhone = (s: string) => !!s.trim() && s !== HIDDEN && (s.replace(/\D/g, '').length < 7 || /[a-zа-яіїєґ]/i.test(s.replace(/(доб|вн|ext)\.?/gi, '')));
 export function closedDuring(r: Closable, start: string, end: string) {
   if (r.status !== 'maintenance') return false;
   const { from, to } = r.maintenance ?? {};

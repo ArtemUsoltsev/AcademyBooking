@@ -5,12 +5,12 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, ApiError, call, type Role, type S } from '../api/client';
+import { api, call, type Role, type S } from '../api/client';
 import { useMe, useReference } from '../api/queries';
 import { at, num } from '../lib/format';
 import { ROLE } from '../lib/labels';
-import { Btn, Dialog, Empty, ErrorNotice, Field, Icon, Notice, PageHead, Panel, Skeleton } from '../ui/ui';
-import { announce } from '../ui/feedback';
+import { Btn, Dialog, Empty, ErrorNotice, Field, Icon, LoadError, Notice, PageHead, Panel, Skeleton, Table } from '../ui/ui';
+import { announce, confirmAction } from '../ui/feedback';
 import { MAX } from '../lib/limits';
 
 const ROLES: Role[] = ['admin', 'admin_deputy', 'academy_staff', 'customer', 'provider', 'viewer'];
@@ -27,7 +27,7 @@ export function Stand() {
   return (
     <div className="page">
       <PageHead title="Учасники й дані стенду" sub="Тут можна додати колег для показу, надіслати їм особисті посилання й очистити дані." />
-      <ErrorNotice error={status.error} />
+      <LoadError error={status.error} title="Стан стенду не завантажився" busy={status.isFetching} onRetry={() => { void status.refetch(); }} />
       {status.data && <MailPanel st={status.data} />}
       <Participants realMail={!!status.data?.real_mail} />
       <ResetPanel />
@@ -38,16 +38,19 @@ export function Stand() {
 function MailPanel({ st }: { st: S['DemoStatus'] }) {
   const qc = useQueryClient();
   const m = useMutation({ mutationFn: (real_mail: boolean) => call(api.PATCH('/demo/settings', { body: { real_mail } })), onSuccess: (d) => qc.setQueryData(['demo-status'], d) });
+  const toggle = async (on: boolean) => {
+    if (!on || await confirmAction({ title: 'Надсилати справжні листи?', body: <p>Відтепер учасники стенду отримуватимуть листи на свою робочу пошту про кожну дію, що їх стосується.</p>, confirm: 'Надсилати' })) m.mutate(on);
+  };
   return (
     <Panel title="Листи">
       <div className="stack stack--tight">
         <label className="ab-switch">
-          <input type="checkbox" checked={!!st.real_mail} disabled={m.isPending || !st.smtp_configured} onChange={(e) => m.mutate(e.target.checked)} />
+          <input type="checkbox" checked={!!st.real_mail} disabled={m.isPending || !st.smtp_configured} onChange={(e) => { void toggle(e.target.checked); }} />
           Надсилати справжні листи учасникам
         </label>
         <p className="muted small">
           {st.smtp_configured ? 'Листи йдуть лише учасникам стенду, вигадані персони отримують їх тільки в «Скриньку демо».' : 'Пошту на сервері ще не налаштовано: листи видно лише в «Скриньці демо».'}
-          {' '}У черзі: {st.queued_mail ?? 0}. Дані згенеровано: {st.generated_at ? at(st.generated_at) : '—'}.
+          {' '}У черзі: {st.queued_mail ?? 0}{st.oldest_queued_at ? `, найстаріший з ${at(st.oldest_queued_at)}` : ''}. Не надіслано за тиждень: {st.failed_mail ?? 0}. Дані згенеровано: {st.generated_at ? at(st.generated_at) : '—'}.
         </p>
         <ErrorNotice error={m.error} />
       </div>
@@ -72,15 +75,21 @@ function Participants({ realMail }: { realMail: boolean }) {
     try { await navigator.clipboard.writeText(links[id]); setCopied(id); announce('Посилання скопійовано'); setTimeout(() => setCopied(null), 2000); }
     catch { announce('Не вдалося скопіювати. Виділіть посилання вручну.', 'danger'); }
   };
+  // нове посилання скасовує попереднє разом із входами: питаємо, якщо воно вже було
+  const newLink = async (p: S['Participant'], send: boolean) => {
+    if (p.invite_created_at && !(await confirmAction({ title: 'Створити нове посилання?', confirm: send ? 'Створити й надіслати' : 'Створити нове', danger: true,
+      body: <p>Попереднє посилання, видане {at(p.invite_created_at)}, перестане діяти, і {p.full_name} вийде із сервісу на всіх пристроях.</p> }))) return;
+    if (!p.invite_created_at && send && !(await confirmAction({ title: 'Надіслати посилання листом?', confirm: 'Надіслати', body: <p>{p.full_name} отримає справжній лист із особистим посиланням.</p> }))) return;
+    invite.mutate({ id: p.id, send });
+  };
   const toggleRole = (p: S['Participant'], r: Role) => {
     const roles = p.roles.includes(r) ? p.roles.filter((x) => x !== r) : [...p.roles, r];
     if (roles.length) upd.mutate({ id: p.id, body: { roles } });
   };
   return (
     <Panel title={`Учасники${list.data ? ` · ${list.data.length}` : ''}`} flush>
-      {list.isPending ? <div className="pad"><Skeleton rows={4} /></div> : !list.data?.length ? <div className="pad"><Empty title="Учасників ще немає">Додайте колег нижче. Їхні імена й адреси зберігаються лише в базі стенду.</Empty></div> : (
-        <div className="table-scroll">
-          <table className="ab-table participants">
+      {list.isPending ? <div className="pad"><Skeleton rows={4} /></div> : !list.data ? <div className="pad"><LoadError error={list.error} title="Учасники не завантажились" busy={list.isFetching} onRetry={() => { void list.refetch(); }} /></div> : !list.data.length ? <div className="pad"><Empty title="Учасників ще немає">Додайте колег нижче. Їхні імена й адреси зберігаються лише в базі стенду.</Empty></div> : (
+          <Table label="Учасники" className="participants">
             <thead><tr><th>Учасник</th><th>Ролі</th><th>Компанія</th><th>Посилання</th></tr></thead>
             <tbody>
               {list.data.map((p) => (
@@ -96,7 +105,7 @@ function Participants({ realMail }: { realMail: boolean }) {
                       <div className="role-checks mt-1">
                         <span className="muted small">Служби:</span>
                         {ref.data?.service_types.map((t) => (
-                          <label key={t.code} className="ab-check"><input type="checkbox" checked={!!p.service_type_codes?.includes(t.code!)}
+                          <label key={t.code} className="ab-check"><input type="checkbox" disabled={upd.isPending} checked={!!p.service_type_codes?.includes(t.code!)}
                             onChange={(e) => upd.mutate({ id: p.id, body: { service_type_codes: e.target.checked ? [...(p.service_type_codes ?? []), t.code!] : (p.service_type_codes ?? []).filter((c) => c !== t.code) } })} />{t.name}</label>
                         ))}
                       </div>
@@ -104,7 +113,7 @@ function Participants({ realMail }: { realMail: boolean }) {
                   </td>
                   <td>
                     <label className="ab-input"><span className="sr-only">Компанія: {p.full_name}</span>
-                      <select value={p.company_id ?? ''} onChange={(e) => upd.mutate({ id: p.id, body: { company_id: e.target.value || null } })}>
+                      <select value={p.company_id ?? ''} disabled={upd.isPending} onChange={(e) => upd.mutate({ id: p.id, body: { company_id: e.target.value || null } })}>
                         {ref.data?.companies.filter((c) => c.kind !== 'external').map((c) => <option key={c.id} value={c.id}>{c.short_name ?? c.name}</option>)}
                       </select>
                     </label>
@@ -114,11 +123,11 @@ function Participants({ realMail }: { realMail: boolean }) {
                       {links[p.id] ? (
                         <Btn size="sm" icon={copied === p.id ? 'check' : 'link'} onClick={() => copy(p.id)}>{copied === p.id ? 'Скопійовано' : 'Копіювати посилання'}</Btn>
                       ) : (
-                        <Btn size="sm" icon="link" busy={invite.isPending && invite.variables?.id === p.id && !invite.variables.send} onClick={() => invite.mutate({ id: p.id, send: false })}>
+                        <Btn size="sm" icon="link" busy={invite.isPending && invite.variables?.id === p.id && !invite.variables.send} onClick={() => newLink(p, false)}>
                           {p.invite_created_at ? 'Нове посилання' : 'Створити посилання'}
                         </Btn>
                       )}
-                      <Btn size="sm" kind="ghost" icon="mail" disabled={!realMail} title={realMail ? undefined : 'Увімкніть справжні листи'} busy={invite.isPending && invite.variables?.id === p.id && invite.variables.send} onClick={() => invite.mutate({ id: p.id, send: true })}>Надіслати листом</Btn>
+                      <Btn size="sm" kind="ghost" icon="mail" disabled={!realMail} title={realMail ? undefined : 'Увімкніть справжні листи'} busy={invite.isPending && invite.variables?.id === p.id && invite.variables.send} onClick={() => newLink(p, true)}>Надіслати листом</Btn>
                       {realMail && <Btn size="sm" kind="ghost" busy={test.isPending && test.variables === p.id} onClick={() => test.mutate(p.id)}>Тестовий лист</Btn>}
                       {p.invite_created_at && <span className="muted small">посилання від {at(p.invite_created_at)}</span>}
                     </div>
@@ -126,11 +135,11 @@ function Participants({ realMail }: { realMail: boolean }) {
                 </tr>
               ))}
             </tbody>
-          </table>
-        </div>
+          </Table>
       )}
       <div className="pad-x">
         <ErrorNotice error={upd.error ?? invite.error ?? test.error} />
+        <LoadError error={ref.error} title="Компанії й служби не завантажились" onRetry={() => { void ref.refetch(); }} />
         {test.isSuccess && <Notice tone="success">Тестовий лист поставлено в чергу.</Notice>}
         <p className="muted small">Нове посилання скасовує попереднє, посилання з листів і всі входи за ними. Воно показується один раз: скопіюйте його одразу.{!realMail && ' Щоб надсилати посилання листом, увімкніть справжні листи в панелі «Листи» вгорі.'}</p>
       </div>
@@ -176,7 +185,7 @@ function ResetPanel() {
   });
   return (
     <Panel title="Очистити дані і почати спочатку">
-      <p className="muted">Перед кожним очищенням сервер автоматично робить копію бази.</p>
+      <p className="muted">Перед кожним очищенням сервер автоматично робить копію бази. Поки дані створюються заново, стенд до хвилини не відповідає нікому: попередьте колег.</p>
       <div className="reset-modes">
         {MODES.map((x) => (
           <div key={x.mode} className="reset-mode">
@@ -199,7 +208,7 @@ function ResetPanel() {
         <Field label="Щоб підтвердити, введіть слово ОЧИСТИТИ">
           {(id) => <div className="ab-input"><input id={id} value={word} onChange={(e) => setWord(e.target.value.toUpperCase())} autoComplete="off" /></div>}
         </Field>
-        {m.error && <ErrorNotice error={m.error} title={m.error instanceof ApiError && m.error.code === 'confirm_required' ? 'Слово не збігається' : undefined} />}
+        {m.error && <ErrorNotice error={m.error} />}
       </Dialog>
     </Panel>
   );

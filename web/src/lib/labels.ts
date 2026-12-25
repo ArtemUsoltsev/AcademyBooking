@@ -66,6 +66,7 @@ export const FIELD: Record<string, string> = {
   layout_type: 'Розстановка',
   layout_note: 'Коментар до розстановки',
   equipment: 'Техніка',
+  buffer_extension_min: 'Час на підготовку залу',
   items: 'Послуги',
   notes: 'Коментар',
   dietary_notes: 'Харчові обмеження',

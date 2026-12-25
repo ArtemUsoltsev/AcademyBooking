@@ -8,7 +8,7 @@ import { api, call, type S } from '../api/client';
 import { can, useMe } from '../api/queries';
 import { relative } from '../lib/format';
 import { ROLE } from '../lib/labels';
-import { Empty, ErrorNotice, Icon, PageHead, Skeleton, cx } from '../ui/ui';
+import { Empty, Icon, LoadError, PageHead, Skeleton, cx } from '../ui/ui';
 
 const MAIL: Record<string, string> = { queued: 'у черзі на відправку', sent: 'надіслано на пошту', failed: 'не надіслано' };
 
@@ -34,8 +34,8 @@ export function Mailbox() {
           <Icon name="chevron-down" size="sm" />
         </label>
       </div>}
-      <ErrorNotice error={q.error} />
-      {q.isPending ? <Skeleton rows={6} /> : !q.data?.length ? (
+      <LoadError error={q.error} title="Листи не завантажились" busy={q.isFetching} onRetry={() => { void q.refetch(); }} />
+      {q.isPending ? <Skeleton rows={6} /> : !q.data ? null : !q.data.length ? (
         <Empty title="Листів ще немає">Листи з'являться, коли заявку надішлють, погодять або служба отримає запит.</Empty>
       ) : (
         <div className="mailbox">

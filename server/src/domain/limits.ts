@@ -28,6 +28,8 @@ export function checkSlots(slots: { start_at: string; end_at: string }[] | undef
   (slots ?? []).forEach((s, i) => {
     checkMoment(s.start_at, `Початок дня ${i + 1}`);
     checkMoment(s.end_at, `Кінець дня ${i + 1}`);
+    if (new Date(s.end_at).getTime() <= new Date(s.start_at).getTime())
+      throw new ApiError(400, 'end_before_start', `День ${i + 1}: кінець має бути пізніше за початок`);
     if (new Date(s.end_at).getTime() - new Date(s.start_at).getTime() > MAX_SLOT_DAYS * DAY)
       throw new ApiError(400, 'slot_too_long', `День ${i + 1}: одне бронювання — не довше трьох діб. Додайте окремі дні`);
   });

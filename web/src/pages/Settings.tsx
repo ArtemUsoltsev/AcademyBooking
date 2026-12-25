@@ -3,7 +3,7 @@
  * видимість і строки, журнал аудиту. Заступник сюди не має доступу [П-37].
  */
 import { useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { useBlocker, useSearchParams } from 'react-router';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DateTime } from 'luxon';
 import { api, call, type S } from '../api/client';
@@ -12,26 +12,36 @@ import { useSettings } from '../features/actions';
 import { Catalog } from '../features/Catalog';
 import { Clients } from '../features/Clients';
 import { Suppliers } from '../features/Suppliers';
-import { ZONE, at, dmy, nowKyiv } from '../lib/format';
-import { VIA } from '../lib/labels';
+import { Formats, People, ServiceDeadlines, WorkCalendarSettings } from '../features/Admin';
+import { ZONE, at, dmy, nowKyiv, plural, quote } from '../lib/format';
+import { ROLE, VIA } from '../lib/labels';
 import { announce, confirmAction } from '../ui/feedback';
-import { Badge, Btn, Empty, ErrorNotice, Field, Icon, Notice, PageHead, Panel, Skeleton, TabPanel, Tabs, cx } from '../ui/ui';
+import { Badge, Btn, Empty, ErrorNotice, Field, Icon, LoadError, Notice, PageHead, Panel, Skeleton, TabPanel, Table, Tabs, cx } from '../ui/ui';
 import { MAX } from '../lib/limits';
 
-type Tab = 'rules' | 'deputy' | 'settings' | 'catalog' | 'clients' | 'suppliers' | 'audit';
+type Tab = 'rules' | 'deputy' | 'people' | 'settings' | 'workdays' | 'formats' | 'catalog' | 'clients' | 'suppliers' | 'audit';
 
 export function Settings() {
   const me = useMe();
   const [sp, setSp] = useSearchParams();
-  const tab = (sp.get('tab') as Tab) || 'rules';
   const tabs = [
-    { value: 'rules' as Tab, label: 'Без погодження' },
-    { value: 'deputy' as Tab, label: 'Заступник' },
-    ...(can(me.data, 'settings.manage') ? [{ value: 'settings' as Tab, label: 'Видимість і строки' }, { value: 'catalog' as Tab, label: 'Каталог послуг' }, { value: 'clients' as Tab, label: 'Клієнти' }, { value: 'suppliers' as Tab, label: 'Постачальники' }] : []),
+    ...(can(me.data, 'approval_rules.manage') ? [{ value: 'rules' as Tab, label: 'Без погодження' }] : []),
+    ...(can(me.data, 'delegation.manage') ? [{ value: 'deputy' as Tab, label: 'Заступник' }] : []),
+    ...(can(me.data, 'users.manage') ? [{ value: 'people' as Tab, label: 'Люди й ролі' }] : []),
+    ...(can(me.data, 'settings.manage') ? [{ value: 'settings' as Tab, label: 'Видимість і строки' }, { value: 'workdays' as Tab, label: 'Свята' }, { value: 'formats' as Tab, label: 'Формати заходів' }, { value: 'catalog' as Tab, label: 'Каталог послуг' }, { value: 'suppliers' as Tab, label: 'Постачальники' }] : []),
+    ...(can(me.data, 'booking.create.any') ? [{ value: 'clients' as Tab, label: 'Клієнти' }] : []),
     ...(can(me.data, 'audit.view') ? [{ value: 'audit' as Tab, label: 'Журнал дій' }] : []),
   ];
   // незбережені зміни «Видимість і строки» не губимо мовчки при зміні вкладки
+  const tab = tabs.find((t) => t.value === sp.get('tab'))?.value ?? tabs[0]?.value ?? 'audit';
   const dirty = useRef(false);
+  // …і при переході на інший екран
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty.current && currentLocation.pathname !== nextLocation.pathname);
+  useEffect(() => {
+    if (blocker.state !== 'blocked') return;
+    void confirmAction({ title: 'Вийти без збереження?', body: <p>Зміни у «Видимість і строки» не збережено і буде втрачено.</p>, confirm: 'Вийти без збереження', danger: true })
+      .then((ok) => { if (ok) { dirty.current = false; blocker.proceed(); } else blocker.reset(); });
+  }, [blocker.state]); // eslint-disable-line react-hooks/exhaustive-deps
   const switchTab = async (v: Tab) => {
     if (dirty.current && !(await confirmAction({ title: 'Вийти без збереження?', body: <p>Зміни у «Видимість і строки» не збережено і буде втрачено.</p>, confirm: 'Вийти без збереження', danger: true }))) return;
     dirty.current = false;
@@ -44,7 +54,10 @@ export function Settings() {
       <TabPanel tabsId="settings-tabs" value={tab} className="mt-4">
         {tab === 'rules' && <Rules />}
         {tab === 'deputy' && <Deputy />}
-        {tab === 'settings' && <SystemSettings onDirty={(d) => { dirty.current = d; }} />}
+        {tab === 'people' && <People />}
+        {tab === 'settings' && <div className="stack"><SystemSettings onDirty={(d) => { dirty.current = d; }} /><ServiceDeadlines /></div>}
+        {tab === 'workdays' && <WorkCalendarSettings />}
+        {tab === 'formats' && <Formats />}
         {tab === 'catalog' && <Catalog />}
         {tab === 'clients' && <Clients />}
         {tab === 'suppliers' && <Suppliers />}
@@ -70,7 +83,7 @@ function Rules() {
   const remove = async (r: S['ApprovalRule']) => {
     if (await confirmAction({
       title: 'Видалити правило?',
-      body: <p>«{r.description}». Нові заявки за цим правилом знову йтимуть на погодження. Якщо правило потрібне пізніше, його можна просто вимкнути.</p>,
+      body: <p>{quote(r.description)}. Нові заявки за цим правилом знову йтимуть на погодження. Якщо правило потрібне пізніше, його можна просто вимкнути.</p>,
       confirm: 'Видалити правило', danger: true,
     })) del.mutate(r);
   };
@@ -78,11 +91,11 @@ function Rules() {
   return (
     <div className="stack">
       <Notice tone="info" title="Як це працює">
-        За замовчуванням кожну заявку погоджує адміністратор. Правило знімає цей крок для залу, людини або на період. Конфлікти, буфер і зв'язки залів перевіряються завжди. Заходи зовнішніх клієнтів погоджуються вручну.
+        За замовчуванням кожну заявку погоджує адміністратор. Правило знімає цей крок для залу, людини або на період. Конфлікти, буфер і зв'язки залів перевіряються завжди. Заходи зовнішніх клієнтів і заявки із застереженнями (вечір, вихідний, забагато людей) погоджуються вручну.
       </Notice>
       <Panel title="Діючі правила" flush>
-        {rules.isPending ? <div className="pad"><Skeleton rows={3} /></div> : !rules.data?.length ? <div className="pad"><Empty title="Правил ще немає">Усі заявки йдуть на погодження. Додайте правило нижче, щоб зал чи людина обходилися без нього.</Empty></div> : (
-          <table className="ab-table">
+        {rules.isPending ? <div className="pad"><Skeleton rows={3} /></div> : !rules.data ? <div className="pad"><LoadError error={rules.error} title="Правила не завантажились" busy={rules.isFetching} onRetry={() => { void rules.refetch(); }} /></div> : !rules.data.length ? <div className="pad"><Empty title="Правил ще немає">Усі заявки йдуть на погодження. Додайте правило нижче, щоб зал чи людина обходилися без нього.</Empty></div> : (
+          <Table>
             <thead><tr><th>Правило</th><th>Коментар</th><th className="num">Спрацювало</th><th>Стан</th><th><span className="sr-only">Дії</span></th></tr></thead>
             <tbody>
               {rules.data.map((r) => {
@@ -102,7 +115,7 @@ function Rules() {
                 );
               })}
             </tbody>
-          </table>
+          </Table>
         )}
         <div className="pad-x"><ErrorNotice error={toggle.error ?? del.error} /></div>
       </Panel>
@@ -125,9 +138,10 @@ function NewRule({ onDone }: { onDone: () => void }) {
     onSuccess: () => { announce('Правило додано'); setTarget(''); setComment(''); onDone(); },
   });
   const people = (users.data ?? []).filter((u) => u.roles?.some((r) => r === 'customer' || r === 'academy_staff'));
+  const badPeriod = period && (!from || !to || to < from);
   return (
     <Panel title="Додати правило">
-      <form onSubmit={(e) => { e.preventDefault(); if (target) m.mutate(); }}>
+      <form onSubmit={(e) => { e.preventDefault(); if (target && !badPeriod) m.mutate(); }}>
       <div className="form-grid">
         <div className="ab-field span-2">
           <span className="ab-label" id="rk">Для кого</span>
@@ -139,7 +153,7 @@ function NewRule({ onDone }: { onDone: () => void }) {
         <Field label={kind === 'room' ? 'Зал' : 'Людина'} req>
           {(id) => (
             <div className="ab-input"><select id={id} value={target} onChange={(e) => setTarget(e.target.value)}>
-              <option value="">Оберіть</option>
+              <option value="">{(kind === 'room' ? rooms : users).isPending ? 'Завантаження…' : (kind === 'room' ? rooms : users).data ? 'Оберіть' : 'Перелік не завантажився'}</option>
               {kind === 'room'
                 ? rooms.data?.filter((r) => r.kind === 'bookable').map((r) => <option key={r.id} value={r.id}>{r.name}</option>)
                 : people.map((u) => <option key={u.id} value={u.id}>{u.full_name}{u.position ? `, ${u.position}` : ''}</option>)}
@@ -153,12 +167,12 @@ function NewRule({ onDone }: { onDone: () => void }) {
         {period && (
           <>
             <Field label="З">{(id) => <div className="ab-input"><input id={id} type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div>}</Field>
-            <Field label="По">{(id) => <div className="ab-input"><input id={id} type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div>}</Field>
+            <Field label="По" error={badPeriod ? 'Вкажіть обидві дати: кінець не раніше за початок.' : null}>{(id) => <div className="ab-input"><input id={id} type="date" min={from} value={to} onChange={(e) => setTo(e.target.value)} /></div>}</Field>
           </>
         )}
       </div>
       <ErrorNotice error={m.error} title="Правило не додано" />
-      <div className="mt-3"><Btn type="submit" kind="primary" busy={m.isPending} disabled={!target}>Додати правило</Btn></div>
+      <div className="mt-3"><Btn type="submit" kind="primary" busy={m.isPending} disabled={!target || badPeriod}>Додати правило</Btn></div>
       </form>
     </Panel>
   );
@@ -192,12 +206,21 @@ function Deputy() {
     })) revoke.mutate(d);
   };
   const manage = can(me.data, 'delegation.manage');
+  const appoint = async () => {
+    const name = users.data?.find((u) => u.id === to)?.full_name;
+    if (await confirmAction({
+      title: 'Призначити заступника?',
+      body: <p>{name} з {dmy(from)} до {dmy(until)} погоджуватиме заявки, ставитиме резерви й керуватиме службами від вашого імені. Завершити можна будь-коли.</p>,
+      confirm: 'Призначити',
+    })) create.mutate();
+  };
+  const badPeriod = !from || !until || until < from;
   return (
     <div className="stack">
       <Notice tone="info" title="Заступник на час відпустки">Поки делегування діє, заступник погоджує заявки, ставить резерви й керує службами. Його дії в журналі позначено «за дорученням». Правила, налаштування й делегування заступник не змінює.</Notice>
       <Panel title="Делегування" flush>
-        {list.isPending ? <div className="pad"><Skeleton rows={2} /></div> : !list.data?.length ? <div className="pad"><Empty title="Делегувань ще не було">Призначте заступника на час відпустки чи відрядження{manage ? ' нижче' : ''}.</Empty></div> : (
-          <table className="ab-table">
+        {list.isPending ? <div className="pad"><Skeleton rows={2} /></div> : !list.data ? <div className="pad"><LoadError error={list.error} title="Делегування не завантажились" busy={list.isFetching} onRetry={() => { void list.refetch(); }} /></div> : !list.data.length ? <div className="pad"><Empty title="Делегувань ще не було">Призначте заступника на час відпустки чи відрядження{manage ? ' нижче' : ''}.</Empty></div> : (
+          <Table>
             <thead><tr><th>Хто заміщує</th><th>Кого</th><th>Період</th><th>Стан</th><th><span className="sr-only">Дії</span></th></tr></thead>
             <tbody>
               {list.data.map((d) => {
@@ -213,22 +236,24 @@ function Deputy() {
                 );
               })}
             </tbody>
-          </table>
+          </Table>
         )}
       </Panel>
       {manage && (
         <Panel title="Призначити заступника">
-          <form onSubmit={(e) => { e.preventDefault(); if (to) create.mutate(); }}>
+          <form onSubmit={(e) => { e.preventDefault(); if (to && !badPeriod && !create.isPending) void appoint(); }}>
           <div className="form-grid form-grid--3">
             <Field label="Хто заміщує" req>
               {(id) => <div className="ab-input"><select id={id} value={to} onChange={(e) => setTo(e.target.value)}><option value="">Оберіть</option>{users.data?.map((u) => <option key={u.id} value={u.id}>{u.full_name}</option>)}</select><Icon name="chevron-down" size="sm" /></div>}
             </Field>
             <Field label="З">{(id) => <div className="ab-input"><input id={id} type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div>}</Field>
-            <Field label="По">{(id) => <div className="ab-input"><input id={id} type="date" value={until} onChange={(e) => setUntil(e.target.value)} /></div>}</Field>
+            <Field label="По" error={badPeriod ? 'Вкажіть обидві дати: кінець не раніше за початок.' : null}>{(id) => <div className="ab-input"><input id={id} type="date" min={from} value={until} onChange={(e) => setUntil(e.target.value)} /></div>}</Field>
             <Field label="Коментар" opt className="span-3">{(id) => <div className="ab-input"><input id={id} maxLength={MAX.text} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Наприклад: відпустка" /></div>}</Field>
           </div>
+          {users.data?.length === 0 && <p className="muted small mt-2">Ролі «{ROLE.admin_deputy}» ще ніхто не має. Її дають у вкладці «Люди й ролі».</p>}
+          <LoadError error={users.error} title="Перелік заступників не завантажився" busy={users.isFetching} onRetry={() => { void users.refetch(); }} />
           <ErrorNotice error={create.error ?? revoke.error} />
-          <div className="mt-3"><Btn type="submit" kind="primary" busy={create.isPending} disabled={!to}>Призначити заступника</Btn></div>
+          <div className="mt-3"><Btn type="submit" kind="primary" busy={create.isPending} disabled={!to || badPeriod}>Призначити заступника</Btn></div>
           </form>
         </Panel>
       )}
@@ -237,7 +262,14 @@ function Deputy() {
 }
 
 /* ---------- Видимість і строки ---------- */
-type NumKey = Exclude<keyof S['Settings'], 'working_hours_from' | 'working_hours_to' | 'pending_holds_slot' | 'busy_visibility'>;
+type Flag = 'pending_holds_slot' | 'auto_approve_with_warnings' | 'placement_consent_required';
+type Draft = Pick<S['Settings'], 'busy_visibility' | Flag>;
+type NumKey = Exclude<keyof S['Settings'], 'working_hours_from' | 'working_hours_to' | 'busy_visibility' | Flag>;
+const FLAGS: { k: Flag; label: string }[] = [
+  { k: 'pending_holds_slot', label: 'Заявка на погодженні тримає час у залі: інші не можуть подати заявку на цей час' },
+  { k: 'auto_approve_with_warnings', label: 'Правило «без погодження» діє і для заявок із застереженнями: вечір, вихідний, забагато людей' },
+  { k: 'placement_consent_required', label: 'Перед перенесенням погодженого заходу в «Розміщенні дня» треба домовитися із замовником' },
+];
 /** min/max — як у контракті; pct — у контракті частка 0–1, на екрані відсотки; dec — дозволено дробове. */
 const NUM_FIELDS: { k: NumKey; label: string; unit: string; hint?: string; min: number; max?: number; dec?: boolean; pct?: boolean }[] = [
   { k: 'buffer_before_default_min', label: 'Буфер до заходу', unit: 'хв', hint: 'Дзен-сад і Тераса мають власні значення в картці залу', min: 0, max: 240 },
@@ -253,6 +285,14 @@ const NUM_FIELDS: { k: NumKey; label: string; unit: string; hint?: string; min: 
   { k: 'reliability_attention_late_per_quarter', label: 'Позначка «увага»: пізніх скасувань за квартал', unit: 'скасувань', min: 1, max: 100 },
   { k: 'reliability_attention_cancel_share', label: 'Позначка «увага»: частка скасувань понад', unit: '%', min: 0, max: 100, dec: true, pct: true },
   { k: 'provider_link_days', label: 'Посилання з листа виконавцю діє', unit: 'днів', min: 1, max: 30 },
+  { k: 'office_hours_from', label: 'Робочий день: початок', unit: 'година', hint: 'За цими годинами рахуються строки в робочих годинах', min: 0, max: 23 },
+  { k: 'office_hours_to', label: 'Робочий день: кінець', unit: 'година', min: 1, max: 24 },
+  { k: 'hold_reminder_days_before', label: 'Нагадати про резерв, що спливає, за', unit: 'днів', min: 0, max: 30 },
+  { k: 'accept_before_event_hours', label: 'Відповідь служби потрібна не пізніше, ніж до заходу за', unit: 'год', hint: 'Для термінових запитів: строк відповіді не заходить на сам захід', min: 0, max: 240 },
+  { k: 'done_reminder_hours', label: 'Нагадати службі про незакритий запит після заходу через', unit: 'год', min: 0, max: 240 },
+  { k: 'keep_notifications_days', label: 'Зберігати сповіщення', unit: 'днів', hint: 'Не менше 90; 0 — без обмеження', min: 0, max: 3660 },
+  { k: 'keep_audit_days', label: 'Зберігати журнал дій', unit: 'днів', hint: 'Не менше 90; 0 — без обмеження', min: 0, max: 3660 },
+  { k: 'keep_personal_days', label: 'Зберігати контакти й коментарі в заявці після заходу', unit: 'днів', hint: 'Не менше 90; 0 — без обмеження. Сама заявка лишається для звітів', min: 0, max: 3660 },
 ];
 
 /** Число з налаштувань у рядок для поля: «7.5» → «7,5», частка → відсотки. */
@@ -273,10 +313,10 @@ function SystemSettings({ onDirty }: { onDirty: (dirty: boolean) => void }) {
   const s = useSettings();
   // числа в чернетці — рядками як ввели: «7,» не перетворюється на 7, а «abc» не стає NaN
   const [text, setText] = useState<Record<string, string> | null>(null);
-  const [flags, setFlags] = useState<Pick<S['Settings'], 'busy_visibility' | 'pending_holds_slot'> | null>(null);
+  const [flags, setFlags] = useState<Draft | null>(null);
   const reset = (d: S['Settings']) => {
     setText(Object.fromEntries(NUM_FIELDS.map((f) => [f.k, toText(f, d[f.k])])));
-    setFlags({ busy_visibility: d.busy_visibility, pending_holds_slot: d.pending_holds_slot });
+    setFlags({ busy_visibility: d.busy_visibility, ...Object.fromEntries(FLAGS.map((f) => [f.k, !!d[f.k]])) });
   };
   useEffect(() => { if (s.data && !text) reset(s.data); }, [s.data, text]);
   const m = useMutation({
@@ -284,7 +324,7 @@ function SystemSettings({ onDirty }: { onDirty: (dirty: boolean) => void }) {
     onSuccess: (d) => { qc.setQueryData(['settings'], d); reset(d); qc.invalidateQueries({ queryKey: ['calendar'] }); announce('Налаштування збережено'); },
   });
   const changed = !!(s.data && text && flags) && (
-    flags.busy_visibility !== s.data.busy_visibility || !!flags.pending_holds_slot !== !!s.data.pending_holds_slot
+    flags.busy_visibility !== s.data.busy_visibility || FLAGS.some((f) => !!flags[f.k] !== !!s.data![f.k])
     || NUM_FIELDS.some((f) => text[f.k] !== toText(f, s.data![f.k])));
   useEffect(() => { onDirty(changed); }, [changed]);
   useEffect(() => {
@@ -294,7 +334,7 @@ function SystemSettings({ onDirty }: { onDirty: (dirty: boolean) => void }) {
     return () => removeEventListener('beforeunload', warn);
   }, [changed]);
   useEffect(() => () => onDirty(false), []);
-  if (!text || !flags) return <Skeleton rows={6} />;
+  if (!text || !flags) return s.error ? <LoadError error={s.error} title="Налаштування не завантажились" busy={s.isFetching} onRetry={() => { void s.refetch(); }} /> : <Skeleton rows={6} />;
   const bad = NUM_FIELDS.filter((f) => toNum(f, text[f.k]) == null);
   const save = () => {
     if (bad.length) { document.querySelector<HTMLInputElement>(`[data-setting="${bad[0].k}"]`)?.focus(); return; }
@@ -325,16 +365,18 @@ function SystemSettings({ onDirty }: { onDirty: (dirty: boolean) => void }) {
               </Field>
             );
           })}
-          <div className="ab-field span-2">
-            <label className="ab-switch"><input type="checkbox" checked={!!flags.pending_holds_slot} onChange={(e) => setFlags({ ...flags, pending_holds_slot: e.target.checked })} />Заявка на погодженні тримає час у залі: інші не можуть подати заявку на цей час</label>
-          </div>
+          {FLAGS.map((f) => (
+            <div className="ab-field span-2" key={f.k}>
+              <label className="ab-switch"><input type="checkbox" checked={!!flags[f.k]} onChange={(e) => setFlags({ ...flags, [f.k]: e.target.checked })} />{f.label}</label>
+            </div>
+          ))}
         </div>
       </Panel>
       <ErrorNotice error={m.error} title="Налаштування не збережено" />
       <div className="row gap-2 wrap">
         <Btn kind="primary" busy={m.isPending} disabled={!changed} onClick={save}>Зберегти</Btn>
         {changed && <Btn kind="ghost" onClick={() => reset(s.data!)}>Відкинути зміни</Btn>}
-        {changed && bad.length > 0 && <span className="danger-text small">Виправте {bad.length} {bad.length === 1 ? 'поле' : bad.length < 5 ? 'поля' : 'полів'}, щоб зберегти</span>}
+        {changed && bad.length > 0 && <span className="danger-text small">Виправте {bad.length} {plural(bad.length, 'поле', 'поля', 'полів')}, щоб зберегти</span>}
       </div>
     </div>
   );
@@ -368,8 +410,8 @@ function Audit() {
         <span className="muted small">Усього: {q.data?.total ?? '…'}</span>
       </div>
       <Panel flush>
-        {!q.data ? <div className="pad"><Skeleton rows={8} /></div> : q.data.items.length === 0 ? <div className="pad"><Empty title="Записів немає">{cat ? 'У цьому розділі журналу дій ще не було.' : 'Тут з\'являтимуться дії адміністраторів, замовників і служб.'}</Empty></div> : (
-          <table className={cx('ab-table', q.isFetching && 'is-stale')}>
+        {!q.data ? <div className="pad">{q.error ? <LoadError error={q.error} title="Журнал не завантажився" busy={q.isFetching} onRetry={() => { void q.refetch(); }} /> : <Skeleton rows={8} />}</div> : q.data.items.length === 0 ? <div className="pad"><Empty title="Записів немає">{cat ? 'У цьому розділі журналу дій ще не було.' : 'Тут з\'являтимуться дії адміністраторів, замовників і служб.'}</Empty></div> : (
+          <Table label="Журнал дій" className={q.isFetching ? 'is-stale' : undefined}>
             <thead><tr><th>Коли</th><th>Хто</th><th>Що</th></tr></thead>
             <tbody>
               {q.data.items.map((e) => (
@@ -380,7 +422,7 @@ function Audit() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </Table>
         )}
       </Panel>
       {q.data && q.data.total > 50 && (

@@ -3,7 +3,7 @@
 import { parse, type Db } from '../db/db.ts';
 
 const PERSON = 'Учасник стенду';
-const CONTACT = 'приховано';
+export const CONTACT = 'приховано';
 const APOSTROPHES = /&#39;|['’ʼ‘`´]/g;
 /** Одне ім'я пишуть по-різному: інший апостроф, подвійний пробіл, екранований HTML. */
 const norm = (s: string) => s.trim().toLowerCase().replace(APOSTROPHES, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ');

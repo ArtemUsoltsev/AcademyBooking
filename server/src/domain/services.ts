@@ -20,6 +20,7 @@ interface SlotLike { room_id: string | null; start_at: string; end_at: string }
 const LAYOUT_NAMES: Record<string, string> = {
   theater: 'Театр', classroom: 'Клас', u_shape: 'П-подібна', islands: 'Острівці', banquet: 'Банкет', boardroom: 'Переговорна', cocktail: 'Фуршет',
 };
+export const isLayout = (t: string) => Object.hasOwn(LAYOUT_NAMES, t);
 export const layoutName = (t: string | null) => (t ? LAYOUT_NAMES[t] ?? t : null);
 
 /** Які запити потрібні бронюванню зараз: код служби → позиції. */
@@ -36,11 +37,10 @@ export function desiredRequests(db: Db, b: BookingLike, slots: SlotLike[]): Map<
     if (nonDefault) add('furniture', { name: `Розстановка «${layoutName(b.layout_type)}»`, quantity: b.participants });
   }
   const itemsIn = parse<{ service_item_id: string; quantity?: number; serve_at?: string; note?: string; zone_id?: string | null }[]>(b.items_json, []);
-  const meals = new Map(planMeals(db, itemsIn, b.participants).map((m) => [m.service_item_id, m]));
   for (const it of itemsIn) {
     const si = db.get<{ name: string; code: string; pack_label: string | null }>(
       'SELECT i.name, t.code, i.pack_label FROM service_items i JOIN service_types t ON t.id = i.service_type_id WHERE i.id = $id', { id: it.service_item_id });
-    const meal = meals.get(it.service_item_id);
+    const meal = planMeals(db, [it], b.participants)[0]; // та сама позиція може повторюватися: кава двічі на день або щодня
     if (si) add(si.code, {
       name: si.pack_label ? `${si.name} (${si.pack_label})` : si.name, quantity: it.quantity ?? b.participants, serve_at: it.serve_at ?? null,
       until: meal?.end_at ?? null, place: meal?.zone.name ?? null, note: it.note ?? null, service_item_id: it.service_item_id,
@@ -57,7 +57,10 @@ function schedule(db: Db, code: string, slots: SlotLike[], items: RequestItem[])
   const cal = new WorkCalendar(db);
   const first = slots.map((s) => s.start_at).sort()[0];
   const day = kyivDate(first);
-  const send = code === 'cleaning' ? atKyiv(day, '08:00') : atKyiv(cal.shiftWorkingDays(day, -st.lead_working_days), '09:00');
+  // позиція може потребувати більше днів, ніж служба загалом (обід — 5, кава — 3): запит іде за найдовшим строком
+  const lead = Math.max(st.lead_working_days, ...items.map((i) => (i.service_item_id && db.get<{ n: number }>('SELECT min_lead_working_days AS n FROM service_items WHERE id = $id', { id: i.service_item_id })?.n) || 0));
+  // прибирання — у день заходу о 08:00; до раннього заходу — напередодні, інакше служба дізнається запізно
+  const send = code === 'cleaning' ? (first < atKyiv(day, '10:00') ? atKyiv(cal.shiftWorkingDays(day, -1), '15:00') : atKyiv(day, '08:00')) : atKyiv(cal.shiftWorkingDays(day, -lead), '09:00');
   let changeDeadline: string | null = null;
   for (const it of items) {
     if (!it.service_item_id) continue;
@@ -68,6 +71,19 @@ function schedule(db: Db, code: string, slots: SlotLike[], items: RequestItem[])
   }
   return { st, send, changeDeadline };
 }
+
+/**
+ * До якого часу чекаємо відповіді служби чи постачальника: строк у робочих годинах, але не пізніше, ніж за accept_before_event_hours
+ * до початку [П-47]. Якщо часу вже менше — до середини того, що лишилося: сигнал має прийти, поки ще можна щось зробити.
+ */
+export function acceptDue(db: Db, now: string, slaHours: number, firstStart: string | undefined) {
+  const sla = new WorkCalendar(db).addWorkingHours(now, slaHours);
+  if (!firstStart || firstStart <= now) return sla;
+  const latest = addMinutes(firstStart, -getSettings(db).accept_before_event_hours * 60);
+  const half = new Date((new Date(now).getTime() + new Date(firstStart).getTime()) / 2).toISOString();
+  return [sla, latest > now && latest > half ? latest : half].sort()[0];
+}
+const firstOf = (slots: SlotLike[]) => slots.map((s) => new Date(s.start_at).toISOString()).sort().find((s) => s > nowIso());
 
 /** `code` — служба: харчові обмеження (дані про здоров'я) отримує лише кейтеринг. */
 function payload(db: Db, code: string, b: BookingLike, slots: SlotLike[], items: RequestItem[]) {
@@ -93,7 +109,10 @@ export function itemText(db: Db, code: string | null, i: RequestItem) {
     : quantityText(unit, i.quantity);
   return q ? `${i.name}: ${q}` : i.name;
 }
-export const describeItems = (db: Db, code: string | null, items: RequestItem[]) => items.map((i) => itemText(db, code, i)).join('; ');
+export const describeItems = (db: Db, code: string | null, items: RequestItem[]) => items.map((i) =>
+  `${itemText(db, code, i)}${i.serve_at ? `, ${kyiv(i.serve_at).toFormat('dd.MM')} ${i.until ? `з ${hm(i.serve_at)} до ${hm(i.until)}` : `о ${hm(i.serve_at)}`}` : ''}${i.place ? `, ${i.place}` : ''}`).join('; ');
+/** Крапка в кінці, якщо її ще немає: «2 шт.» уже з крапкою. */
+const sentence = (s: string) => (s.endsWith('.') ? s : `${s}.`);
 const hm = (iso: string) => kyiv(iso).toFormat('HH:mm');
 const when = (slots: SlotLike[]) => {
   const s = [...slots].sort((a, b) => a.start_at.localeCompare(b.start_at))[0];
@@ -108,14 +127,18 @@ export function syncRequests(db: Db, actor: Actor, b: BookingLike, slots: SlotLi
   const desired = desiredRequests(db, b, slots);
   const existing = db.all<{ id: string; status: string; items_json: string; code: string; type_name: string; is_manual: number; changes_json: string; channel: string | null; supplier_id: string | null }>(
     `SELECT r.id, r.status, r.items_json, r.is_manual, r.changes_json, r.channel, r.supplier_id, t.code, t.name AS type_name FROM service_requests r JOIN service_types t ON t.id = r.service_type_id
-     WHERE r.booking_id = $b AND r.status <> 'cancelled'`, { b: b.id });
+     WHERE r.booking_id = $b AND r.status <> 'cancelled' ORDER BY r.created_at, r.rowid`, { b: b.id });
   const now = nowIso();
 
   for (const [code, items] of desired) {
     const { st, send, changeDeadline } = schedule(db, code, slots, items);
     const p = payload(db, code, b, slots, items);
-    const cur = existing.find((e) => e.code === code && !e.is_manual);
-    if (!cur) {
+    const auto = existing.filter((e) => e.code === code && !e.is_manual);
+    const cur = auto.find((e) => e.status !== 'done') ?? auto.at(-1);
+    // службі вже нічого робити, а заявку змінили на майбутні дні: виконаний запит лишається, поруч — новий
+    const redoDone = cur?.status === 'done' && slots.some((s) => s.end_at > now)
+      && payloadChange(db, code, parse(cur.items_json, []), items, parse(db.get<{ p: string }>('SELECT payload_json AS p FROM service_requests WHERE id = $id', { id: cur.id })?.p, {}), p).redo;
+    if (!cur || redoDone) {
       // адміністратор скасував цей запит сам: не повертаємо його, доки заявка просить те саме
       if (db.get(`SELECT 1 FROM service_requests WHERE booking_id = $b AND service_type_id = $t AND status = 'cancelled' AND cancelled_by_hand = 1 AND is_manual = 0 AND items_json = $i`,
         { b: b.id, t: st.id, i: json(items) })) continue;
@@ -152,7 +175,7 @@ export function syncRequests(db: Db, actor: Actor, b: BookingLike, slots: SlotLi
         items_json: json(items), payload_json: json(p), change_deadline: changeDeadline,
         changed_since_sent: 1, changes_json: json([...parse<unknown[]>(cur.changes_json, []), { at: now, summary: change.summary }]),
         // змінилось те, що служба готує, — запит треба прийняти ще раз; назву, контакт чи коментар — лише повідомляємо
-        ...(change.redo ? { status: 'sent', accepted_at: null, accept_due_at: new WorkCalendar(db).addWorkingHours(now, st_sla(db, code)), escalated_at: null } : {}),
+        ...(change.redo ? { status: 'sent', accepted_at: null, accept_due_at: acceptDue(db, now, st_sla(db, code), firstOf(slots)), escalated_at: null } : {}),
       });
       const sup = cur.channel === 'supplier' ? supplierName(db, cur.supplier_id) : null;
       notifyUsers(db, actor, providerIds(db, code), {
@@ -219,19 +242,21 @@ export function sendRequest(db: Db, actor: Actor, id: string, urgent = false) {
   const isUrgent = urgent ? 1 : 0; // терміново — лише коли бронювання підтвердили пізніше строку відправки
   db.update('service_requests', id, {
     status: 'sent', sent_at: now, is_urgent: isUrgent,
-    accept_due_at: new WorkCalendar(db).addWorkingHours(now, r.accept_sla_working_hours),
+    accept_due_at: acceptDue(db, now, r.accept_sla_working_hours, firstOf(slots)),
     payload_json: json(payload(db, r.code, b, slots, parse(r.items_json, []))),
   });
   const items = parse<RequestItem[]>(r.items_json, []);
   const p = payload(db, r.code, b, slots, items);
-  notifyUsers(db, actor, providerIds(db, r.code), {
+  const people = providerIds(db, r.code);
+  if (!people.length) noProvider(db, actor, r, b);
+  notifyUsers(db, actor, people, {
     template: 'service_request_new',
     subject: `${isUrgent ? 'Терміново: ' : ''}${r.type_name} — ${b.title}, ${when(slots)}`,
     lines: [
       `Новий запит для служби «${r.type_name}»${isUrgent ? ' (терміново: заявку погоджено пізно)' : ''}.`,
       `Захід: ${quote(b.title)} (${b.number}), ${participantsText(b.participants)}.`,
       `Де і коли: ${whereWhen(p) || when(slots)}.`,
-      `Що потрібно: ${describeItems(db, r.code, items)}.`,
+      sentence(`Що потрібно: ${describeItems(db, r.code, items)}`),
       ...(b.dietary_notes && r.code === 'catering' ? [`Харчові обмеження: ${b.dietary_notes}.`] : []),
       `Відповідальна особа: ${b.responsible_name}${b.responsible_phone ? ', ' + b.responsible_phone : ''}.`,
       'Прийміть запит у «Моїх завданнях» — вхід за кнопкою, без пароля.',
@@ -240,6 +265,36 @@ export function sendRequest(db: Db, actor: Actor, id: string, urgent = false) {
     entity: { type: 'service_request', id },
   });
   audit(db, actor, { category: 'services', action: 'sent', entityType: 'service_request', entityId: id, summary: `Запит «${r.type_name}» надіслано службі${isUrgent ? ' (терміново)' : ''}` });
+}
+
+/** У службі немає жодного активного виконавця: лист не прочитає ніхто, тож адміністратор дізнається одразу, а не за строком. */
+function noProvider(db: Db, actor: Actor, r: any, b: { id: string; title: string; number: string }) {
+  db.update('service_requests', r.id, { escalated_at: nowIso() });
+  notifyUsers(db, actor, adminIds(db), {
+    template: 'service_no_provider', subject: `Запит нікому отримати: ${r.type_name} — ${b.title}`,
+    lines: [`У службі «${r.type_name}» немає активного виконавця, тож запит для заходу ${quote(b.title)} (${b.number}) ніхто не побачить.`, 'Призначте виконавця в «Налаштуваннях» або домовтеся зі службою самі.'],
+    button: { label: 'Відкрити заявку', path: `/bookings/${b.id}` }, entity: { type: 'booking', id: b.id },
+  });
+}
+
+/** Служба мовчить: нагадати їй і почати строк відповіді заново. */
+export function remindRequest(db: Db, actor: Actor, id: string) {
+  const r = db.get<any>(`SELECT r.*, t.code, t.name AS type_name, t.accept_sla_working_hours FROM service_requests r JOIN service_types t ON t.id = r.service_type_id WHERE r.id = $id`, { id });
+  if (!r) throw notFound('Запит');
+  if (r.status !== 'sent') throw badState('Нагадати можна лише про запит, який служба ще не прийняла');
+  if (r.channel === 'supplier') throw badState('Це замовлення в постачальника. Зателефонуйте йому або надішліть оновлене замовлення');
+  const b = db.get<any>('SELECT * FROM bookings WHERE id = $id', { id: r.booking_id });
+  const slots = db.all<SlotLike>('SELECT room_id, start_at, end_at FROM booking_slots WHERE booking_id = $b ORDER BY start_at', { b: r.booking_id });
+  db.update('service_requests', id, { accept_due_at: acceptDue(db, nowIso(), r.accept_sla_working_hours, firstOf(slots)), escalated_at: null });
+  const people = providerIds(db, r.code);
+  if (!people.length) noProvider(db, actor, r, b);
+  notifyUsers(db, actor, people, {
+    template: 'service_request_reminder', subject: `Нагадування: ${r.type_name} — ${b.title}, ${when(slots)}`,
+    lines: [`Запит для служби «${r.type_name}» ще не прийнято.`, `Захід: ${quote(b.title)} (${b.number}), ${participantsText(b.participants)}.`, `Де і коли: ${when(slots)}.`,
+      sentence(`Що потрібно: ${describeItems(db, r.code, parse(r.items_json, []))}`), 'Прийміть запит у «Моїх завданнях» або напишіть, що заважає.'],
+    button: { label: 'Відкрити «Мої завдання»', path: `/tasks?request=${id}`, kind: 'provider' }, entity: { type: 'service_request', id },
+  });
+  audit(db, actor, { category: 'services', action: 'reminded', entityType: 'service_request', entityId: id, summary: `Службі «${r.type_name}» нагадано про запит` });
 }
 
 /** `byHand` — адміністратор скасував саме цей запит: зміна заявки не має створити його знову. */
@@ -260,22 +315,23 @@ export function cancelRequest(db: Db, actor: Actor, id: string, why: string, opt
   audit(db, actor, { category: 'services', action: 'cancelled', entityType: 'service_request', entityId: id, summary: `Запит «${r.type_name}» скасовано: ${why}` });
 }
 
-/** «Виконано» — з дня заходу (за Києвом) і пізніше: завтрашню воду не позначити виконаною сьогодні. */
+/** «Виконано» — з останнього дня заходу (за Києвом) і пізніше: завтрашню воду не позначити виконаною сьогодні. */
 export function canMarkDone(db: Db, bookingId: string, now = nowIso()) {
-  const first = db.get<{ s: string | null }>('SELECT MIN(start_at) AS s FROM booking_slots WHERE booking_id = $b', { b: bookingId })?.s;
-  return !first || kyivDate(now) >= kyivDate(first);
+  const last = db.get<{ s: string | null }>('SELECT MAX(start_at) AS s FROM booking_slots WHERE booking_id = $b', { b: bookingId })?.s;
+  return !last || kyivDate(now) >= kyivDate(last);
 }
 
 /** Дії виконавця: прийняти, виконано, проблема. */
-export function providerAction(db: Db, actor: Actor, id: string, action: 'accept' | 'done' | 'problem', comment?: string) {
+export function providerAction(db: Db, actor: Actor, id: string, action: 'accept' | 'done' | 'problem' | 'reopen', comment?: string) {
   const r = db.get<any>(`SELECT r.*, t.code, t.name AS type_name FROM service_requests r JOIN service_types t ON t.id = r.service_type_id WHERE r.id = $id`, { id });
   if (!r) throw notFound('Запит');
   const own = actor.serviceTypeCodes.includes(r.code);
   if (!(actor.perms.has('service.manage') || (actor.perms.has('service.update.own_type') && own))) throw new ApiError(403, 'forbidden', 'Це завдання іншої служби');
   const now = nowIso();
-  const allowed: Record<string, string[]> = { accept: ['sent', 'problem'], done: ['sent', 'accepted', 'problem'], problem: ['sent', 'accepted'] };
+  const allowed: Record<string, string[]> = { accept: ['sent', 'problem'], done: ['sent', 'accepted', 'problem'], problem: ['sent', 'accepted'], reopen: ['done'] };
   if (!allowed[action].includes(r.status)) throw badState(`${REQUEST_STATE_WHY[r.status] ?? 'Стан запиту змінився'}, тому цю дію виконати не можна. Оновіть сторінку`);
-  if (action === 'done' && !canMarkDone(db, r.booking_id, now)) throw badState('Позначити виконаним можна в день заходу або пізніше');
+  if (action === 'done' && !canMarkDone(db, r.booking_id, now)) throw badState('Позначити виконаним можна в день заходу або пізніше, а багатоденний захід — в останній день');
+  if (action === 'reopen') db.update('service_requests', id, { status: 'accepted', done_at: null, done_escalated_at: null });
   if (action === 'accept') db.update('service_requests', id, { status: 'accepted', accepted_at: now, assignee_id: actor.userId, changed_since_sent: 0 });
   if (action === 'done') db.update('service_requests', id, { status: 'done', done_at: now, accepted_at: r.accepted_at ?? now, assignee_id: r.assignee_id ?? actor.userId });
   if (action === 'problem') {
@@ -288,7 +344,7 @@ export function providerAction(db: Db, actor: Actor, id: string, action: 'accept
       button: { label: 'Відкрити заявку', path: `/bookings/${b.id}` }, entity: { type: 'booking', id: b.id },
     });
   }
-  const names = { accept: 'прийнято', done: 'виконано', problem: 'проблема' };
+  const names = { accept: 'прийнято', done: 'виконано', problem: 'проблема', reopen: 'повернуто в роботу' };
   audit(db, actor, { category: 'services', action, entityType: 'service_request', entityId: id, summary: `Запит «${r.type_name}»: ${names[action]}${comment ? ` (${comment})` : ''}` });
 }
 
@@ -378,7 +434,8 @@ export function supplierLetter(db: Db, actor: Actor, requestId: string, supplier
   const date = first ? kyiv(first.start_at).toFormat('dd.MM.yyyy') : '';
   const people = b.participants;
   const line = (i: RequestItem) => {
-    const time = i.serve_at ? (i.until ? `, подати з ${hm(i.serve_at)} до ${hm(i.until)}` : `, подати о ${hm(i.serve_at)}`) : '';
+    const on = i.serve_at && (slots.length > 1 || kyivDate(i.serve_at) !== kyivDate(first?.start_at ?? i.serve_at)) ? ` ${kyiv(i.serve_at).toFormat('dd.MM')}` : '';
+    const time = i.serve_at ? (i.until ? `, подати${on} з ${hm(i.serve_at)} до ${hm(i.until)}` : `, подати${on} о ${hm(i.serve_at)}`) : '';
     return `— ${itemText(db, r.code, i)}${time}${i.place ? `, місце: ${i.place}` : ''}`;
   };
   // той самий постачальник уже має це замовлення: лист має замінити попередній, а не стати другим замовленням
@@ -391,7 +448,7 @@ export function supplierLetter(db: Db, actor: Actor, requestId: string, supplier
     `Номер замовлення в Академії: ${b.number}.`,
     'Що потрібно:',
     ...items.map(line),
-    ...(b.dietary_notes ? [`Харчові обмеження: ${b.dietary_notes}.`] : []),
+    ...(b.dietary_notes && r.code === 'catering' ? [`Харчові обмеження: ${b.dietary_notes}.`] : []),
     ...(note?.trim() ? [note.trim()] : []),
     `Контакт на місці: ${b.responsible_name}${b.responsible_phone ? ', ' + b.responsible_phone : ''}.`,
     'Будь ласка, підтвердьте замовлення і вартість відповіддю на цей лист.',
@@ -426,7 +483,10 @@ export function orderRequest(db: Db, actor: Actor, id: string, input: OrderInput
   mailSupplier(db, actor, L.to, id, 'supplier_order', L.subject, L.text);
   db.update('service_requests', id, {
     channel: 'supplier', supplier_id: L.sup.id, ordered_at: now, changed_since_sent: 0,
-    ...(r.status === 'planned' ? { status: 'sent', sent_at: now, payload_json: json(payload(db, r.code, L.b, L.slots, L.items)) } : {}),
+    // постачальник ще не підтвердив саме це замовлення: чекаємо відповіді зі строком, як від служби
+    status: 'sent', sent_at: r.sent_at ?? now, accepted_at: null, escalated_at: null,
+    accept_due_at: acceptDue(db, now, st_sla(db, r.code), firstOf(L.slots)),
+    ...(r.status === 'planned' ? { payload_json: json(payload(db, r.code, L.b, L.slots, L.items)) } : {}),
   });
   audit(db, actor, { category: 'services', action: 'ordered', entityType: 'service_request', entityId: id, summary: `Замовлення «${r.type_name}» надіслано постачальнику ${L.sup.name} (${L.to})` });
   return { preview: null };

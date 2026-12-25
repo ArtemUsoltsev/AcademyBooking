@@ -8,11 +8,15 @@ import { useQuery } from '@tanstack/react-query';
 import { DateTime } from 'luxon';
 import { api, call, type S } from '../api/client';
 import { can, useMe, useReference } from '../api/queries';
-import { ZONE, kyiv, nowKyiv, plural } from '../lib/format';
+import { ZONE, dayHours, kyiv, nowKyiv, plural } from '../lib/format';
+import { useWorkdays } from '../lib/workdays';
+import { useSettings } from '../features/actions';
 import { STATUS } from '../lib/labels';
-import { Btn, ErrorNotice, Icon, PageHead, Seg, Skeleton, cx } from '../ui/ui';
+import { Btn, Icon, LoadError, PageHead, Seg, Skeleton, cx } from '../ui/ui';
 
-const START = 8, END = 20, HOURS = END - START;
+/** Години, які сітка показує завжди: у цей час форма дозволяє бронювати. Подія поза ними розсуває сітку. */
+const START = 7, END = 21;
+type Range = { start: number; end: number };
 type Cal = S['Calendar'];
 type Ev = Cal['events'][number];
 // що писати на події і які події лишити яскравими (решта приглушується, а не ховається: зайнятість видно завжди)
@@ -46,13 +50,16 @@ function useNarrow(q = '(max-width: 600px)') {
 export function CalendarPage() {
   const [sp, setSp] = useSearchParams();
   const me = useMe();
-  const view = sp.get('view') === 'week' ? 'week' : 'day';
+  const narrow = useNarrow();
+  const asked = sp.get('view');
+  // на телефоні сітка залів читається погано: спершу перелік подій дня
+  const view = asked === 'week' || asked === 'list' || asked === 'day' ? asked : narrow ? 'list' : 'day';
   const raw = sp.get('date');
   const parsed = raw ? DateTime.fromISO(raw, { zone: ZONE }) : null;
   const date = parsed?.isValid ? raw! : nowKyiv().toISODate()!;
   const d = DateTime.fromISO(date, { zone: ZONE });
-  const from = view === 'day' ? d.startOf('day') : d.startOf('week');
-  const to = view === 'day' ? from.plus({ days: 1 }) : from.plus({ days: 5 });
+  const from = view !== 'week' ? d.startOf('day') : d.startOf('week');
+  const to = view !== 'week' ? from.plus({ days: 1 }) : from.plus({ days: 7 });
   const cal = useQuery({
     queryKey: ['calendar', from.toISO(), to.toISO()],
     queryFn: () => call(api.GET('/calendar', { params: { query: { from: from.toUTC().toISO()!, to: to.toUTC().toISO()! } } })),
@@ -61,12 +68,13 @@ export function CalendarPage() {
   const update = (f: (n: URLSearchParams) => void, replace = false) => { const n = new URLSearchParams(sp); f(n); setSp(n, { replace }); };
   const set = (k: string, v: string) => update((n) => n.set(k, v));
   useEffect(() => { if (raw && !parsed?.isValid) update((n) => n.set('date', date), true); }, [raw]); // eslint-disable-line react-hooks/exhaustive-deps
-  const shift = (n: number) => set('date', (view === 'day' ? nextWorkday(d, n) : d.plus({ weeks: n })).toISODate()!);
+  // вихідні не перескакуємо: заходи бувають і в суботу
+  const shift = (n: number) => set('date', (view !== 'week' ? d.plus({ days: n }) : d.plus({ weeks: n })).toISODate()!);
   const canCreate = can(me.data, 'booking.create.any') || can(me.data, 'booking.create.own_company');
-  const title = view === 'day' ? d.setLocale('uk').toFormat('cccc, d MMMM') : `${from.toFormat('dd.MM')}–${to.minus({ days: 1 }).toFormat('dd.MM')}`;
+  const title = view !== 'week' ? d.setLocale('uk').toFormat('cccc, d MMMM') : `${from.toFormat('dd.MM')}–${to.minus({ days: 1 }).toFormat('dd.MM')}`;
   const all = can(me.data, 'booking.view.all');
   const ref = useReference();
-  const narrow = useNarrow();
+  const work = useWorkdays();
   const [showFilters, setShowFilters] = useState(false);
   const label = (sp.get('label') as Label) || 'title';
   const group = sp.get('group') ?? '';
@@ -119,24 +127,24 @@ export function CalendarPage() {
 
   return (
     <div className="page page--wide">
-      <PageHead title="Календар" sub={canCreate ? 'Натисніть на вільне місце, щоб почати заявку на цей зал і час.' : undefined}
+      <PageHead title="Календар" sub={canCreate && view === 'day' ? 'Натисніть на вільне місце, щоб почати заявку на цей зал і час.' : undefined}
         actions={<>
           {can(me.data, 'booking.approve') && <Link className="ab-btn ab-btn--ghost" to={`/placement?date=${date}`}><Icon name="layout" size="sm" />Розмістити день</Link>}
           {canCreate && <Link className="ab-btn" to="/new"><Icon name="plus" size="sm" />Нова заявка</Link>}
         </>} />
       <div className="toolbar">
         <div className="row gap-1">
-          <button className="ab-iconbtn" aria-label={view === 'day' ? 'Попередній робочий день' : 'Попередній тиждень'} onClick={() => shift(-1)}><Icon name="chevron-left" /></button>
+          <button className="ab-iconbtn" aria-label={view !== 'week' ? 'Попередній день' : 'Попередній тиждень'} onClick={() => shift(-1)}><Icon name="chevron-left" /></button>
           <Btn size="sm" onClick={() => set('date', nowKyiv().toISODate()!)}>Сьогодні</Btn>
-          <button className="ab-iconbtn" aria-label={view === 'day' ? 'Наступний робочий день' : 'Наступний тиждень'} onClick={() => shift(1)}><Icon name="chevron-right" /></button>
+          <button className="ab-iconbtn" aria-label={view !== 'week' ? 'Наступний день' : 'Наступний тиждень'} onClick={() => shift(1)}><Icon name="chevron-right" /></button>
         </div>
-        <h2 className="toolbar__title">{title}</h2>
+        <h2 className="toolbar__title">{title}{view !== 'week' && !work.isWorking(d) && <span className="muted small"> · вихідний</span>}</h2>
         <label className="ab-input toolbar__date">
           <span className="sr-only">Дата</span>
           <input type="date" value={date} onChange={(e) => e.target.value && set('date', e.target.value)} />
         </label>
         <div className="toolbar__spacer" />
-        <Seg label="Вигляд" value={view} onChange={(v) => set('view', v)} options={[{ value: 'day', label: 'День' }, { value: 'week', label: 'Тиждень' }]} />
+        <Seg label="Вигляд" value={view} onChange={(v) => set('view', v)} options={[{ value: 'day', label: 'День' }, { value: 'week', label: 'Тиждень' }, { value: 'list', label: 'Перелік' }]} />
         {all && narrow && (
           <Btn size="sm" kind="ghost" icon="filter" aria-expanded={showFilters} aria-controls="cal-filters" onClick={() => setShowFilters((x) => !x)}>
             Фільтри{nFilters ? ` (${nFilters})` : ''}
@@ -165,68 +173,74 @@ export function CalendarPage() {
               {people.map(([k, n]) => <option key={k} value={k}>{n}</option>)}
             </select><Icon name="chevron-down" size="sm" />
           </label>
-          <span className="small cal-found" role="status">{filtered ? `Знайдено: ${shown}. Решту заходів показано блідо` : ''}</span>
+          <span className="small cal-found" role="status">{filtered ? `Знайдено: ${shown}${view === 'list' ? '' : '. Решту заходів показано блідо'}` : ''}</span>
           {filtered && <Btn size="sm" kind="ghost" onClick={() => update((n) => ['group', 'company', 'person'].forEach((k) => n.delete(k)), true)}>Скинути фільтри</Btn>}
         </div>
       )}
-      <ErrorNotice error={cal.error} title="Календар не завантажився" />
+      <LoadError error={cal.error} title={cal.data ? 'Календар не оновився' : 'Календар не завантажився'} busy={cal.isFetching} onRetry={() => { void cal.refetch(); }} />
       {cal.isPending ? <div className="ab-cal"><div className="pad"><Skeleton rows={10} /></div></div>
         : cal.data && (view === 'day'
           ? <DayGrid cal={cal.data} day={from} canCreate={canCreate} v={viewOpts} />
-          : <WeekGrid cal={cal.data} from={from} v={viewOpts} sp={sp} />)}
-      <Legend />
+          : view === 'list' ? <DayList cal={cal.data} v={viewOpts} />
+          : <WeekGrid cal={cal.data} from={from} chosen={d} v={viewOpts} sp={sp} />)}
+      {view !== 'list' && <Legend />}
     </div>
   );
 }
 
-export function nextWorkday(d: DateTime, dir: number) {
-  let x = d.plus({ days: dir });
-  while (x.weekday > 5) x = x.plus({ days: dir });
-  return x;
-}
 
 /** Зали в порядку API, секції — одразу під своїм залом. */
 function orderRooms(rooms: Cal['rooms']) {
   const top = rooms.filter((r) => !r.parent_room_id);
   return top.flatMap((r) => [r, ...rooms.filter((s) => s.parent_room_id === r.id)]);
 }
-const hoursOf = (iso: string, day: DateTime) => { const t = kyiv(iso); return Math.min(END, Math.max(START, t.diff(day, 'hours').hours)); };
+/** Година події на сітці дня: за годинником, а не від півночі — у день переведення часу доба має 23 або 25 годин. */
+const hourIn = (iso: string, day: DateTime) => { const a = kyiv(iso).toISODate()!, b = day.toISODate()!; return a < b ? 0 : a > b ? 24 : dayHours(iso); };
+const hoursOf = (iso: string, day: DateTime, r: Range) => Math.min(r.end, Math.max(r.start, hourIn(iso, day)));
+/** Сітка розсувається, щоб подія о 06:00 чи о 22:00 не сховалась за край. */
+function rangeOf(cal: Cal, day: DateTime): Range {
+  const from = cal.events.map((e) => hourIn(e.start_at, day)), to = cal.events.map((e) => hourIn(e.end_at, day));
+  return { start: Math.floor(Math.min(START, ...from)), end: Math.ceil(Math.max(END, ...to)) };
+}
 
 /**
  * Сітка дня. `conflicts` — заходи, які сервер позначив як ті, що не вміщаються (розміщення дня, «Як буде»);
  * накладення в залі на одну групу видно й без цього. `tightMin` — поріг щільної зміни з налаштувань.
  */
-export function DayGrid({ cal, day, canCreate, v, conflicts, tightMin = TIGHT_MIN }: { cal: Cal; day: DateTime; canCreate: boolean; v: CalView; conflicts?: Set<string>; tightMin?: number }) {
+export function DayGrid({ cal, day, canCreate, v, conflicts, tightMin }: { cal: Cal; day: DateTime; canCreate: boolean; v: CalView; conflicts?: Set<string>; tightMin?: number }) {
+  const setting = useSettings().data?.turnover_warn_min ?? TIGHT_MIN;
   const nav = useNavigate();
   const now = nowKyiv();
-  const nowH = now.hasSame(day, 'day') ? now.diff(day, 'hours').hours : null;
+  const nowH = now.hasSame(day, 'day') ? now.hour + now.minute / 60 : null;
+  const range = useMemo(() => rangeOf(cal, day), [cal, day]);
+  const HOURS = range.end - range.start;
   const rooms = useMemo(() => orderRooms(cal.rooms), [cal.rooms]);
   const pick = (room: Cal['rooms'][number], e: MouseEvent<HTMLDivElement>) => {
     if (!canCreate || (e.target as HTMLElement).closest('.ab-ev')) return;
     const r = e.currentTarget.getBoundingClientRect();
-    const h = START + Math.floor(((e.clientX - r.left) / r.width) * HOURS * 2) / 2;
-    const start = day.plus({ hours: Math.min(h, END - 1) });
+    const h = Math.max(START, Math.min(range.start + Math.floor(((e.clientX - r.left) / r.width) * HOURS * 2) / 2, END - 1));
+    const start = day.set({ hour: Math.floor(h), minute: h % 1 ? 30 : 0 });
     if (start < nowKyiv()) return;
     nav(`/new?room=${room.id}&date=${start.toISODate()}&start=${start.toFormat('HH:mm')}`);
   };
   const future = day.endOf('day') >= nowKyiv();
   const noRoom = cal.events.filter((e) => !e.room_id);
   return (
-    <div className="ab-cal" style={{ ['--hours' as string]: HOURS, ['--start' as string]: START }}>
+    <div className="ab-cal" style={{ ['--hours' as string]: HOURS, ['--start' as string]: range.start }}>
       <div className="ab-cal__grid">
         <div className="ab-cal__corner">Зал</div>
-        <div className="ab-cal__hours" aria-hidden>{Array.from({ length: HOURS }, (_, i) => <span key={i}>{String(START + i).padStart(2, '0')}:00</span>)}</div>
+        <div className="ab-cal__hours" aria-hidden>{Array.from({ length: HOURS }, (_, i) => <span key={i}>{String(range.start + i).padStart(2, '0')}:00</span>)}</div>
         {noRoom.length > 0 && (
           <section className="cal-row" aria-label="Зал підбере адміністратор">
             <div className="ab-cal__room ab-cal__room--none"><b>Без залу</b><span>зал підбере адміністратор</span></div>
             <div className="ab-cal__lane" style={{ minHeight: 30 * Math.max(1, noRoom.length) + 10 }}>
-              {noRoom.map((e, i, all) => <EventBlock key={e.slot_id} e={e} day={day} lane={i} lanes={all.length} v={v} conflict={!!conflicts?.has(e.slot_id)} />)}
+              {noRoom.map((e, i, all) => <EventBlock key={e.slot_id} e={e} day={day} range={range} lane={i} lanes={all.length} v={v} conflict={!!conflicts?.has(e.slot_id)} />)}
             </div>
           </section>
         )}
         {rooms.map((room) => {
           const evs = cal.events.filter((e) => e.room_id === room.id);
-          const tight = tightPairs(evs, tightMin);
+          const tight = tightPairs(evs, tightMin ?? setting);
           const lanes = laneIndex(evs);
           const nLanes = Math.max(1, ...Object.values(lanes).map((x) => x + 1));
           const clash = (room.max_parallel ?? 1) <= 1 ? overlapping(evs) : new Set<string>();
@@ -247,18 +261,18 @@ export function DayGrid({ cal, day, canCreate, v, conflicts, tightMin = TIGHT_MI
                 style={{ minHeight: nLanes > 1 ? 30 * nLanes + 10 : undefined }}>
                 {room.maintenance && <span className="cal-maint">Обслуговування</span>}
                 {via.map((x, i) => (
-                  <div key={`v${i}`} className="ab-ev ab-ev--via" style={pos(x.blocked_from!, x.blocked_to!, day)} title={`Зайнято: заброньовано суміжний зал ${x.through_room_name}`}>
-                    <span><span className="sr-only">{hmOf(x.blocked_from!)}–{hmOf(x.blocked_to!)}, зайнято: заброньовано суміжний зал </span><span aria-hidden>суміжний: </span>{x.through_room_name}</span>
+                  <div key={`v${i}`} className="ab-ev ab-ev--via" style={pos(x.blocked_from!, x.blocked_to!, day, range)} title={`Зайнято: заброньовано пов'язаний зал ${x.through_room_name}`}>
+                    <span><span className="sr-only">{hmOf(x.blocked_from!)}–{hmOf(x.blocked_to!)}, зайнято: заброньовано пов'язаний зал </span><span aria-hidden>через: </span>{x.through_room_name}</span>
                   </div>
                 ))}
-                {evs.map((e) => <EventBlock key={e.slot_id} e={e} day={day} lane={lanes[e.slot_id]} lanes={nLanes} v={v} conflict={clash.has(e.slot_id) || !!conflicts?.has(e.slot_id)} />)}
+                {evs.map((e) => <EventBlock key={e.slot_id} e={e} day={day} range={range} lane={lanes[e.slot_id]} lanes={nLanes} v={v} conflict={clash.has(e.slot_id) || !!conflicts?.has(e.slot_id)} />)}
                 {tight.map((t) => (
-                  <div key={`t${t.from}`} className="cal-tight" style={pos(t.from, t.to, day)}
+                  <div key={`t${t.from}`} className="cal-tight" style={pos(t.from, t.to, day, range)}
                     title={`Щільна зміна: між заходами ${t.gap} хв. Прибрати й переставити зал, попередити організаторів вийти вчасно`}>
                     <span><span className="sr-only">Щільна зміна з {hmOf(t.from)} до {hmOf(t.to)}: між заходами </span>{t.gap} хв</span>
                   </div>
                 ))}
-                {nowH != null && nowH > START && nowH < END && <div className="ab-cal__now" style={{ left: `${((nowH - START) / HOURS) * 100}%` }} aria-hidden />}
+                {nowH != null && nowH > range.start && nowH < range.end && <div className="ab-cal__now" style={{ left: `${((nowH - range.start) / HOURS) * 100}%` }} aria-hidden />}
               </div>
             </section>
           );
@@ -289,8 +303,8 @@ function overlapping(evs: Ev[]) {
   return out;
 }
 
-function pos(from: string, to: string, day: DateTime, lane = 0, lanes = 1): CSSProperties {
-  const style: Record<string, string | number> = { '--from': hoursOf(from, day), '--to': hoursOf(to, day) };
+function pos(from: string, to: string, day: DateTime, r: Range, lane = 0, lanes = 1): CSSProperties {
+  const style: Record<string, string | number> = { '--from': hoursOf(from, day, r), '--to': hoursOf(to, day, r) };
   if (lanes > 1) {
     style.top = `calc(5px + ${lane} * (100% - 10px) / ${lanes})`;
     style.bottom = 'auto';
@@ -319,38 +333,70 @@ function evClass(e: Ev) {
   return 'ab-ev--confirmed';
 }
 
-function EventBlock({ e, day, lane, lanes, v, conflict }: { e: Ev; day: DateTime; lane: number; lanes: number; v: CalView; conflict?: boolean }) {
+function EventBlock({ e, day, range, lane, lanes, v, conflict }: { e: Ev; day: DateTime; range: Range; lane: number; lanes: number; v: CalView; conflict?: boolean }) {
   const { main: label, sub } = evText(e, v.label);
   const when = `${kyiv(e.start_at).toFormat('HH:mm')}–${kyiv(e.end_at).toFormat('HH:mm')}`;
   const state = [statusText(e), conflict && 'конфлікт', e.is_mine && 'ваша заявка'].filter(Boolean).join(', ');
-  const tip = `${evTip(e)} · ${when} · ${state}`;
+  const tip = [evTip(e), when, state].filter(Boolean).join(' · ');
   const cls = cx('ab-ev', evClass(e), conflict && 'ab-ev--conflict', e.is_mine && 'ab-ev--mine', e.needs_review && 'is-review', v.filtered && !v.match(e) && 'is-dim');
   const flag = conflict ? 'Конфлікт' : e.needs_review ? 'Резерв сплив' : '';
   const body = (
     <>
-      <span className="sr-only">{when}, {state}: </span>
+      <span className="sr-only">{[when, state].filter(Boolean).join(', ')}: </span>
       <b>
         {e.is_mine && <Icon name="user" size="sm" />}
         {flag && <em className="ab-ev__flag">{flag}</em>}
-        {label}
+        <span className="ab-ev__name">{label}</span>
       </b>
       {sub && lanes === 1 && <span>{sub}</span>}
     </>
   );
   return (
     <>
-      {e.blocked_from < e.start_at && <div className="ab-ev ab-ev--buffer" style={pos(e.blocked_from, e.start_at, day, lane, lanes)} aria-hidden />}
-      {e.end_at < e.blocked_to && <div className="ab-ev ab-ev--buffer" style={pos(e.end_at, e.blocked_to, day, lane, lanes)} aria-hidden />}
+      {e.blocked_from < e.start_at && <div className="ab-ev ab-ev--buffer" style={pos(e.blocked_from, e.start_at, day, range, lane, lanes)} aria-hidden />}
+      {e.end_at < e.blocked_to && <div className="ab-ev ab-ev--buffer" style={pos(e.end_at, e.blocked_to, day, range, lane, lanes)} aria-hidden />}
       {e.visibility === 'full' && e.booking_id
-        ? <Link to={`/bookings/${e.booking_id}`} className={cls} style={pos(e.start_at, e.end_at, day, lane, lanes)} title={tip}>{body}</Link>
-        : <div className={cls} style={pos(e.start_at, e.end_at, day, lane, lanes)} title={tip}>{body}</div>}
+        ? <Link to={`/bookings/${e.booking_id}`} className={cls} style={pos(e.start_at, e.end_at, day, range, lane, lanes)} title={tip}>{body}</Link>
+        : <div className={cls} style={pos(e.start_at, e.end_at, day, range, lane, lanes)} title={tip}>{body}</div>}
     </>
   );
 }
 
-function WeekGrid({ cal, from, v, sp }: { cal: Cal; from: DateTime; v: CalView; sp: URLSearchParams }) {
-  const days = Array.from({ length: 5 }, (_, i) => from.plus({ days: i }));
+/** Події дня переліком за часом: для телефона й для читача екрана, без прокрутки у два боки. */
+function DayList({ cal, v }: { cal: Cal; v: CalView }) {
   const rooms = orderRooms(cal.rooms);
+  const roomOf = (id?: string | null) => (id ? rooms.find((r) => r.id === id)?.name ?? '' : 'зал підбере адміністратор');
+  const clash = new Set(rooms.flatMap((r) => ((r.max_parallel ?? 1) <= 1 ? [...overlapping(cal.events.filter((e) => e.room_id === r.id))] : [])));
+  const evs = cal.events.filter(v.match).sort((a, b) => a.start_at.localeCompare(b.start_at));
+  const busy = new Set([...cal.events.map((e) => e.room_id), ...cal.blocked_via.map((x) => x.room_id)]);
+  const free = rooms.filter((r) => !busy.has(r.id) && !r.maintenance).map((r) => r.name);
+  return (
+    <div className="ab-panel"><div className="ab-panel__body stack">
+      {evs.length === 0 ? <p className="muted">{v.filtered ? 'За цим фільтром заходів немає.' : 'Цього дня заходів немає.'}</p> : (
+        <ul className="day-list">
+          {evs.map((e) => (
+            <li key={e.slot_id}>
+              <time className="ab-num">{hmOf(e.start_at)}–{hmOf(e.end_at)}</time>
+              <div>
+                {e.visibility === 'full' && e.booking_id ? <Link to={`/bookings/${e.booking_id}`}>{evText(e, v.label).main}</Link> : <span>{evText(e, v.label).main}</span>}
+                <small>{[roomOf(e.room_id), evText(e, v.label).sub, statusText(e), e.is_mine && 'ваша заявка'].filter(Boolean).join(' · ')}</small>
+              </div>
+              {clash.has(e.slot_id) && <span className="ab-badge ab-badge--danger">Конфлікт</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {free.length > 0 && <p className="small muted">Вільні весь день: {free.join(', ')}.</p>}
+    </div></div>
+  );
+}
+
+function WeekGrid({ cal, from, chosen, v, sp }: { cal: Cal; from: DateTime; chosen: DateTime; v: CalView; sp: URLSearchParams }) {
+  // субота й неділя з'являються, коли там щось стоїть або сам обраний день вихідний
+  const busy = (d: DateTime) => cal.events.some((e) => kyiv(e.start_at).hasSame(d, 'day'));
+  const days = Array.from({ length: 7 }, (_, i) => from.plus({ days: i })).filter((d) => d.weekday <= 5 || busy(d) || d.hasSame(chosen, 'day'));
+  const noRoom = { id: '', name: 'Без залу', max_parallel: 99 } as Cal['rooms'][number];
+  const rooms = [...(cal.events.some((e) => !e.room_id) ? [noRoom] : []), ...orderRooms(cal.rooms)];
   const today = nowKyiv().toISODate();
   const dayHref = (iso: string) => { const n = new URLSearchParams(sp); n.set('view', 'day'); n.set('date', iso); return `?${n}`; };
   return (
@@ -370,9 +416,9 @@ function WeekGrid({ cal, from, v, sp }: { cal: Cal; from: DateTime; v: CalView; 
         <tbody>
           {rooms.map((r) => (
             <tr key={r.id}>
-              <th scope="row" className={cx(r.parent_room_id && 'is-part')}><Link to={`/rooms/${r.id}`}>{r.name}</Link></th>
+              <th scope="row" className={cx(r.parent_room_id && 'is-part')}>{r.id ? <Link to={`/rooms/${r.id}`}>{r.name}</Link> : r.name}</th>
               {days.map((d) => {
-                const evs = cal.events.filter((e) => e.room_id === r.id && kyiv(e.start_at).hasSame(d, 'day')).sort((a, b) => a.start_at.localeCompare(b.start_at));
+                const evs = cal.events.filter((e) => (e.room_id ?? '') === r.id && kyiv(e.start_at).hasSame(d, 'day')).sort((a, b) => a.start_at.localeCompare(b.start_at));
                 const clash = (r.max_parallel ?? 1) <= 1 ? overlapping(evs) : new Set<string>();
                 const via = cal.blocked_via.filter((x) => x.room_id === r.id && x.blocked_from && kyiv(x.blocked_from).hasSame(d, 'day'));
                 return (
@@ -383,7 +429,7 @@ function WeekGrid({ cal, from, v, sp }: { cal: Cal; from: DateTime; v: CalView; 
                       const flag = conflict ? 'Конфлікт' : e.needs_review ? 'Резерв сплив' : '';
                       const text = (
                         <>
-                          <time className="ab-num">{kyiv(e.start_at).toFormat('HH:mm')}</time>{' '}
+                          <time className="ab-num">{hmOf(e.start_at)}</time><span className="sr-only"> до {hmOf(e.end_at)}</span>{' '}
                           {e.is_mine && <Icon name="user" size="sm" />}
                           {flag && <em className="ab-ev__flag">{flag}</em>}
                           {evText(e, v.label).main}
@@ -394,7 +440,7 @@ function WeekGrid({ cal, from, v, sp }: { cal: Cal; from: DateTime; v: CalView; 
                         ? <Link key={e.slot_id} className={cls} to={`/bookings/${e.booking_id}`} title={evTip(e)}>{text}</Link>
                         : <span key={e.slot_id} className={cls} title={evTip(e)}>{text}</span>;
                     })}
-                    {via.length > 0 && evs.length === 0 && <span className="chip chip--via">суміжний: {via[0].through_room_name}</span>}
+                    {via.length > 0 && evs.length === 0 && <span className="chip chip--via">через {via[0].through_room_name}</span>}
                   </td>
                 );
               })}
@@ -407,6 +453,7 @@ function WeekGrid({ cal, from, v, sp }: { cal: Cal; from: DateTime; v: CalView; 
 }
 
 function Legend() {
+  const tight = useSettings().data?.turnover_warn_min ?? TIGHT_MIN;
   return (
     <div className="ab-legend cal-legend">
       <h2 className="sr-only">Позначення</h2>
@@ -417,9 +464,9 @@ function Legend() {
         <li><i className="lg lg--review" />Резерв сплив: чекає рішення</li>
         <li><i className="lg lg--conflict" />Конфлікт: два заходи в одному залі</li>
         <li><i className="lg lg--busy" />Зайнято (без деталей)</li>
-        <li><i className="lg lg--via" />Зайнято суміжним залом</li>
+        <li><i className="lg lg--via" />Зайнято через пов'язаний зал (ціла зала або її секція)</li>
         <li><i className="lg lg--buffer" />Буфер на підготовку</li>
-        <li><i className="lg lg--tight" />Щільна зміна: між заходами менше 2 год</li>
+        <li><i className="lg lg--tight" />Щільна зміна: між заходами менше {tight % 60 ? `${tight} хв` : `${tight / 60} год`}</li>
         <li><Icon name="user" size="sm" />Ваші заявки</li>
         <li><Icon name="check-circle" size="sm" />Зал без погодження</li>
       </ul>

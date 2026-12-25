@@ -15,7 +15,10 @@ document.body.insertAdjacentHTML('afterbegin', sprite);
 
 const queryClient = new QueryClient({
   defaultOptions: {
+    // без мережі запит має одразу впасти з поясненням, а не чекати в черзі й спрацювати згодом, коли людина вже передумала
+    mutations: { networkMode: 'always' },
     queries: {
+      networkMode: 'always',
       staleTime: 15_000,
       retry: (n, e) => !(e instanceof ApiError && e.status > 0 && e.status < 500) && n < 2,
     },

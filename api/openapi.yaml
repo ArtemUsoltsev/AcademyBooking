@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: AcademyBooking API
-  version: 0.6.0
+  version: 0.8.0
   summary: Бронювання аудиторій і послуг Академії ДТЕК
   description: |
     Контракт між інтерфейсом і бекендом. Інтерфейс звертається лише до цих операцій,
@@ -38,17 +38,68 @@ info:
     - один день бронювання — до трьох діб; дати заходів, резервів і доручень — у межах двох років від сьогодні;
     - календар — до 62 днів за запит; звіт — до 366 днів, у межах десяти років від сьогодні;
     - тіло запиту — до 128 КБ;
-    - перелік людей і повідомлень про несправності — до 200 записів, завдань — до 300, без ознаки обрізання.
+    - перелік людей і повідомлень про несправності — до 200 записів, без ознаки обрізання: звужувати пошуком.
 
     Полів, яких немає в схемі, не надсилати: поведінку для них не визначено.
-    Розділ `demo` — лише для демо-стенду, у продукті його немає.
+
+    ## Часткові зміни (PATCH)
+    - Поля немає в тілі — значення не чіпати. `null` — очистити, якщо схема поля дозволяє `null`; інакше 400 `validation_error`.
+    - Масив і об'єкт замінюють попередні цілком: `slots`, `items`, `equipment`, `roles` передають повністю.
+    - Виняток — `responsible`: `null` — відповідальним стає автор заявки (не той, хто править); лише `phone` чи `email` — уточнити контакт того, хто вже записаний.
+      `company_id: null` теж нічого не змінює: заявка завжди належить компанії.
+    - Порожнє тіло — 200 без змін; `updateRoom`, `updateApprovalRule`, `updateUser` відповідають 400 `nothing_to_change`.
+
+    ## Порядок у переліках
+    Порядок — частина контракту: інтерфейс переліків не сортує. Його названо в описі операції (`description`). За однакового значення порядок сталий.
+
+    ## Стани заявки
+    Повна таблиця — `BookingStatus.x-transitions`: звідки, куди, якою операцією, хто й за якої умови. Запити службам — `ServiceRequestStatus.x-transitions`.
+    Чого в переході немає — 409 `invalid_state`. Видалення чернетки — це `cancelBooking` без причини; такий запис не рахується в статистиці.
+    Заявка `pending` тримає час у залі для інших, якщо ввімкнено `pending_holds_slot`.
+
+    ## Правила за часом
+    Бекенд виконує їх сам, не рідше ніж раз на хвилину; повторний запуск нічого не дублює. Перелік — `x-timed-rules`.
+    У прототипі їх можна запустити вручну операцією `runJobs` (лише стенд).
+
+    ## Вхід у продукті
+    Контракт не визначає, як людина входить: у продукті це SSO ДТЕК. Лишаються `getMe`, `switchRole`, `logout`; `Me.via` = `sso`.
+    Людей і їхній бізнес дає SSO, ролі й служби призначає адміністратор (`updateUser`).
+    `loginLink` — вхід виконавця з листа, продуктова функція: лише роль `provider`, посилання діє `provider_link_days` днів. Чи лишити її, вирішує служба безпеки; без неї виконавці входять через SSO.
+    Зникають `loginGuest`, `loginInvite`, усе під `/demo`, поля `Me.stand_admin`, `user.kind`, значення `via` крім `sso` й `email_link`. Для фронту вони необов'язкові.
+    На стенді гостям приховують імена й контакти справжніх учасників: у відповідях замість них — «Учасник стенду». У продукті цього немає.
+
+    ## Адреси екранів
+    Бекенд вставляє адреси інтерфейсу в листи й `link_path` сповіщень. Використовуються: `/`, `/today`, `/bookings/{id}`, `/tasks`, `/tasks?request={id}`, `/rooms/{код залу}`, `/rooms?tab=equipment`; вхід із листа — `/t/{token}?next=<адреса>`.
+
+    ## Версії й сумісність
+    Версія — `info.version`, її віддає й заголовок `X-Contract-Version` кожної відповіді. Зміни — `api/CHANGELOG.md`.
+    Сумісні зміни: нова операція, нове необов'язкове поле запиту, нове поле відповіді, ширша межа. Фронт має ігнорувати незнайомі поля відповіді й незнайомі коди помилок (показувати `message`).
+    Несумісні: прибрати чи перейменувати поле або операцію, зробити поле обов'язковим, звузити межу, змінити зміст значення чи порядок переліку, додати значення до переліку статусів. Для них — нова старша версія і погодження з фронтом.
+
+    ## Поза переліком операцій
+    `GET /healthz` (поза `/api`) — стан: 200, коли відповідає база; `problems` називає те, що працює погано (`jobs`, `mail`, `backup`). `GET /api/openapi.yaml` — цей файл.
+    Кожна відповідь має `X-Request-Id`; у помилці 500 той самий номер стоїть у тексті, щоб його можна було назвати підтримці.
+    Відповіді API не кешувати: `Cache-Control: no-store`.
+x-timed-rules:
+  - { rule: 'Захід минув', when: 'кінець останнього дня', effect: 'confirmed → completed; ненадіслані запити службам скасовуються' }
+  - { rule: 'Заявку не розглянули', when: 'pending і почався перший день; tentative і минув останній', effect: '→ rejected з причиною, сповіщення замовнику й адміністраторам' }
+  - { rule: 'Запит службі', when: 'scheduled_send_at (lead_working_days служби до заходу)', effect: 'planned → sent, лист службі; лише для confirmed' }
+  - { rule: 'Служба мовчить', when: 'accept_due_at: accept_sla_working_hours, але не пізніше ніж accept_before_event_hours до заходу', effect: 'escalated, сповіщення адміністраторам' }
+  - { rule: 'Служба не закрила запит', when: 'done_reminder_hours після заходу', effect: 'одне сповіщення адміністраторам на захід' }
+  - { rule: 'Резерв спливає', when: 'hold_reminder_days_before до hold_until', effect: 'сповіщення адміністраторам' }
+  - { rule: 'Резерв сплив', when: 'hold_until', effect: 'needs_review = true, сповіщення; статус лишається tentative' }
+  - { rule: 'Відповідь прострочено', when: 'respond_by (admin_response_working_hours від подання)', effect: 'сповіщення адміністраторам, раз' }
+  - { rule: 'Останній день для змін', when: 'за добу до найближчого change_deadline', effect: 'сповіщення замовнику, раз на заявку' }
+  - { rule: 'Запит на зміну', when: 'заявку закрито або захід минув', effect: 'pending → rejected' }
+  - { rule: 'Доручення заступнику', when: 'valid_from, valid_to', effect: 'дозволи заступника починають і перестають діяти; за добу до кожного — сповіщення обом' }
+  - { rule: 'Строки зберігання', when: 'keep_notifications_days, keep_audit_days, keep_personal_days', effect: 'сповіщення й журнал видаляються; із заявок прибираються контакти й коментарі' }
 x-roles:
   admin:
     description: 'Адміністратор: усі дозволи'
     permissions: [booking.view.all, booking.view.own_company, booking.create.any, booking.create.own_company, booking.approve, booking.tentative, booking.cancel.any, booking.cancel.own_company, booking.change_request, booking.auto_confirm_always, service.view.all, service.view.own_type, service.update.own_type, service.manage, equipment.update_status, rooms.manage, settings.manage, users.manage, approval_rules.manage, delegation.manage, reports.view, reports.export, audit.view]
   admin_deputy:
     description: 'Заступник — лише під час чинного доручення (delegations); поза ним — набір academy_staff'
-    permissions: [booking.view.all, booking.create.any, booking.approve, booking.tentative, booking.cancel.any, booking.auto_confirm_always, service.view.all, service.manage, equipment.update_status, reports.view, reports.export, audit.view]
+    permissions: [booking.view.all, booking.create.any, booking.approve, booking.tentative, booking.cancel.any, booking.auto_confirm_always, service.view.all, service.manage, equipment.update_status, rooms.manage, reports.view, reports.export, audit.view]
   academy_staff:
     description: 'Фахівець Академії'
     permissions: [booking.view.all, booking.create.own_company, booking.cancel.own_company, booking.change_request, service.view.all]
@@ -105,6 +156,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         default: { $ref: '#/components/responses/Unexpected' }
   /auth/invite:
     post:
@@ -122,6 +174,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         default: { $ref: '#/components/responses/Unexpected' }
   /auth/link:
     post:
@@ -139,6 +192,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         default: { $ref: '#/components/responses/Unexpected' }
   /auth/role:
     post:
@@ -157,6 +211,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         default: { $ref: '#/components/responses/Unexpected' }
   /auth/logout:
     post:
@@ -184,9 +239,9 @@ paths:
     post:
       operationId: createCompany
       tags: [reference]
-      summary: Новий зовнішній клієнт (ключовий або інший). Право settings.manage
-      x-permission: settings.manage
-      x-error-codes: [forbidden]
+      summary: Новий зовнішній клієнт (ключовий або інший). Право booking.create.any — зокрема й заступник
+      x-permission: booking.create.any
+      x-error-codes: [name_required, forbidden]
       requestBody:
         required: true
         content: { application/json: { schema: { allOf: [{ $ref: '#/components/schemas/CompanyInput' }, { required: [name, short_name, segment] }] } } }
@@ -196,6 +251,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         default: { $ref: '#/components/responses/Unexpected' }
   /companies/{company_id}:
     patch:
@@ -203,7 +259,7 @@ paths:
       tags: [reference]
       summary: Змінити клієнта чи бізнес — назви; для зовнішніх — ключовий / інший; is_active = false прибирає з форм. Право settings.manage
       x-permission: settings.manage
-      x-error-codes: [not_external, forbidden, not_found]
+      x-error-codes: [name_required, not_external, forbidden, not_found]
       parameters:
         - { name: company_id, in: path, required: true, schema: { type: string, maxLength: 64 } }
       requestBody:
@@ -216,6 +272,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         default: { $ref: '#/components/responses/Unexpected' }
   /suppliers:
     get:
@@ -238,7 +295,7 @@ paths:
       tags: [services]
       summary: Новий постачальник. Право settings.manage
       x-permission: settings.manage
-      x-error-codes: [bad_service, name_required, forbidden, supplier_email_people_only]
+      x-error-codes: [unknown_service, name_required, forbidden, supplier_email_people_only]
       requestBody:
         required: true
         content: { application/json: { schema: { allOf: [{ $ref: '#/components/schemas/SupplierInput' }, { required: [service_code, name] }] } } }
@@ -248,12 +305,14 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         default: { $ref: '#/components/responses/Unexpected' }
   /suppliers/{supplier_id}:
     patch:
       operationId: updateSupplier
       tags: [services]
       summary: Змінити постачальника; is_active = false прибирає зі списку вибору. Право settings.manage
+      description: 'service_code не змінюється: службу постачальника задають під час створення, у зміні поле ігнорується'
       x-permission: settings.manage
       x-error-codes: [name_required, forbidden, supplier_email_people_only, not_found]
       parameters:
@@ -268,6 +327,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         default: { $ref: '#/components/responses/Unexpected' }
   /service-items:
     post:
@@ -275,7 +335,7 @@ paths:
       tags: [reference]
       summary: Нова позиція каталогу послуг (канцтовари, кейтеринг тощо). Право settings.manage
       x-permission: settings.manage
-      x-error-codes: [service_type_unknown, forbidden]
+      x-error-codes: [unknown_service, name_required, forbidden]
       requestBody:
         required: true
         content: { application/json: { schema: { allOf: [{ $ref: '#/components/schemas/ServiceItemInput' }, { required: [service_code, name, unit] }] } } }
@@ -285,14 +345,16 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         default: { $ref: '#/components/responses/Unexpected' }
   /service-items/{item_id}:
     patch:
       operationId: updateServiceItem
       tags: [reference]
       summary: Змінити позицію каталогу; is_active = false прибирає її з форми, наявні заявки не зачіпає. Право settings.manage
+      description: 'service_code не змінюється: у зміні поле ігнорується'
       x-permission: settings.manage
-      x-error-codes: [forbidden, not_found]
+      x-error-codes: [name_required, forbidden, not_found]
       parameters:
         - { name: item_id, in: path, required: true, schema: { type: string, maxLength: 64 } }
       requestBody:
@@ -305,6 +367,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         default: { $ref: '#/components/responses/Unexpected' }
   /meals:
     get:
@@ -334,11 +397,152 @@ paths:
         - { name: q, in: query, schema: { type: string, maxLength: 200 } }
         - { name: company_id, in: query, schema: { type: string, maxLength: 64 } }
         - { name: role, in: query, schema: { $ref: '#/components/schemas/Role' } }
+        - { name: include_inactive, in: query, description: 'Разом із вимкненими — лише з users.manage', schema: { type: boolean } }
       responses:
         '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/UserBrief' } } } } }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        default: { $ref: '#/components/responses/Unexpected' }
+    post:
+      operationId: createUser
+      tags: [admin]
+      summary: 'Додати людину: ролі, бізнес, служби'
+      description: 'У продукті люди приходять із SSO, а тут призначають ролі. Учасників демо-стенду додають у розділі demo'
+      x-permission: users.manage
+      x-error-codes: [name_required, company_not_found, unknown_service, forbidden, user_email_people_only, email_taken]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { allOf: [{ $ref: '#/components/schemas/UserInput' }, { type: object, required: [full_name, email, roles], properties: { full_name: { type: string, minLength: 2, maxLength: 160 }, email: { type: string, format: email, maxLength: 160 }, roles: { type: array, minItems: 1, maxItems: 10, items: { $ref: '#/components/schemas/Role' } } } }] } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/UserBrief' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        default: { $ref: '#/components/responses/Unexpected' }
+  /users/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    patch:
+      operationId: updateUser
+      tags: [admin]
+      summary: 'Змінити людину: ролі, служби, вимкнути доступ'
+      x-permission: users.manage
+      x-access: 'roles і service_type_codes замінюють попередній перелік цілком. Відібрана роль і вимкнений доступ закривають відкриті сесії одразу'
+      x-error-codes: [nothing_to_change, name_required, company_not_found, unknown_service, forbidden, user_email_people_only, not_found, email_taken, last_admin]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/UserInput' } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/UserBrief' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        default: { $ref: '#/components/responses/Unexpected' }
+  /service-types/{code}:
+    parameters: [{ name: code, in: path, required: true, schema: { type: string, maxLength: 40 } }]
+    patch:
+      operationId: updateServiceType
+      tags: [admin]
+      summary: 'Строки служби: за скільки робочих днів іде запит і скільки чекаємо відповіді'
+      x-permission: settings.manage
+      x-access: 'Діє для нових запитів; уже створені зберігають свій строк'
+      x-error-codes: [forbidden, not_found]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, properties: { lead_working_days: { type: integer, minimum: 0, maximum: 30 }, accept_sla_working_hours: { type: integer, minimum: 1, maximum: 80 } } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/ServiceType' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        default: { $ref: '#/components/responses/Unexpected' }
+  /event-formats:
+    get:
+      operationId: listEventFormats
+      tags: [admin]
+      summary: Формати заходів разом із вимкненими
+      x-permission: settings.manage
+      x-error-codes: [forbidden]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/EventFormat' } } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        default: { $ref: '#/components/responses/Unexpected' }
+    put:
+      operationId: updateEventFormats
+      tags: [admin]
+      summary: Замінити перелік форматів заходів
+      description: 'Порядок у переліку — порядок у формі. Формат, якого немає в переліку, вимикається; назва в наявних заявках лишається'
+      x-permission: settings.manage
+      x-error-codes: [name_required, name_repeated, forbidden, not_found]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, minItems: 1, maxItems: 50, items: { type: object, required: [name], properties: { id: { type: [string, 'null'], maxLength: 64 }, name: { type: string, minLength: 1, maxLength: 100 }, is_active: { type: boolean } } } } } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/EventFormat' } } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        default: { $ref: '#/components/responses/Unexpected' }
+  /calendar-days:
+    get:
+      operationId: listCalendarDays
+      tags: [reference]
+      summary: 'Робочий календар: свята й перенесені робочі дні року'
+      description: 'Лише винятки. Решта днів: понеділок — п''ятниця робочі, субота й неділя — вихідні'
+      x-permission: signed_in
+      parameters:
+        - { name: year, in: query, description: 'За замовчуванням — цей рік', schema: { type: integer, minimum: 2000, maximum: 2100 } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/CalendarDay' } } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Unexpected' }
+  /calendar-days/{date}:
+    parameters: [{ name: date, in: path, required: true, schema: { type: string, format: date } }]
+    put:
+      operationId: setCalendarDay
+      tags: [admin]
+      summary: Позначити день вихідним або робочим
+      x-permission: settings.manage
+      x-access: 'Змінює строки, що рахуються після цього: відповіді, резерви, нові запити службам. Уже призначені дати не перераховуються'
+      x-error-codes: [bad_date, date_out_of_range, forbidden]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [is_working], properties: { is_working: { type: boolean }, name: { type: [string, 'null'], maxLength: 100 } } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/CalendarDay' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        default: { $ref: '#/components/responses/Unexpected' }
+    delete:
+      operationId: deleteCalendarDay
+      tags: [admin]
+      summary: 'Прибрати виняток: день знову як звичайний'
+      x-permission: settings.manage
+      x-error-codes: [forbidden, not_found]
+      responses:
+        '204': { description: Видалено }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         default: { $ref: '#/components/responses/Unexpected' }
 
   # ---------------- rooms ----------------
@@ -374,7 +578,7 @@ paths:
       tags: [rooms]
       summary: Змінити аудиторію — обслуговування, буфери, опис, ліміт паралельних заходів
       x-permission: rooms.manage
-      x-error-codes: [nothing_to_change, forbidden, not_found]
+      x-error-codes: [nothing_to_change, bad_range, forbidden, not_found]
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: '#/components/schemas/RoomPatch' } } }
@@ -385,6 +589,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         default: { $ref: '#/components/responses/Unexpected' }
   /equipment:
     get:
@@ -406,6 +611,7 @@ paths:
       operationId: updateEquipmentStatus
       tags: [rooms]
       summary: Змінити стан обладнання
+      description: 'status_until — дата; відповідь повертає 18:00 цього дня за Києвом'
       x-permission: equipment.update_status | rooms.manage
       x-error-codes: [forbidden, not_found]
       requestBody:
@@ -426,6 +632,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         default: { $ref: '#/components/responses/Unexpected' }
   /issues:
     get:
@@ -460,6 +667,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         default: { $ref: '#/components/responses/Unexpected' }
 
   # ---------------- availability & calendar ----------------
@@ -470,7 +678,7 @@ paths:
       summary: Перевірити зал і час до збереження — конфлікти, попередження, альтернативи, що буде після надсилання
       x-permission: signed_in
       x-access: 'Конфлікт з іншим заходом для booking.auto_confirm_always — block, для решти — warn з resolvable = true: його розв''яже адміністратор'
-      x-error-codes: [bad_date, date_out_of_range, slot_too_long]
+      x-error-codes: [bad_date, date_out_of_range, slot_too_long, end_before_start]
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: '#/components/schemas/CheckInput' } } }
@@ -479,6 +687,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         default: { $ref: '#/components/responses/Unexpected' }
   /placement:
     get:
@@ -504,7 +713,7 @@ paths:
       summary: Перенести вибрані заходи в запропоновані зали (кожна заявка змінюється звичайним шляхом — з журналом і листом замовнику)
       x-permission: booking.approve
       x-access: 'З approve = true заявки, які й після перенесення погодити не можна, лишаються на погодженні й приходять у still_pending: це не помилка'
-      x-error-codes: [room_not_found, bad_date, date_out_of_range, slot_too_long, forbidden, not_found, conflict, invalid_state]
+      x-error-codes: [room_not_found, bad_date, date_out_of_range, slot_too_long, end_before_start, forbidden, not_found, conflict, invalid_state, consent_required]
       requestBody:
         required: true
         content:
@@ -513,7 +722,7 @@ paths:
               type: object
               required: [moves]
               properties:
-                moves: { type: array, minItems: 1, maxItems: 100, items: { type: object, required: [slot_id, room_id], properties: { slot_id: { type: string, maxLength: 64 }, room_id: { type: string, maxLength: 64 }, date: { type: [string, 'null'], format: date, description: 'Перенести на той самий час цього дня (варіант для тих, хто не вміщається)' } } } }
+                moves: { type: array, minItems: 1, maxItems: 100, items: { type: object, required: [slot_id, room_id], properties: { slot_id: { type: string, maxLength: 64 }, room_id: { type: string, maxLength: 64 }, date: { type: [string, 'null'], format: date, description: 'Перенести на той самий час цього дня (варіант для тих, хто не вміщається)' }, consent: { type: boolean, description: 'Замовник погодженого заходу згоден на перенесення. Без позначки — 409 consent_required (налаштування placement_consent_required)' } } } }
                 approve: { type: boolean, description: 'Одразу погодити заявки на погодженні, що після перенесення стали без конфлікту' }
       responses:
         '200':
@@ -533,6 +742,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         default: { $ref: '#/components/responses/Unexpected' }
   /calendar:
     get:
@@ -572,6 +782,7 @@ paths:
         - { name: q, in: query, schema: { type: string, maxLength: 200 } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
         - { name: offset, in: query, schema: { type: integer, minimum: 0, maximum: 1000000, default: 0 } }
+      x-error-codes: [bad_range]
       responses:
         '200':
           description: OK
@@ -592,7 +803,7 @@ paths:
       summary: Створити чернетку
       x-permission: booking.create.any | booking.create.own_company
       x-access: 'Без booking.create.any — лише внутрішній захід свого бізнесу'
-      x-error-codes: [title_required, company_required, company_not_found, company_kind_mismatch, responsible_not_found, room_not_found, bad_date, date_out_of_range, slot_too_long, external_admin_only, own_company_only, forbidden, already_created]
+      x-error-codes: [unknown_equipment, unknown_zone, unknown_layout, title_required, company_required, company_not_found, company_kind_mismatch, responsible_not_found, bad_contact, room_not_found, bad_date, date_out_of_range, slot_too_long, end_before_start, external_admin_only, own_company_only, forbidden, already_created]
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: '#/components/schemas/BookingInput' } } }
@@ -603,6 +814,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/Conflict' }
         '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         default: { $ref: '#/components/responses/Unexpected' }
   /bookings/{id}:
     parameters: [{ $ref: '#/components/parameters/Id' }]
@@ -625,7 +837,7 @@ paths:
       summary: Змінити заявку. Замовник у підтвердженій змінює лише назву, примітки, відповідального; решта — через запит на зміну
       x-permission: booking.approve | booking.create.own_company
       x-access: 'Без booking.approve — автор або свій бізнес; у погодженій заявці й резерві — лише title, notes, responsible, dietary_notes, layout_note, event_format, room_keep'
-      x-error-codes: [title_required, company_required, company_not_found, company_kind_mismatch, responsible_not_found, room_not_found, bad_date, date_out_of_range, slot_too_long, external_admin_only, own_company_only, forbidden, not_found, invalid_state, stale_version, change_request_required, conflict, warnings_not_acknowledged]
+      x-error-codes: [unknown_equipment, unknown_zone, unknown_layout, title_required, company_required, company_not_found, company_kind_mismatch, responsible_not_found, bad_contact, room_not_found, bad_date, date_out_of_range, slot_too_long, end_before_start, external_admin_only, own_company_only, forbidden, not_found, invalid_state, stale_version, change_request_required, conflict, warnings_not_acknowledged]
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: '#/components/schemas/BookingPatch' } } }
@@ -637,6 +849,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         default: { $ref: '#/components/responses/Unexpected' }
   /bookings/{id}/submit:
     parameters: [{ $ref: '#/components/parameters/Id' }]
@@ -664,6 +877,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         default: { $ref: '#/components/responses/Unexpected' }
   /bookings/{id}/approve:
     parameters: [{ $ref: '#/components/parameters/Id' }]
@@ -683,6 +897,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         default: { $ref: '#/components/responses/Unexpected' }
   /bookings/{id}/reject:
     parameters: [{ $ref: '#/components/parameters/Id' }]
@@ -703,6 +918,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         default: { $ref: '#/components/responses/Unexpected' }
   /bookings/{id}/hold:
     parameters: [{ $ref: '#/components/parameters/Id' }]
@@ -710,8 +926,9 @@ paths:
       operationId: holdBooking
       tags: [bookings]
       summary: Перевести в резерв до дати (за замовчуванням — 5 робочих днів)
+      description: 'Резерв діє не довше, ніж до початку заходу: пізніша дата скорочується до нього'
       x-permission: booking.tentative
-      x-error-codes: [bad_date, date_out_of_range, forbidden, not_found, invalid_state, stale_version, conflict]
+      x-error-codes: [bad_date, date_out_of_range, hold_in_past, forbidden, not_found, invalid_state, stale_version, conflict]
       requestBody:
         content: { application/json: { schema: { type: object, properties: { hold_until: { type: [string, 'null'], format: date-time }, version: { $ref: '#/components/schemas/SeenVersion' } } } } }
       responses:
@@ -722,6 +939,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         default: { $ref: '#/components/responses/Unexpected' }
   /bookings/{id}/extend-hold:
     parameters: [{ $ref: '#/components/parameters/Id' }]
@@ -729,6 +947,7 @@ paths:
       operationId: extendHold
       tags: [bookings]
       summary: Продовжити резерв (на 3 робочі дні)
+      description: 'Повтор продовжує ще раз'
       x-permission: booking.tentative
       x-error-codes: [forbidden, not_found, invalid_state]
       responses:
@@ -759,6 +978,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         default: { $ref: '#/components/responses/Unexpected' }
   /bookings/{id}/copy:
     parameters: [{ $ref: '#/components/parameters/Id' }]
@@ -766,15 +986,60 @@ paths:
       operationId: copyBooking
       tags: [bookings]
       summary: Нова чернетка з тими самими параметрами, без дат
+      description: 'Повтор створює ще одну чернетку: ключа повтору немає, фронт блокує кнопку до відповіді'
       x-permission: booking.create.any | booking.create.own_company
       x-access: 'Заявка має бути видимою людині; без booking.create.any копія — від свого бізнесу'
-      x-error-codes: [company_required, company_not_found, company_kind_mismatch, responsible_not_found, forbidden, external_admin_only, own_company_only, not_found]
+      x-error-codes: [company_required, company_not_found, company_kind_mismatch, responsible_not_found, bad_contact, forbidden, external_admin_only, own_company_only, not_found]
       responses:
         '201': { description: Створено, content: { application/json: { schema: { $ref: '#/components/schemas/BookingDetail' } } } }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Unexpected' }
+  /bookings/{id}/repeat:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      operationId: repeatBooking
+      tags: [bookings]
+      summary: Повторити захід в інші дні — окрема заявка на кожну дату
+      x-permission: booking.create.any | booking.create.own_company
+      x-access: 'Без booking.create.any — лише свої й свого бізнесу'
+      x-error-codes: [bad_date, date_out_of_range, slot_too_long, end_before_start, forbidden, own_company_only, external_admin_only, not_found, invalid_state]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [dates], properties: { dates: { type: array, minItems: 1, maxItems: 26, description: Перші дні повторів, items: { type: string, format: date } }, preview: { type: boolean, description: 'Лише перевірити зали й час, нічого не створювати' }, submit: { type: boolean, description: 'Одразу надіслати ті, що без блокувань; решта лишається чернетками' } } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, required: [results], properties: { results: { type: array, items: { $ref: '#/components/schemas/RepeatResult' } } } } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        default: { $ref: '#/components/responses/Unexpected' }
+  /bookings/{id}/outcome:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    put:
+      operationId: recordOutcome
+      tags: [bookings]
+      summary: 'Записати, як захід пройшов насправді: відбувся чи ні, фактичний час (ТЗ 2.5.4)'
+      x-permission: booking.approve
+      x-access: 'Погоджена або проведена заявка, лише дні, що вже почалися. План не змінюється; повторний запис замінює попередній'
+      x-error-codes: [bad_range, date_out_of_range, forbidden, not_found, invalid_state, stale_version]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [slots], properties: { slots: { type: array, minItems: 1, maxItems: 30, items: { type: object, required: [slot_id, outcome], properties: { slot_id: { type: string, maxLength: 64 }, outcome: { type: string, enum: [held, not_held] }, actual_start_at: { type: [string, 'null'], format: date-time }, actual_end_at: { type: [string, 'null'], format: date-time } } } }, note: { type: [string, 'null'], maxLength: 2000 }, version: { $ref: '#/components/schemas/SeenVersion' } } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/BookingDetail' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         default: { $ref: '#/components/responses/Unexpected' }
   /bookings/{id}/change-requests:
     parameters: [{ $ref: '#/components/parameters/Id' }]
@@ -784,7 +1049,7 @@ paths:
       summary: Запит замовника на зміну підтвердженого бронювання
       x-permission: booking.change_request | booking.approve
       x-access: 'Без booking.approve — автор або свій бізнес'
-      x-error-codes: [room_not_found, bad_date, date_out_of_range, slot_too_long, forbidden, external_admin_only, own_company_only, not_found, invalid_state, stale_version, conflict]
+      x-error-codes: [unknown_equipment, unknown_zone, unknown_layout, bad_contact, room_not_found, bad_date, date_out_of_range, slot_too_long, end_before_start, forbidden, external_admin_only, own_company_only, not_found, invalid_state, stale_version, conflict]
       requestBody:
         required: true
         content:
@@ -804,6 +1069,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         default: { $ref: '#/components/responses/Unexpected' }
   /change-requests/{id}/decision:
     parameters: [{ $ref: '#/components/parameters/Id' }]
@@ -812,7 +1078,7 @@ paths:
       tags: [bookings]
       summary: Погодити або відхилити запит на зміну
       x-permission: booking.approve
-      x-error-codes: [title_required, company_not_found, company_kind_mismatch, responsible_not_found, room_not_found, bad_date, date_out_of_range, slot_too_long, forbidden, not_found, invalid_state, stale_version, conflict, warnings_not_acknowledged]
+      x-error-codes: [title_required, company_not_found, company_kind_mismatch, responsible_not_found, bad_contact, room_not_found, bad_date, date_out_of_range, slot_too_long, end_before_start, forbidden, not_found, invalid_state, stale_version, conflict, warnings_not_acknowledged]
       requestBody:
         required: true
         content: { application/json: { schema: { type: object, required: [approve], properties: { approve: { type: boolean }, note: { type: [string, 'null'], maxLength: 2000 }, version: { $ref: '#/components/schemas/SeenVersion' }, acknowledge_warnings: { type: boolean, description: 'Погодити попри попередження. Без цього зміна з попередженнями — 409 зі списком у details.violations' } } } } }
@@ -824,6 +1090,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         default: { $ref: '#/components/responses/Unexpected' }
   /bookings/{id}/service-requests:
     parameters: [{ $ref: '#/components/parameters/Id' }]
@@ -852,6 +1119,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         default: { $ref: '#/components/responses/Unexpected' }
 
   # ---------------- services ----------------
@@ -860,17 +1128,19 @@ paths:
       operationId: listTasks
       tags: [services]
       summary: «Мої завдання» — запити своєї служби (адміністратор бачить усі)
-      description: 'Порядок: спершу надіслані, далі з проблемою, прийняті, решта; усередині — за датою заходу. Не більше 300 записів, ознаки обрізання немає: для довших періодів звужувати from і to'
+      description: 'Порядок: спершу надіслані, далі з проблемою, прийняті, решта; усередині — за датою заходу. закриті — від найсвіжіших. total — скільки всього за фільтром. from і to — дні за Києвом, включно, за першим днем заходу. Багатоденний захід, що почався раніше from, не потрапляє'
       x-permission: service.view.own_type | service.view.all
       x-access: 'З service.view.own_type — лише запити своїх служб (Me.user.service_type_codes) і без статусу planned'
-      x-error-codes: [forbidden]
+      x-error-codes: [bad_range, forbidden]
       parameters:
         - { name: status, in: query, description: Через кому, schema: { type: string, maxLength: 200 } }
         - { name: from, in: query, schema: { type: string, format: date } }
         - { name: to, in: query, schema: { type: string, format: date } }
         - { name: service_code, in: query, schema: { type: string, maxLength: 40 } }
+        - { name: limit, in: query, description: 0 — лише total, schema: { type: integer, minimum: 0, maximum: 500, default: 100 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, maximum: 1000000, default: 0 } }
       responses:
-        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Task' } } } } }
+        '200': { description: OK, content: { application/json: { schema: { type: object, required: [items, total], properties: { items: { type: array, items: { $ref: '#/components/schemas/Task' } }, total: { type: integer } } } } } }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -881,6 +1151,7 @@ paths:
       operationId: acceptTask
       tags: [services]
       summary: Прийняти запит (або прийняти зміни)
+      description: 'Повтор — 409 invalid_state: запит уже прийнято'
       x-permission: service.update.own_type | service.manage
       x-access: 'З service.update.own_type — лише своя служба; завдання чужої служби — 404'
       x-error-codes: [forbidden, not_found, invalid_state]
@@ -899,7 +1170,7 @@ paths:
       tags: [services]
       summary: Позначити виконаним
       x-permission: service.update.own_type | service.manage
-      x-access: 'З service.update.own_type — лише своя служба; завдання чужої служби — 404. Закрити можна з дня заходу'
+      x-access: 'З service.update.own_type — лише своя служба; завдання чужої служби — 404. Закрити можна з останнього дня заходу'
       x-error-codes: [forbidden, not_found, invalid_state]
       requestBody:
         content: { application/json: { schema: { type: object, properties: { comment: { type: [string, 'null'], maxLength: 2000 } } } } }
@@ -911,6 +1182,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         default: { $ref: '#/components/responses/Unexpected' }
   /tasks/{id}/problem:
     parameters: [{ $ref: '#/components/parameters/Id' }]
@@ -932,13 +1204,32 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        default: { $ref: '#/components/responses/Unexpected' }
+  /tasks/{id}/reopen:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      operationId: reopenTask
+      tags: [services]
+      summary: 'Повернути в роботу: «Виконано» натиснули помилково'
+      x-permission: service.update.own_type | service.manage
+      x-access: 'З service.update.own_type — лише своя служба; завдання чужої служби — 404'
+      x-error-codes: [forbidden, not_found, invalid_state]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Task' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
         default: { $ref: '#/components/responses/Unexpected' }
   /service-requests/{id}/send:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:
       operationId: sendServiceRequestNow
       tags: [services]
-      summary: Надіслати запланований запит службі зараз
+      summary: Надіслати запланований запит службі зараз або нагадати про надісланий
+      description: 'planned — надсилає; sent — нагадує службі й починає строк відповіді заново. Замовлення в постачальника так не нагадати: 409'
       x-permission: service.manage
       x-error-codes: [forbidden, not_found, invalid_state]
       responses:
@@ -986,6 +1277,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         default: { $ref: '#/components/responses/Unexpected' }
   /service-requests/{id}/cancel:
     parameters: [{ $ref: '#/components/parameters/Id' }]
@@ -993,6 +1285,7 @@ paths:
       operationId: cancelServiceRequest
       tags: [services]
       summary: Скасувати запит службі
+      description: 'Повтор — 409 invalid_state'
       x-permission: service.manage
       x-error-codes: [forbidden, not_found]
       requestBody:
@@ -1004,6 +1297,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         default: { $ref: '#/components/responses/Unexpected' }
 
   # ---------------- today & notifications ----------------
@@ -1058,6 +1352,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         default: { $ref: '#/components/responses/Unexpected' }
 
   # ---------------- admin ----------------
@@ -1088,6 +1383,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         default: { $ref: '#/components/responses/Unexpected' }
   /approval-rules/{id}:
     parameters: [{ $ref: '#/components/parameters/Id' }]
@@ -1107,6 +1403,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         default: { $ref: '#/components/responses/Unexpected' }
     delete:
       operationId: deleteApprovalRule
@@ -1157,6 +1454,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         default: { $ref: '#/components/responses/Unexpected' }
   /delegations/{id}/revoke:
     parameters: [{ $ref: '#/components/parameters/Id' }]
@@ -1199,6 +1497,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         default: { $ref: '#/components/responses/Unexpected' }
   /audit:
     get:
@@ -1207,7 +1506,7 @@ paths:
       summary: Журнал змін — хто, що, коли, від чийого імені
       description: 'Порядок: новіші спершу. from і to — дні за Києвом, включно'
       x-permission: audit.view
-      x-error-codes: [forbidden]
+      x-error-codes: [bad_range, forbidden]
       parameters:
         - { name: entity_type, in: query, schema: { type: string, maxLength: 40 } }
         - { name: entity_id, in: query, schema: { type: string, maxLength: 64 } }
@@ -1308,6 +1607,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
         '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         '429': { $ref: '#/components/responses/TooMany' }
         default: { $ref: '#/components/responses/Unexpected' }
 
@@ -1347,7 +1647,7 @@ paths:
       tags: [demo]
       summary: Додати учасника
       x-permission: stand_admin
-      x-error-codes: [stand_admin_only]
+      x-error-codes: [name_required, unknown_service, stand_admin_only]
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: '#/components/schemas/ParticipantInput' } } }
@@ -1357,6 +1657,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         default: { $ref: '#/components/responses/Unexpected' }
   /demo/participants/{id}:
     parameters: [{ $ref: '#/components/parameters/Id' }]
@@ -1365,7 +1666,7 @@ paths:
       tags: [demo]
       summary: Змінити ролі, бізнес, службу або вимкнути учасника
       x-permission: stand_admin
-      x-error-codes: [stand_admin_only, not_found]
+      x-error-codes: [name_required, unknown_service, stand_admin_only, not_found]
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: '#/components/schemas/ParticipantPatch' } } }
@@ -1376,6 +1677,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         default: { $ref: '#/components/responses/Unexpected' }
   /demo/participants/{id}/invite:
     parameters: [{ $ref: '#/components/parameters/Id' }]
@@ -1399,6 +1701,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         default: { $ref: '#/components/responses/Unexpected' }
   /demo/outbox:
     get:
@@ -1433,6 +1736,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         default: { $ref: '#/components/responses/Unexpected' }
   /demo/test-mail:
     post:
@@ -1452,6 +1756,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         default: { $ref: '#/components/responses/Unexpected' }
   /demo/reset:
     post:
@@ -1480,6 +1785,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         default: { $ref: '#/components/responses/Unexpected' }
   /demo/backups:
     get:
@@ -1505,14 +1811,14 @@ paths:
       x-permission: stand_admin
       x-error-codes: [stand_admin_only]
       responses:
-        '200': { description: OK, content: { application/json: { schema: { type: object } } } }
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { jobs: { type: object, additionalProperties: { type: integer }, description: 'Скільки разів спрацювало кожне правило' }, mail: { type: object, additionalProperties: { type: integer }, description: 'sent, failed, deferred' } } } } } }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         default: { $ref: '#/components/responses/Unexpected' }
 
 components:
   securitySchemes:
-    session: { type: apiKey, in: cookie, name: ab_session, description: Сесія (HttpOnly, Secure, SameSite=Lax). У продукті — SSO ДТЕК }
+    session: { type: apiKey, in: cookie, name: ab_session, description: 'Сесія (HttpOnly, SameSite=Lax; Secure — коли сервіс відкрито через https). У продукті — SSO ДТЕК, розділ «Вхід у продукті»' }
   parameters:
     Id: { name: id, in: path, required: true, schema: { type: string, maxLength: 64 } }
     FromDateTime: { name: from, in: query, required: true, schema: { type: string, format: date-time } }
@@ -1523,6 +1829,7 @@ components:
     Forbidden: { description: 'Недостатньо прав', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
     NotFound: { description: 'Запису немає або людина не має його бачити', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
     Conflict: { description: 'Дію не дозволяють правила, непідтверджені попередження або стан запису', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    UnsupportedMediaType: { description: 'Тіло запиту — не application/json', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
     TooLarge: { description: 'Тіло запиту понад 128 КБ', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
     TooMany: { description: 'Забагато запитів. Повторити пізніше', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
     Unexpected: { description: 'Інша помилка: 500 з кодом internal. Якщо відповів проксі (429, 502, 503), тіла у форматі Error може не бути', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
@@ -1544,6 +1851,7 @@ components:
       enum:
         - validation_error
         - bad_json
+        - unsupported_media_type
         - bad_reference
         - bad_date
         - date_out_of_range
@@ -1560,8 +1868,9 @@ components:
         - reason_required
         - comment_required
         - unknown_service
-        - service_type_unknown
-        - bad_service
+        - unknown_equipment
+        - unknown_zone
+        - unknown_layout
         - name_required
         - supplier_required
         - bad_supplier
@@ -1596,9 +1905,19 @@ components:
         - mailbox_forbidden
         - supplier_email_people_only
         - real_mail_off
+        - hold_in_past
+        - end_before_start
+        - name_repeated
+        - email_taken
+        - last_admin
+        - consent_required
+        - user_email_people_only
+        - cross_site
+        - bad_contact
       x-codes:
         validation_error: { status: 400, on: input, when: 'Запит не проходить схему операції: бракує поля, неправильний тип, перевищено межу. details.errors — які саме поля' }
         bad_json: { status: 400, on: body, when: 'Тіло запиту — не JSON' }
+        unsupported_media_type: { status: 415, on: body, when: 'Content-Type запиту з тілом — не application/json. Так чужа сторінка не надішле форму від імені людини' }
         bad_reference: { status: 400, on: body, when: 'Запасна перевірка: значення посилається на запис, якого немає, або порушує обмеження сховища (наприклад, кінець слоту не пізніше початку)' }
         bad_date: { status: 400, when: 'Такої дати немає' }
         date_out_of_range: { status: 400, when: 'Дата поза дозволеним горизонтом: заходи, резерви й доручення — два роки від сьогодні, звіти — десять' }
@@ -1614,10 +1933,11 @@ components:
         room_not_found: { status: 400, when: 'Залу з таким room_id немає' }
         reason_required: { status: 400, when: 'Не вказано причину: відхилення або скасування надісланої заявки' }
         comment_required: { status: 400, when: 'Виконавець повідомляє про проблему без опису' }
-        unknown_service: { status: 400, when: 'Немає служби з таким service_code (запит службі)' }
-        service_type_unknown: { status: 400, when: 'Немає служби з таким service_code (позиція каталогу)' }
-        bad_service: { status: 400, when: 'Немає служби з таким service_code (постачальник)' }
-        name_required: { status: 400, when: 'Назва постачальника порожня або з самих пробілів' }
+        unknown_service: { status: 400, when: 'Немає служби з таким service_code' }
+        unknown_equipment: { status: 400, when: 'Немає техніки з таким equipment_type_id' }
+        unknown_zone: { status: 400, when: 'Немає зони харчування з таким zone_id' }
+        unknown_layout: { status: 400, when: 'Немає розстановки з таким layout_type' }
+        name_required: { status: 400, when: 'Назва чи ім''я порожні або з самих пробілів' }
         supplier_required: { status: 400, when: 'Замовлення листом без supplier_id' }
         bad_supplier: { status: 400, when: 'Постачальника немає, його вимкнено або він іншої служби' }
         supplier_no_email: { status: 400, when: 'У постачальника не вказано пошту' }
@@ -1646,11 +1966,20 @@ components:
         already_created: { status: 409, when: 'Повтор request_key, коли заявку вже надіслано: details.booking_id — її id' }
         body_too_large: { status: 413, on: body, when: 'Тіло запиту понад 128 КБ' }
         too_many_reports: { status: 429, when: 'З табло про цей зал повідомили тричі за 10 хвилин' }
-        internal: { status: 500, on: any, when: 'Помилка сервера. Подробиці — лише в журналі сервера' }
+        internal: { status: 500, on: any, when: 'Помилка сервера. Подробиці — лише в журналі сервера; у message — номер запиту (той самий, що в X-Request-Id)' }
         stand_admin_only: { status: 403, when: 'Лише демо-стенд: керує ним адміністратор, що увійшов за особистим посиланням' }
         mailbox_forbidden: { status: 403, when: 'Лише демо-стенд: чужі листи в «Скриньці демо»' }
         supplier_email_people_only: { status: 403, when: 'Лише демо-стенд: справжню пошту постачальника вказує тільки учасник стенду' }
         real_mail_off: { status: 409, when: 'Лише демо-стенд: справжні листи вимкнено' }
+        hold_in_past: { status: 400, when: 'Резерв ставлять до дати, що вже минула' }
+        end_before_start: { status: 400, when: 'Кінець дня заходу не пізніше за початок' }
+        name_repeated: { status: 400, when: 'Дві однакові назви в переліку форматів' }
+        email_taken: { status: 409, when: 'Людина з такою поштою вже є' }
+        last_admin: { status: 409, when: 'Дія лишила б систему без адміністратора або людина забирає ці права в себе' }
+        consent_required: { status: 409, when: 'Перенесення погодженого заходу без позначки, що замовник згоден: details.booking_ids' }
+        user_email_people_only: { status: 403, when: 'Лише демо-стенд: тут заводять тільки людей з вигаданою поштою' }
+        cross_site: { status: 403, on: body, when: 'Запит, що змінює дані, надіслала сторінка іншого сайту (Sec-Fetch-Site або Origin). Стосується всіх операцій, крім GET' }
+        bad_contact: { status: 400, when: 'Пошта чи телефон відповідальної особи записані з помилкою' }
     ErrorDetails:
       type: object
       description: Подробиці; яке поле заповнене — залежить від коду
@@ -1659,6 +1988,7 @@ components:
         fields: { type: array, description: 'change_request_required — поля, які змінюються через запит на зміну', items: { type: string } }
         version: { type: integer, description: 'stale_version — нинішня версія заявки' }
         booking_id: { type: string, description: 'already_created — id вже створеної заявки' }
+        booking_ids: { type: array, description: 'consent_required — погоджені заявки без згоди', items: { type: string } }
         errors:
           type: array
           description: 'validation_error — що саме не пройшло перевірку. За path і missingProperty фронт називає поле людині'
@@ -1667,7 +1997,7 @@ components:
             required: [path]
             properties:
               path: { type: string, description: 'Де в запиті: /slots/0/start_at. Для відсутнього поля — об''єкт, у якому його бракує (/ — корінь)' }
-              message: { type: string, description: Технічний текст для розробника, людині не показується }
+              message: { type: string, description: 'Пояснення українською: «не більше 1000», «немає обов''язкового поля title»' }
               params: { type: object, additionalProperties: true, properties: { missingProperty: { type: string, description: Назва обов'язкового поля, якого немає } } }
     Permission:
       type: string
@@ -1699,7 +2029,7 @@ components:
     TokenInput:
       type: object
       required: [token]
-      properties: { token: { type: string, minLength: 10, maxLength: 200 } }
+      properties: { token: { type: string, minLength: 1, maxLength: 200 } }
     Role:
       type: string
       enum: [admin, admin_deputy, academy_staff, customer, provider, viewer]
@@ -1722,7 +2052,7 @@ components:
         roles: { type: array, items: { type: object, required: [role, label], properties: { role: { $ref: '#/components/schemas/Role' }, label: { type: string } } } }
         permissions: { type: array, description: 'Дозволи активної ролі зараз. Для заступника — з урахуванням чинного доручення', items: { $ref: '#/components/schemas/Permission' } }
         on_behalf_of: { type: [object, 'null'], description: Заступник діє за дорученням, properties: { user_id: { type: string }, name: { type: string }, until: { type: string, format: date-time } } }
-        via: { type: string, enum: [invite, guest, email_link, dev] }
+        via: { type: string, enum: [sso, invite, guest, email_link, dev], description: 'Як увійшли. sso — у продукті; invite, guest, dev — лише демо-стенд' }
         stand_admin: { type: boolean, description: Може керувати демо-стендом }
     UserBrief:
       type: object
@@ -1735,12 +2065,54 @@ components:
         position: { type: [string, 'null'] }
         company_id: { type: [string, 'null'] }
         roles: { type: array, items: { $ref: '#/components/schemas/Role' } }
+        service_type_codes: { type: array, items: { type: string } }
+        is_active: { type: boolean }
+        kind: { type: string, enum: [persona, participant], description: 'Лише демо-стенд: participant змінюють у розділі demo' }
+    UserInput:
+      type: object
+      properties:
+        full_name: { type: string, minLength: 2, maxLength: 160 }
+        email: { type: string, format: email, maxLength: 160 }
+        phone: { type: [string, 'null'], maxLength: 40 }
+        position: { type: [string, 'null'], maxLength: 160 }
+        company_id: { type: [string, 'null'], maxLength: 64 }
+        roles: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/Role' } }
+        service_type_codes: { type: array, maxItems: 20, items: { type: string, maxLength: 40 } }
+        is_active: { type: boolean }
+    ServiceType:
+      type: object
+      required: [id, code, name, lead_working_days, accept_sla_working_hours]
+      properties:
+        id: { type: string }
+        code: { type: string, description: 'Сталі коди, на які спирається фронт: tech, furniture, catering, stationery, cleaning, security, after_hours' }
+        name: { type: string }
+        lead_working_days: { type: integer, description: За скільки робочих днів до заходу іде запит }
+        accept_sla_working_hours: { type: integer, description: Скільки робочих годин чекаємо відповіді }
+        is_auto: { type: boolean, description: Запит створюється сам із заявки }
+        has_executor: { type: boolean, description: 'Чи є активна людина, яка отримає запит цієї служби (лише в Reference)' }
+    EventFormat:
+      type: object
+      required: [id, name, is_active]
+      properties: { id: { type: string }, name: { type: string }, is_active: { type: boolean } }
+    CalendarDay:
+      type: object
+      required: [date, is_working]
+      properties: { date: { type: string, format: date }, is_working: { type: boolean }, name: { type: [string, 'null'] } }
+    RepeatResult:
+      type: object
+      required: [date, booking_id, problems]
+      properties:
+        date: { type: string, format: date }
+        booking_id: { type: [string, 'null'], description: null — лише перевірка (preview) }
+        number: { type: [string, 'null'] }
+        status: { type: [string, 'null'] }
+        problems: { type: array, items: { type: object, required: [level, message], properties: { level: { type: string, enum: [block, warn] }, message: { type: string } } } }
     Reference:
       type: object
       required: [companies, service_types, service_items, catering_zones, equipment_types, layouts, cancellation_reasons, event_formats]
       properties:
         companies: { type: array, items: { $ref: '#/components/schemas/Company' } }
-        service_types: { type: array, items: { type: object, properties: { id: { type: string }, code: { type: string }, name: { type: string }, lead_working_days: { type: integer }, accept_sla_working_hours: { type: integer }, is_auto: { type: boolean } } } }
+        service_types: { type: array, items: { $ref: '#/components/schemas/ServiceType' } }
         service_items: { type: array, items: { $ref: '#/components/schemas/ServiceItem' } }
         catering_zones: { type: array, items: { $ref: '#/components/schemas/CateringZone' } }
         equipment_types: { type: array, items: { type: object, properties: { id: { type: string }, name: { type: string }, category: { type: string }, is_critical: { type: boolean }, is_portable: { type: boolean } } } }
@@ -1766,12 +2138,12 @@ components:
               status: { type: string }
               company_short_name: { type: [string, 'null'] }
               participants: { type: integer }
-              start_at: { type: string }
-              end_at: { type: string }
+              start_at: { type: string, format: date-time }
+              end_at: { type: string, format: date-time }
               room_id: { type: [string, 'null'] }
               room_name: { type: string }
               room_keep: { type: boolean }
-              submitted_at: { type: [string, 'null'] }
+              submitted_at: { type: [string, 'null'], format: date-time }
               proposed_room_id: { type: [string, 'null'] }
               kept: { type: boolean, description: 'Лишається на місці за рішенням адміністратора (keep)' }
               pinned: { type: boolean, description: 'Зал обрав адміністратор (pin)' }
@@ -1787,6 +2159,7 @@ components:
               to_room_id: { type: string }
               to_room_name: { type: string }
               reason: { type: string }
+              needs_consent: { type: boolean, description: Захід уже погоджено — спершу домовитися із замовником }
               options: { type: array, description: 'Вільні зали, що вміщують групу (для вибору іншого залу)', items: { type: object, properties: { room_id: { type: string }, room_name: { type: string }, capacity: { type: integer } } } }
         unplaced:
           type: array
@@ -1800,7 +2173,7 @@ components:
               other_days: { type: array, items: { type: object, properties: { date: { type: string }, room_id: { type: string }, room_name: { type: string } } } }
         tight:
           type: array
-          items: { type: object, properties: { room_id: { type: string }, room_name: { type: string }, before_booking_id: { type: string }, after_booking_id: { type: string }, end_at: { type: string }, start_at: { type: string }, gap_min: { type: integer } } }
+          items: { type: object, properties: { room_id: { type: string }, room_name: { type: string }, before_booking_id: { type: string }, after_booking_id: { type: string }, end_at: { type: string, format: date-time }, start_at: { type: string, format: date-time }, gap_min: { type: integer } } }
     Company:
       type: object
       properties:
@@ -1880,8 +2253,8 @@ components:
                         name: { type: string }
                         kind: { type: string, enum: [coffee, lunch] }
                         people: { type: integer }
-                        start_at: { type: string }
-                        end_at: { type: string }
+                        start_at: { type: string, format: date-time }
+                        end_at: { type: string, format: date-time }
     Room:
       type: object
       required: [id, code, name, capacity, kind, status]
@@ -1895,6 +2268,10 @@ components:
         kind: { type: string, enum: [bookable, office, common] }
         status: { type: string, enum: [available, maintenance] }
         maintenance: { type: [object, 'null'], properties: { from: { type: [string, 'null'] }, to: { type: [string, 'null'] }, note: { type: [string, 'null'] } } }
+        affected_events:
+          type: array
+          description: 'Лише з booking.approve: заходи, яким заважає обслуговування цього залу або пов''язаної з ним частини'
+          items: { $ref: '#/components/schemas/RoomConflict' }
         max_parallel: { type: integer }
         buffer_before_min: { type: integer }
         buffer_after_min: { type: integer }
@@ -1904,6 +2281,18 @@ components:
         relations: { type: array, items: { type: object, properties: { kind: { type: string, enum: [part_of, contains, requires, required_by, blocks, near] }, room_id: { type: string }, room_name: { type: string }, note: { type: [string, 'null'] } } } }
         equipment: { type: array, items: { $ref: '#/components/schemas/EquipmentItem' } }
         has_auto_confirm_rule: { type: boolean }
+    RoomConflict:
+      type: object
+      required: [booking_id, number, title, status, room_name, start_at, end_at]
+      properties:
+        booking_id: { type: string }
+        number: { type: string }
+        title: { type: string }
+        status: { type: string }
+        room_name: { type: string }
+        start_at: { type: string, format: date-time }
+        end_at: { type: string, format: date-time }
+        closed_room_name: { type: string, description: 'Який зал закрито (у «Сьогодні»)' }
     RoomPatch:
       type: object
       properties:
@@ -1928,7 +2317,7 @@ components:
         inventory_no: { type: [string, 'null'] }
         status: { $ref: '#/components/schemas/EquipmentStatus' }
         status_note: { type: [string, 'null'] }
-        status_until: { type: [string, 'null'] }
+        status_until: { type: [string, 'null'], format: date-time }
         is_critical: { type: boolean }
     Issue:
       type: object
@@ -1942,7 +2331,7 @@ components:
         source: { type: string, enum: [display, admin, provider, customer] }
         comment: { type: [string, 'null'] }
         status: { type: string, enum: [new, confirmed, rejected, fixed] }
-        created_at: { type: string }
+        created_at: { type: string, format: date-time }
     SlotInput:
       type: object
       required: [start_at, end_at]
@@ -1979,7 +2368,7 @@ components:
         service_item_id: { type: [string, 'null'], maxLength: 64 }
     Responsible:
       type: [object, 'null']
-      description: Або user_id, або name з контактами. Порожньо — автор заявки
+      description: 'Або user_id, або name з контактами. null — автор заявки, хоч би хто її змінював. Лише phone чи email без name у зміні — уточнити контакт того, хто вже записаний'
       properties:
         user_id: { type: [string, 'null'], maxLength: 64 }
         name: { type: string, maxLength: 160 }
@@ -2000,7 +2389,7 @@ components:
         items: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/ItemRequest' } }
         dietary_notes: { type: [string, 'null'], maxLength: 2000 }
         notes: { type: [string, 'null'], maxLength: 2000 }
-        buffer_extension_min: { type: [integer, 'null'], minimum: 0, maximum: 240 }
+        buffer_extension_min: { type: [integer, 'null'], minimum: -240, maximum: 240, description: 'Скільки хвилин додати до підготовки залу. Діє, коли заявку погоджено (погодження заявки погоджує і його). Від''ємне — скоротити; лише з booking.approve' }
         buffer_extension_reason: { type: [string, 'null'], maxLength: 2000 }
         room_keep: { type: boolean, description: 'Бажано зберегти саме цей зал. Без позначки адміністратор може перенести захід в інший зал, щоб розмістити всіх' }
         slots: { type: array, maxItems: 30, description: 'День — не довше трьох діб, дати — у межах двох років від сьогодні', items: { $ref: '#/components/schemas/SlotInput' } }
@@ -2027,7 +2416,7 @@ components:
     BookingPatch:
       allOf:
         - { $ref: '#/components/schemas/BookingFields' }
-        - { type: object, properties: { acknowledge_warnings: { type: boolean }, version: { $ref: '#/components/schemas/SeenVersion' } } }
+        - { type: object, properties: { acknowledge_warnings: { type: boolean }, version: { $ref: '#/components/schemas/SeenVersion' }, change_note: { type: [string, 'null'], maxLength: 2000, description: 'Причина зміни: іде в лист замовнику й у журнал, у заявці не зберігається' } } }
     CheckInput:
       type: object
       required: [slots, participants]
@@ -2039,20 +2428,24 @@ components:
         items: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/ItemRequest' } }
         event_kind: { type: string, enum: [internal, external] }
         exclude_booking_id: { type: [string, 'null'], maxLength: 64, description: При зміні наявної заявки }
+        buffer_extension_min: { type: [integer, 'null'], minimum: -240, maximum: 240, description: 'Як у BookingFields. Для того, хто підтверджує сам, входить у перевірку; для решти означає, що заявка піде на погодження' }
     Violation:
       type: object
       required: [code, level, message]
       properties:
         code:
           type: string
+          enum: [NO_SLOTS, ROOM_NOT_FOUND, END_BEFORE_START, IN_PAST, ROOM_NOT_BOOKABLE, ROOM_MAINTENANCE, SELF_OVERLAP, OVERLAP, RELATED_BUSY, SHARED_LIMIT, SHARED_CAPACITY, SHARED_PARALLEL, REQUIRES_MISSING, CAPACITY_EXCEEDED, LAYOUT_UNAVAILABLE, LAYOUT_CAPACITY, EQUIPMENT_ISSUE, AFTER_HOURS, ROOM_UNASSIGNED, TIGHT_TURNOVER, ALTERNATIVES, SERVICE_ITEM_NOT_FOUND, SERVICE_ITEM_OFF, SERVICE_LATE, MEAL_TIME_REQUIRED, MEAL_ZONE_CAPACITY, MEAL_OVER_CAPACITY, MEAL_CONFLICT, MEAL_ZONE_EVENT, MEAL_OUTSIDE_EVENT, CHANGE_OUTDATED]
           description: |
+            Префікси SERVICE_ і MEAL_ — порушення послуг, решта — часу й залу: за цим фронт веде людину на потрібний крок форми.
             Блокування: NO_SLOTS, ROOM_NOT_FOUND, END_BEFORE_START, IN_PAST, ROOM_NOT_BOOKABLE, ROOM_MAINTENANCE, SELF_OVERLAP, OVERLAP,
             RELATED_BUSY, SHARED_LIMIT, SHARED_CAPACITY, REQUIRES_MISSING, SERVICE_ITEM_NOT_FOUND,
             MEAL_TIME_REQUIRED (кава-паузі чи обіду не вказано час), MEAL_ZONE_CAPACITY (група не вміщується в обрану зону),
             MEAL_CONFLICT (зона харчування зайнята іншою групою з урахуванням розриву; alternatives.times — вільний час).
-            Попередження: SHARED_PARALLEL, CAPACITY_EXCEEDED, LAYOUT_UNAVAILABLE, LAYOUT_CAPACITY, EQUIPMENT_ISSUE, AFTER_HOURS, SERVICE_LATE,
+            Попередження: SHARED_PARALLEL, CAPACITY_EXCEEDED, LAYOUT_UNAVAILABLE, LAYOUT_CAPACITY, EQUIPMENT_ISSUE, AFTER_HOURS, SERVICE_LATE, SERVICE_ITEM_OFF (послугу вимкнули в каталозі),
             MEAL_OVER_CAPACITY, MEAL_ZONE_EVENT (у Дзен-саду інший захід), MEAL_OUTSIDE_EVENT.
             ALTERNATIVES — підказка з вільними варіантами.
+            CHANGE_OUTDATED (warn, лише рішення про запит на зміну) — заявку перенесли вже після запиту.
             ROOM_UNASSIGNED — зал не обрано (у заявці замовника — warn, при погодженні — block).
             TIGHT_TURNOVER (warn) — між цим і сусіднім заходом у залі менше turnover_warn_min: прибирання, переставлення, вчасно звільнити зал.
             Під час подачі замовником OVERLAP, RELATED_BUSY, SHARED_LIMIT, SHARED_CAPACITY, MEAL_CONFLICT стають warn з resolvable = true.
@@ -2062,16 +2455,21 @@ components:
         room_id: { type: string }
         conflict_booking_id: { type: string }
         service_item_id: { type: string, description: 'Для порушень послуг і харчування — до якої позиції' }
+        item_index: { type: integer, description: 'Для харчування: номер у переданому items (та сама послуга може повторюватись у різні дні)' }
         resolvable: { type: boolean, description: 'Конфлікт з іншим заходом, який розв''яже адміністратор: замовник може надіслати заявку (рівень уже warn)' }
         alternatives:
           type: object
           properties:
             rooms: { type: array, items: { type: object, properties: { room_id: { type: string }, name: { type: string }, capacity: { type: integer } } } }
-            times: { type: array, items: { type: object, properties: { start_at: { type: string }, end_at: { type: string } } } }
+            times: { type: array, items: { type: object, properties: { start_at: { type: string, format: date-time }, end_at: { type: string, format: date-time } } } }
     CheckResult:
       type: object
       required: [ok, violations, slots, outcome]
       properties:
+        similar:
+          type: array
+          description: Заходи того самого бізнесу на цей час — підказка від випадкового дубля, не порушення
+          items: { type: object, required: [booking_id, number, title], properties: { booking_id: { type: string }, number: { type: string }, title: { type: string } } }
         ok: { type: boolean }
         violations: { type: array, items: { $ref: '#/components/schemas/Violation' } }
         slots:
@@ -2080,10 +2478,10 @@ components:
             type: object
             properties:
               room_id: { type: [string, 'null'], description: null — зал ще не обрано }
-              start_at: { type: string }
-              end_at: { type: string }
-              blocked_from: { type: string }
-              blocked_to: { type: string }
+              start_at: { type: string, format: date-time }
+              end_at: { type: string, format: date-time }
+              blocked_from: { type: string, format: date-time }
+              blocked_to: { type: string, format: date-time }
               buffer_before_min: { type: integer }
               buffer_after_min: { type: integer }
         after_hours: { type: boolean }
@@ -2092,9 +2490,46 @@ components:
           description: Що станеться після надсилання — для блоку «Що далі»
           properties:
             outcome: { type: string, enum: [confirmed, auto_confirmed, pending] }
-            respond_by: { type: [string, 'null'] }
+            respond_by: { type: [string, 'null'], format: date-time }
             rule_ids: { type: array, items: { type: string } }
-    BookingStatus: { type: string, enum: [draft, pending, tentative, confirmed, completed, rejected, cancelled] }
+    BookingStatus:
+      type: string
+      enum: [draft, pending, tentative, confirmed, completed, rejected, cancelled]
+      x-transitions:
+        - { from: null, to: draft, by: createBooking, who: 'booking.create.any | booking.create.own_company' }
+        - { from: null, to: draft, by: copyBooking, who: 'той самий дозвіл' }
+        - { from: null, to: 'draft | pending | confirmed', by: repeatBooking, who: 'той самий дозвіл', when: 'дата з блокуванням лишається чернеткою, решта — як submitBooking' }
+        - { from: draft, to: pending, by: submitBooking, who: 'автор або його бізнес', when: 'правило «без погодження» не діє, є застереження (без auto_approve_with_warnings), конфлікт або зовнішній клієнт' }
+        - { from: draft, to: confirmed, by: submitBooking, who: 'автор або його бізнес', when: 'діє правило «без погодження» — auto_approved' }
+        - { from: draft, to: confirmed, by: submitBooking, who: booking.auto_confirm_always, when: 'немає блокувань' }
+        - { from: draft, to: tentative, by: submitBooking, who: booking.tentative, when: 'передано hold_until' }
+        - { from: pending, to: confirmed, by: approveBooking, who: booking.approve, when: 'немає блокувань, зал призначено' }
+        - { from: pending, to: confirmed, by: applyPlacement, who: booking.approve, when: 'approve = true і після перенесення немає блокувань' }
+        - { from: pending, to: tentative, by: holdBooking, who: booking.tentative }
+        - { from: 'pending | tentative', to: rejected, by: rejectBooking, who: booking.approve, when: 'є причина' }
+        - { from: 'pending | tentative', to: rejected, by: null, who: система, when: 'час заходу минув без рішення (x-timed-rules)' }
+        - { from: tentative, to: confirmed, by: approveBooking, who: booking.approve }
+        - { from: tentative, to: tentative, by: extendHold, who: booking.tentative, when: 'зсуває hold_until, знімає needs_review' }
+        - { from: 'draft | pending | tentative | confirmed', to: cancelled, by: cancelBooking, who: 'booking.cancel.any; booking.cancel.own_company — свій бізнес', when: 'причина з довідника (для чернетки не потрібна); захід ще не минув' }
+        - { from: confirmed, to: completed, by: null, who: система, when: 'минув кінець останнього дня' }
+    BookingSlot:
+      type: object
+      description: 'Час і зал одного дня. Поля від participants до actual_end_at приходять лише в картці заявки (BookingDetail)'
+      required: [id, room_id, start_at, end_at]
+      properties:
+          id: { type: string }
+          room_id: { type: [string, 'null'] }
+          room_name: { type: string }
+          start_at: { type: string, format: date-time }
+          end_at: { type: string, format: date-time }
+          participants: { type: [integer, 'null'] }
+          blocked_from: { type: string, format: date-time }
+          blocked_to: { type: string, format: date-time }
+          buffer_before_min: { type: integer }
+          buffer_after_min: { type: integer }
+          outcome: { type: [string, 'null'], enum: [held, not_held, null], description: 'Факт: відбувся чи ні; null — не записано' }
+          actual_start_at: { type: [string, 'null'], format: date-time }
+          actual_end_at: { type: [string, 'null'], format: date-time }
     BookingSummary:
       type: object
       required: [id, number, title, status, version, participants, slots]
@@ -2110,15 +2545,30 @@ components:
         company: { type: [object, 'null'], properties: { id: { type: string }, name: { type: string }, short_name: { type: string } } }
         responsible_name: { type: string }
         participants: { type: integer }
-        slots: { type: array, items: { type: object, properties: { id: { type: string }, room_id: { type: [string, 'null'] }, room_name: { type: string }, start_at: { type: string }, end_at: { type: string } } } }
-        first_start_at: { type: [string, 'null'] }
-        respond_by: { type: [string, 'null'] }
-        hold_until: { type: [string, 'null'] }
+        slots: { type: array, items: { $ref: '#/components/schemas/BookingSlot' } }
+        series_id: { type: [string, 'null'], description: 'Спільний ключ повторів одного заходу (repeatBooking)' }
+        first_start_at: { type: [string, 'null'], format: date-time }
+        respond_by: { type: [string, 'null'], format: date-time }
+        hold_until: { type: [string, 'null'], format: date-time }
         auto_approved: { type: boolean }
         is_late_cancellation: { type: boolean }
         created_by_name: { type: [string, 'null'] }
-        created_at: { type: string }
+        created_at: { type: string, format: date-time }
         risks: { type: array, items: { type: object, properties: { code: { type: string }, level: { type: string }, message: { type: string }, conflict_booking_id: { type: [string, 'null'] } } } }
+    ServiceRequestStatus:
+      type: string
+      enum: [planned, sent, accepted, problem, done, cancelled]
+      x-transitions:
+        - { from: null, to: planned, by: null, who: система, when: 'заявку погоджено і послуга потрібна' }
+        - { from: null, to: 'planned | sent', by: createServiceRequest, who: service.manage }
+        - { from: planned, to: sent, by: sendServiceRequestNow, who: service.manage, when: 'або система у scheduled_send_at; постачальнику — orderServiceRequest' }
+        - { from: sent, to: accepted, by: acceptTask, who: 'виконавець служби; service.manage' }
+        - { from: 'sent | accepted', to: problem, by: reportTaskProblem, who: 'виконавець служби; service.manage', when: 'є коментар; адміністратори отримують сповіщення одразу' }
+        - { from: problem, to: accepted, by: acceptTask, who: 'виконавець служби; service.manage' }
+        - { from: 'sent | accepted | problem', to: done, by: completeTask, who: 'виконавець служби; service.manage', when: 'Task.can_complete: настав день заходу' }
+        - { from: done, to: accepted, by: reopenTask, who: 'виконавець служби; service.manage', when: 'позначили помилково' }
+        - { from: 'accepted | problem | done', to: sent, by: null, who: система, when: 'у заявці змінилося те, що готує служба: прийняти треба знову' }
+        - { from: 'planned | sent | accepted | problem', to: cancelled, by: cancelServiceRequest, who: service.manage, when: 'або система: захід скасовано чи послуга більше не потрібна' }
     ServiceRequest:
       type: object
       required: [id, booking_id, service_code, status]
@@ -2127,14 +2577,14 @@ components:
         booking_id: { type: string }
         service_code: { type: string }
         service_name: { type: string }
-        status: { type: string, enum: [planned, sent, accepted, problem, done, cancelled] }
+        status: { $ref: '#/components/schemas/ServiceRequestStatus' }
         items: { type: array, items: { $ref: '#/components/schemas/RequestItem' } }
-        scheduled_send_at: { type: string }
+        scheduled_send_at: { type: string, format: date-time }
         change_deadline: { type: [string, 'null'] }
-        sent_at: { type: [string, 'null'] }
-        accept_due_at: { type: [string, 'null'] }
-        accepted_at: { type: [string, 'null'] }
-        done_at: { type: [string, 'null'] }
+        sent_at: { type: [string, 'null'], format: date-time }
+        accept_due_at: { type: [string, 'null'], format: date-time }
+        accepted_at: { type: [string, 'null'], format: date-time }
+        done_at: { type: [string, 'null'], format: date-time }
         escalated: { type: boolean }
         is_urgent: { type: boolean }
         is_manual: { type: boolean }
@@ -2144,7 +2594,7 @@ components:
         details: { oneOf: [{ $ref: '#/components/schemas/TaskDetails' }, { type: 'null' }], description: 'Що бачить служба. Знімок на час надсилання: наступні зміни — у changes' }
         channel: { type: [string, 'null'], enum: [service, supplier, null], description: 'Як замовлено: service — через Д.Сервіс (служба виконує), supplier — листом напряму постачальнику' }
         supplier: { type: [object, 'null'], properties: { id: { type: string }, name: { type: string }, email: { type: [string, 'null'] } } }
-        ordered_at: { type: [string, 'null'], description: Коли лист-замовлення пішов постачальнику }
+        ordered_at: { type: [string, 'null'], format: date-time, description: Коли лист-замовлення пішов постачальнику }
     TaskDetails:
       type: object
       description: Картка завдання виконавця. На ній тримається екран «Мої завдання»
@@ -2189,6 +2639,8 @@ components:
           required: [allowed_actions, history, service_requests, violations]
           properties:
             responsible: { $ref: '#/components/schemas/Responsible' }
+            outcome: { type: [object, 'null'], description: Хто й коли записав факт, properties: { note: { type: [string, 'null'] }, by_name: { type: [string, 'null'] }, at: { type: string, format: date-time } } }
+            series: { type: array, description: Повтори цього заходу, items: { type: object, required: [id, number, status], properties: { id: { type: string }, number: { type: string }, status: { type: string }, first_start_at: { type: [string, 'null'], format: date-time } } } }
             layout_type: { type: [string, 'null'] }
             layout_name: { type: [string, 'null'] }
             layout_note: { type: [string, 'null'] }
@@ -2211,13 +2663,14 @@ components:
             buffer_extension_min: { type: [integer, 'null'] }
             buffer_extension_reason: { type: [string, 'null'] }
             buffer_extension_approved: { type: boolean }
+            hold_extensions: { type: integer, description: Скільки разів продовжували резерв }
             room_keep: { type: boolean }
             dietary_notes: { type: [string, 'null'] }
             notes: { type: [string, 'null'] }
             after_hours: { type: boolean }
             approved_by_name: { type: [string, 'null'] }
             approved_on_behalf_of_name: { type: [string, 'null'] }
-            approved_at: { type: [string, 'null'] }
+            approved_at: { type: [string, 'null'], format: date-time }
             approval_rule: { type: [object, 'null'], properties: { id: { type: string }, description: { type: string } } }
             reject_reason: { type: [string, 'null'] }
             cancel:
@@ -2236,11 +2689,12 @@ components:
                 required: [id, status]
                 properties:
                   id: { type: string }
-                  status: { type: string, enum: [pending, approved, rejected, closed] }
+                  status: { type: string, enum: [pending, approved, rejected] }
                   requested_by_name: { type: [string, 'null'] }
                   requested_at: { type: string, format: date-time }
                   reason: { type: [string, 'null'] }
                   changes: { $ref: '#/components/schemas/BookingPatch' }
+                  outdated: { type: boolean, description: 'Запит змінює зал чи час, а заявку після нього вже перенесли: погодження спитає підтвердження (CHANGE_OUTDATED)' }
                   decided_at: { type: [string, 'null'], format: date-time }
                   decision_note: { type: [string, 'null'] }
             violations: { type: array, items: { $ref: '#/components/schemas/Violation' } }
@@ -2270,7 +2724,9 @@ components:
                 - `add_service_request` — createServiceRequest: погоджена
                 - `cancel` — cancelBooking: усе, крім завершених, відхилених і скасованих (чернетку — видалити)
                 - `copy` — copyBooking: будь-який статус
-              items: { type: string, enum: [edit, submit, approve, reject, hold, extend_hold, cancel, copy, change_request, edit_safe_fields, add_service_request, decide_change] }
+                - `repeat` — repeatBooking: усе, крім чернетки, якщо є зал і час
+                - `record_outcome` — recordOutcome: погоджена або проведена, перший день уже почався
+              items: { type: string, enum: [edit, submit, approve, reject, hold, extend_hold, cancel, copy, change_request, edit_safe_fields, add_service_request, decide_change, repeat, record_outcome] }
     Calendar:
       type: object
       required: [rooms, events, blocked_via]
@@ -2299,10 +2755,10 @@ components:
             properties:
               slot_id: { type: string }
               room_id: { type: [string, 'null'], description: null — зал ще не призначено }
-              start_at: { type: string }
-              end_at: { type: string }
-              blocked_from: { type: string }
-              blocked_to: { type: string }
+              start_at: { type: string, format: date-time }
+              end_at: { type: string, format: date-time }
+              blocked_from: { type: string, format: date-time }
+              blocked_to: { type: string, format: date-time }
               visibility: { type: string, enum: [full, title, busy], description: full — свій або всі права; title — лише назва; busy — лише «зайнято» }
               status: { type: string, description: Для visibility = busy і title — завжди busy }
               booking_id: { type: string }
@@ -2314,13 +2770,13 @@ components:
               organizer: { type: [object, 'null'], description: Хто завів заявку в системі, properties: { id: { type: string }, name: { type: string } } }
               contact: { type: [object, 'null'], description: Контактна (відповідальна) особа заходу, properties: { id: { type: [string, 'null'] }, name: { type: string } } }
               participants: { type: integer }
-              hold_until: { type: [string, 'null'] }
+              hold_until: { type: [string, 'null'], format: date-time }
               needs_review: { type: boolean }
               is_mine: { type: boolean }
         blocked_via:
           type: array
           description: Зал зайнятий через пов'язаний (секція або вся зала)
-          items: { type: object, properties: { room_id: { type: string }, through_room_id: { type: string }, through_room_name: { type: string }, blocked_from: { type: string }, blocked_to: { type: string } } }
+          items: { type: object, properties: { room_id: { type: string }, through_room_id: { type: string }, through_room_name: { type: string }, blocked_from: { type: string, format: date-time }, blocked_to: { type: string, format: date-time } } }
     Task:
       allOf:
         - { $ref: '#/components/schemas/ServiceRequest' }
@@ -2328,9 +2784,9 @@ components:
           properties:
             booking_number: { type: string }
             booking_title: { type: string }
-            first_start_at: { type: [string, 'null'] }
+            first_start_at: { type: [string, 'null'], format: date-time }
             rooms: { type: string }
-            allowed_actions: { type: array, items: { type: string, enum: [accept, done, problem, order] }, description: 'order — обрати, як замовити: через Д.Сервіс чи листом постачальнику' }
+            allowed_actions: { type: array, items: { type: string, enum: [accept, done, problem, reopen, order] }, description: 'order — обрати, як замовити: через Д.Сервіс чи листом постачальнику' }
     Today:
       type: object
       properties:
@@ -2339,6 +2795,8 @@ components:
         queue: { type: object, properties: { pending: { type: integer }, holds_to_review: { type: integer }, change_requests: { type: integer }, overdue: { type: integer } } }
         service_problems: { type: array, items: { $ref: '#/components/schemas/Task' } }
         escalations: { type: array, items: { $ref: '#/components/schemas/Task' } }
+        service_not_done: { type: array, description: 'Захід минув, а служба не закрила запит. Лише з booking.approve', items: { $ref: '#/components/schemas/Task' } }
+        room_conflicts: { type: array, description: 'Заходи в залах, які закрито на обслуговування. Лише з booking.approve', items: { $ref: '#/components/schemas/RoomConflict' } }
         holds_expiring: { type: array, items: { $ref: '#/components/schemas/BookingSummary' } }
         equipment_issues: { type: integer }
     Notification:
@@ -2353,7 +2811,7 @@ components:
         button_label: { type: [string, 'null'] }
         entity_type: { type: [string, 'null'] }
         entity_id: { type: [string, 'null'] }
-        created_at: { type: string }
+        created_at: { type: string, format: date-time }
         read: { type: boolean }
     ApprovalRuleInput:
       type: object
@@ -2395,7 +2853,7 @@ components:
         valid_from: { type: string }
         valid_to: { type: string }
         comment: { type: [string, 'null'] }
-        revoked_at: { type: [string, 'null'] }
+        revoked_at: { type: [string, 'null'], format: date-time }
         is_active: { type: boolean }
     Settings:
       type: object
@@ -2418,6 +2876,16 @@ components:
         reliability_attention_late_per_quarter: { type: integer, minimum: 1, maximum: 100 }
         reliability_attention_cancel_share: { type: number, minimum: 0, maximum: 1 }
         interception_working_days: { type: integer, minimum: 0, maximum: 60 }
+        office_hours_from: { type: integer, minimum: 0, maximum: 23, description: 'Робочий день, у якому рахуються строки в робочих годинах' }
+        office_hours_to: { type: integer, minimum: 1, maximum: 24 }
+        hold_reminder_days_before: { type: integer, minimum: 0, maximum: 30 }
+        accept_before_event_hours: { type: integer, minimum: 0, maximum: 240, description: 'Відповідь служби чи постачальника потрібна не пізніше, ніж за стільки годин до початку' }
+        done_reminder_hours: { type: integer, minimum: 0, maximum: 240, description: 'Через скільки годин після заходу нагадати про незакритий запит' }
+        auto_approve_with_warnings: { type: boolean, description: 'Правило «без погодження» діє навіть із застереженнями (вечір, вихідний, місткість)' }
+        placement_consent_required: { type: boolean, description: 'Погоджений захід «Розміщення дня» переносить лише зі згодою замовника' }
+        keep_notifications_days: { type: integer, minimum: 0, maximum: 3660, description: 'Строк зберігання сповіщень, днів: від 90; 0 — без обмеження' }
+        keep_audit_days: { type: integer, minimum: 0, maximum: 3660, description: 'Строк зберігання журналу змін: від 90; 0 — без обмеження' }
+        keep_personal_days: { type: integer, minimum: 0, maximum: 3660, description: 'Через скільки днів після заходу прибирати із заявки контакти, коментарі й харчові обмеження; 0 — ніколи' }
     AuditEntry:
       type: object
       properties:
@@ -2431,8 +2899,8 @@ components:
         entity_type: { type: string }
         entity_id: { type: [string, 'null'] }
         summary: { type: string }
-        old: {}
-        new: {}
+        old: { type: [object, 'null'], additionalProperties: true, description: 'Попередні значення змінених полів. Довільний набір: залежить від дії, фронт показує лише summary' }
+        new: { type: [object, 'null'], additionalProperties: true, description: 'Нові значення; як old' }
     Dashboard:
       type: object
       required: [totals, utilization, companies, cancellations, reliability, interceptions, process, services]
@@ -2572,18 +3040,20 @@ components:
       properties:
         room: { type: object, properties: { code: { type: string }, name: { type: string }, capacity: { type: integer } } }
         now: { type: string }
-        current: { type: [object, 'null'], properties: { title: { type: string }, start_at: { type: string }, end_at: { type: string } } }
-        today: { type: array, items: { type: object, properties: { title: { type: string }, start_at: { type: string }, end_at: { type: string } } } }
+        current: { type: [object, 'null'], properties: { title: { type: string }, start_at: { type: string, format: date-time }, end_at: { type: string, format: date-time } } }
+        today: { type: array, items: { type: object, properties: { title: { type: string }, start_at: { type: string, format: date-time }, end_at: { type: string, format: date-time } } } }
         free_until: { type: [string, 'null'] }
         equipment: { type: array, items: { type: object, properties: { id: { type: string }, name: { type: string }, status: { type: string } } } }
     DemoStatus:
       type: object
       properties:
-        generated_at: { type: [string, 'null'] }
+        generated_at: { type: [string, 'null'], format: date-time }
         real_mail: { type: boolean }
         smtp_configured: { type: boolean }
         participants: { type: integer }
         queued_mail: { type: integer }
+        oldest_queued_at: { type: [string, 'null'], format: date-time, description: Коли створено найстаріший лист у черзі }
+        failed_mail: { type: integer, description: 'Листи за сім днів, які так і не пішли' }
         can_manage: { type: boolean }
     Persona:
       type: object
@@ -2629,8 +3099,8 @@ components:
         roles: { type: array, items: { $ref: '#/components/schemas/Role' } }
         service_type_codes: { type: array, items: { type: string } }
         is_active: { type: boolean }
-        invite_created_at: { type: [string, 'null'] }
-        last_login_at: { type: [string, 'null'] }
+        invite_created_at: { type: [string, 'null'], format: date-time }
+        last_login_at: { type: [string, 'null'], format: date-time }
     OutboxMail:
       type: object
       properties:
@@ -2640,5 +3110,5 @@ components:
         subject: { type: string }
         html: { type: string }
         text: { type: string }
-        created_at: { type: string }
+        created_at: { type: string, format: date-time }
         mail_status: { type: string, enum: [none, queued, sent, failed] }

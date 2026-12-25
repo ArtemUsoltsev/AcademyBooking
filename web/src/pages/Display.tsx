@@ -5,9 +5,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { api, call } from '../api/client';
+import { api, ApiError, call } from '../api/client';
 import { hm, kyiv, nowKyiv } from '../lib/format';
-import { Btn, ErrorNotice, Icon, Notice } from '../ui/ui';
+import { Btn, ErrorNotice, Icon, LoadError, Notice } from '../ui/ui';
 import { MAX } from '../lib/limits';
 
 export function DisplayPage() {
@@ -20,26 +20,37 @@ export function DisplayPage() {
 
   const reportBtn = useRef<HTMLButtonElement>(null);
   const closeReport = () => { setReport(false); requestAnimationFrame(() => reportBtn.current?.focus()); };
-  if (q.error) return <main className="sign-page"><h1 className="sr-only">Табло</h1><ErrorNotice error={q.error} title="Зал не знайдено. Перевірте код залу в адресі табло" /></main>;
+  // короткий збій зв'язку не прибирає розклад: лишаємо останній відомий і кажемо, коли його оновлено
+  if (!q.data && q.error) return (
+    <main className="sign-page"><h1 className="sr-only">Табло</h1>
+      {q.error instanceof ApiError && q.error.status === 404 ? <ErrorNotice error={q.error} title="Зал не знайдено. Перевірте код залу в адресі табло" />
+        : <LoadError error={q.error} title="Немає зв'язку із сервісом. Спробуємо ще раз за хвилину" busy={q.isFetching} onRetry={() => { void q.refetch(); }} />}
+    </main>
+  );
   if (!q.data) return <main className="sign-page" aria-busy="true"><h1 className="sr-only">Табло</h1></main>;
   const d = q.data;
-  const next = d.today.find((x) => x.start_at! > (d.current?.end_at ?? d.now));
-  const rest = d.today.filter((x) => x.end_at! > d.now && x !== d.current && x.start_at !== d.current?.start_at);
+  // на табло може висіти відповідь хвилинної давнини або старіша (без зв'язку): стан рахуємо за годинником, а не за нею
+  const now = clock.toMillis();
+  const ms = Date.parse; // порівнюємо мить, а не рядок: інший бекенд може писати час зі зсувом
+  const current = d.today.find((x) => ms(x.start_at!) <= now && now < ms(x.end_at!)) ?? (d.current && now < ms(d.current.end_at!) ? d.current : null);
+  const next = d.today.find((x) => ms(x.start_at!) >= (current ? ms(current.end_at!) : now) && x !== current);
+  const freeUntil = next?.start_at ?? null;
+  const rest = d.today.filter((x) => ms(x.end_at!) > now && x !== current && x.start_at !== current?.start_at);
   return (
     <main className="sign-page">
       <section className="ab-sign">
         <header className="ab-sign__room"><h1>{d.room.name} · до{'\u00A0'}{d.room.capacity}{'\u00A0'}осіб</h1><time className="ab-num">{clock.toFormat('HH:mm')}</time></header>
         <div className="ab-sign__now">
-          {d.current ? (
+          {current ? (
             <>
               <span className="ab-sign__label">Зараз</span>
-              <div className="ab-sign__title">{d.current.title}</div>
-              <div className="ab-sign__time ab-num">{hm(d.current.start_at)}–{hm(d.current.end_at)}</div>
+              <div className="ab-sign__title">{current.title}</div>
+              <div className="ab-sign__time ab-num">{hm(current.start_at)}–{hm(current.end_at)}</div>
             </>
           ) : (
             <>
               <span className="ab-sign__label ab-sign__label--quiet">Вільно</span>
-              <div className="ab-sign__title">{d.free_until ? `Вільно до ${hm(d.free_until)}` : 'Вільно до кінця дня'}</div>
+              <div className="ab-sign__title">{freeUntil ? `Вільно до ${hm(freeUntil)}` : 'Вільно до кінця дня'}</div>
             </>
           )}
         </div>
@@ -48,11 +59,12 @@ export function DisplayPage() {
         </div>
         {rest.length > 1 && (
           <ol className="sign-day">
-            {rest.map((x, i) => <li key={i}><time className="ab-num">{hm(x.start_at)}–{hm(x.end_at)}</time>{x.title}</li>)}
+            {rest.map((x, i) => <li key={i}><time className="ab-num">{hm(x.start_at)}–{hm(x.end_at)}</time><span>{x.title}</span></li>)}
           </ol>
         )}
       </section>
       <div className="sign-foot">
+        {q.error && <span className="danger-text" role="status">Немає зв'язку, розклад станом на {kyiv(d.now).toFormat('HH:mm')}</span>}
         <span className="muted">{kyiv(d.now).setLocale('uk').toFormat('cccc, d MMMM')} · Академія ДТЕК</span>
         <Btn ref={reportBtn} icon="warning" aria-expanded={report} onClick={() => setReport(true)}>Повідомити про несправність</Btn>
       </div>

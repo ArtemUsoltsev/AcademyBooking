@@ -17,6 +17,11 @@ services:
       - /srv/academybooking-backup:/backup
     stop_grace_period: 20s
     mem_limit: 256m
+    # Сервер спільний, процесор один: важкий запит не має забрати його весь. Привілеї процесу не потрібні жодні.
+    cpus: 0.8
+    pids_limit: 200
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     logging:
       driver: json-file
       options: { max-size: "5m", max-file: "3" }

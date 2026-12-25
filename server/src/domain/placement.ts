@@ -2,17 +2,18 @@
 // за кількістю людей і часом, з поділом Big Idea на 218.1–3 і Unity на дві половини. Заявки без залу теж розміщуються тут.
 // Пропозиція нічого не змінює; «застосувати» переносить вибрані заходи звичайним шляхом зміни бронювання (з журналом і листами).
 // Адміністратор керує пропозицією: `keep` — лишити захід на місці, `pin` — свій зал для заходу; решта перераховується навколо.
-import { parse, type Db } from '../db/db.ts';
+import type { Db } from '../db/db.ts';
 import { can, type Actor } from './access.ts';
 import { approveBooking, getSlots, updateBooking } from './bookings.ts';
 import { ApiError } from './errors.ts';
 import { Rules } from './rules.ts';
 import { getSettings } from './settings.ts';
-import { addMinutes, atKyiv, kyiv, kyivDate, overlaps, WorkCalendar } from './time.ts';
+import { quote } from './text.ts';
+import { addMinutes, atKyiv, daysBetween, kyiv, kyivDate, overlaps, shiftDays, WorkCalendar } from './time.ts';
 
 interface Item {
   slot_id: string; booking_id: string; number: string; title: string; status: string; company_short_name: string | null;
-  participants: number; start_at: string; end_at: string; room_id: string | null; room_keep: boolean; submitted_at: string | null;
+  participants: number; start_at: string; end_at: string; room_id: string | null; room_keep: boolean; submitted_at: string | null; extension: number;
 }
 interface Placed { slot_id: string; room_id: string; from: string; to: string }
 export interface PlacementOptions { keep?: string[]; pin?: Record<string, string> }
@@ -46,7 +47,7 @@ export function dayPlacement(db: Db, a: Actor, day: string, opts: PlacementOptio
 
   const items = db.all<any>(
     `SELECT s.id AS slot_id, s.booking_id, s.room_id, s.start_at, s.end_at, COALESCE(s.participants, b.participants) AS participants,
-            b.number, b.title, b.status, b.room_keep, b.submitted_at, c.short_name AS company_short_name
+            b.number, b.title, b.status, b.room_keep, b.submitted_at, CASE WHEN b.buffer_extension_approved = 1 OR b.status = 'pending' THEN COALESCE(b.buffer_extension_min, 0) ELSE 0 END AS extension, c.short_name AS company_short_name
      FROM booking_slots s JOIN bookings b ON b.id = s.booking_id LEFT JOIN companies c ON c.id = b.company_id
      WHERE b.status IN ('pending','tentative','confirmed') AND s.start_at < $to AND s.end_at > $from ORDER BY s.start_at`, { from, to })
     .map((r): Item => ({ ...r, room_keep: !!r.room_keep }));
@@ -60,7 +61,7 @@ export function dayPlacement(db: Db, a: Actor, day: string, opts: PlacementOptio
   const roomName = (id: string | null) => (id ? rules.rooms.get(id)?.name ?? '' : 'без залу');
 
   const span = (roomId: string, i: Item) => {
-    const b = rules.buffers(roomId);
+    const b = rules.buffers(roomId, i.extension);
     return { from: addMinutes(i.start_at, -b.before), to: addMinutes(i.end_at, b.after) };
   };
   const placed: Placed[] = [];
@@ -141,6 +142,7 @@ export function dayPlacement(db: Db, a: Actor, day: string, opts: PlacementOptio
       slot_id: i.slot_id, booking_id: i.booking_id, from_room_id: i.room_id, from_room_name: roomName(i.room_id),
       to_room_id: target.id, to_room_name: target.name,
       reason: before ? `${cap(before)}; ${fit}` : cap(fit),
+      needs_consent: s.placement_consent_required && i.status === 'confirmed',
       options: options(i),
     };
   });
@@ -152,8 +154,8 @@ export function dayPlacement(db: Db, a: Actor, day: string, opts: PlacementOptio
     let d = day;
     for (let k = 0; k < 10 && out.length < 3; k++) {
       d = cal.shiftWorkingDays(d, 1);
-      const shift = (iso: string) => atKyiv(d, hm(iso));
-      const r = movable.find((x) => x.capacity >= i.participants && rules.isFree(x.id, shift(i.start_at), shift(i.end_at), i.participants, i.booking_id));
+      const by = daysBetween(kyivDate(i.start_at), d);
+      const r = movable.find((x) => x.capacity >= i.participants && rules.isFree(x.id, shiftDays(i.start_at, by), shiftDays(i.end_at, by), i.participants, i.booking_id, i.extension));
       if (r) out.push({ date: d, room_id: r.id, room_name: r.name });
     }
     return out;
@@ -197,11 +199,12 @@ export function dayPlacement(db: Db, a: Actor, day: string, opts: PlacementOptio
 
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
-type Move = { slot_id: string; room_id: string; date?: string | null };
+type Move = { slot_id: string; room_id: string; date?: string | null; consent?: boolean };
 
 /**
  * Застосувати вибрані переміщення. Спершу знімаємо зал з усіх, кого рухаємо (щоб обмін залами не впирався сам у себе), потім ставимо нові.
  * `date` — перенести захід на той самий час іншого дня (варіант для тих, хто не вміщається).
+ * `consent` — адміністратор підтверджує, що замовник погодженого заходу знає про перенесення і не проти [П-49].
  * `approve` — одразу погодити заявки на погодженні, що після перенесення стали без конфлікту; решта лишається в черзі з причиною.
  */
 export function applyPlacement(db: Db, a: Actor, moves: Move[], opts: { approve?: boolean } = {}) {
@@ -215,26 +218,19 @@ export function applyPlacement(db: Db, a: Actor, moves: Move[], opts: { approve?
       if (!bookings.has(row.booking_id)) bookings.set(row.booking_id, { id: row.booking_id, slots: getSlots(db, row.booking_id) });
     }
     const status = new Map([...bookings.keys()].map((id) => [id, db.get<{ status: string }>('SELECT status FROM bookings WHERE id = $id', { id })!.status]));
+    if (getSettings(db).placement_consent_required) {
+      const silent = moves.filter((m) => !m.consent).map((m) => db.get<{ booking_id: string; title: string; status: string }>(
+        'SELECT b.id AS booking_id, b.title, b.status FROM booking_slots s JOIN bookings b ON b.id = s.booking_id WHERE s.id = $id', { id: m.slot_id })!).filter((x) => x.status === 'confirmed');
+      if (silent.length) throw new ApiError(409, 'consent_required', `Спершу домовтеся із замовником: ${[...new Set(silent.map((x) => quote(x.title)))].join(', ')} уже погоджено`, { booking_ids: [...new Set(silent.map((x) => x.booking_id))] });
+    }
     for (const id of target.keys()) db.run('UPDATE booking_slots SET room_id = NULL WHERE id = $id', { id });
-    const shift = (iso: string, date?: string | null) => (date ? atKyiv(date, hm(iso)) : iso);
-    /** Захід переїхав на інший день — кава й обід їдуть разом з ним, на той самий час. */
-    const movedItems = (b: { id: string; slots: ReturnType<typeof getSlots> }) => {
-      if (!b.slots.some((x) => target.get(x.id)?.date)) return {};
-      const items = parse<any[]>(db.get<{ items_json: string }>('SELECT items_json FROM bookings WHERE id = $id', { id: b.id })!.items_json, []);
-      return { items: items.map((i) => {
-        if (!i.serve_at) return i;
-        const at = new Date(i.serve_at).toISOString();
-        const slot = b.slots.find((x) => x.start_at <= at && at <= x.end_at) ?? b.slots.find((x) => kyivDate(x.start_at) === kyivDate(at));
-        const date = slot && target.get(slot.id)?.date;
-        return date ? { ...i, serve_at: atKyiv(date, hm(at)) } : i;
-      }) };
-    };
+    // на інший день захід їде цілим: той самий час за Києвом, кінець — через стільки ж днів (захід через північ теж); кава й обід — слідом
     for (const b of bookings.values())
       updateBooking(db, a, b.id, {
-        ...movedItems(b),
         slots: b.slots.map((x) => {
           const m = target.get(x.id);
-          return { room_id: m?.room_id ?? x.room_id, start_at: shift(x.start_at, m?.date), end_at: shift(x.end_at, m?.date), participants: x.participants };
+          const by = m?.date ? daysBetween(kyivDate(x.start_at), m.date) : 0;
+          return { room_id: m?.room_id ?? x.room_id, start_at: shiftDays(x.start_at, by), end_at: shiftDays(x.end_at, by), participants: x.participants };
         }),
         acknowledge_warnings: true,
       } as any, { oldSlots: b.slots });

@@ -110,6 +110,9 @@ export function listParticipants(db: Db) {
 
 export function upsertParticipant(db: Db, p: ParticipantInput, actor?: Actor, id?: string) {
   checkRoles(p.roles ?? []);
+  if (!id && !p.full_name?.trim()) throw new ApiError(400, 'name_required', 'Вкажіть ім\'я');
+  if (id && p.full_name !== undefined && !p.full_name.trim()) throw new ApiError(400, 'name_required', 'Вкажіть ім\'я');
+  for (const c of p.service_type_codes ?? []) if (!db.get('SELECT 1 FROM service_types WHERE code = $c', { c })) throw new ApiError(400, 'unknown_service', 'Невідома служба');
   return db.tx(() => {
     const email = p.email?.trim().toLowerCase();
     const existing = id

@@ -1,5 +1,13 @@
 # Модель даних v0
 
+> **Джерело правди про поля — `api/openapi.yaml` (0.8.0).** Цей документ пояснює задум етапу 1 і назви сутностей. Де вони розходяться, правий контракт:
+> - окремих сутностей `Contact`, `BookingEquipment`, `BookingStationery`, `CateringOrder` немає: контакт, техніка, канцтовари й харчування — поля заявки (`BookingInput`), зокрема харчування — рядки «позиція + день і час + кількість + зона»;
+> - розстановка й техніка — одні на заявку, не на день;
+> - зал у слоті може бути порожнім («підбере адміністратор»); назва заходу — до 200 знаків;
+> - дозволи й ролі — фіксований перелік `x-roles`; ролі людини змінює адміністратор;
+> - є те, чого тут немає: `version`, `request_key`, `series_id`, факт заходу (`outcome`, `actual_start_at`, `actual_end_at`), постачальники, зони харчування, робочий календар, формати заходів;
+> - IP у журналі прототип не пише, для продукту це вимога ТЗ.
+
 Етап 1, версія 0 (2026-12-21), на припущеннях `[П-N]` (`13-assumptions.md`). Це **логічна** модель: що бекенд має зберігати. В IT Enterprise кожна сутність стане таблицею або документом, статуси — бізнес-процесом. Назви полів англійською — вони ж підуть у контракт API.
 
 Позначки: **обов.** — обов'язкове; ⟶ — посилання на іншу сутність.
@@ -93,7 +101,7 @@ Settings, WorkCalendarDay — глобальні
 Імена й контакти справжніх людей, які колись вписали в заявку (`value`, `kind`: ім'я чи контакт). За цим переліком стенд ховає їх від гостей у журналі й старих листах. У продукті не потрібна: там немає гостьового входу.
 
 ### Role, Permission
-Роль — назва + набір дозволів. Дозволи — фіксований список кодів, наприклад: `booking.view.all`, `booking.view.titles`, `booking.view.own_company`, `booking.view.busy_only`, `booking.create.any`, `booking.create.own_company`, `booking.approve`, `booking.tentative`, `booking.cancel.any`, `booking.cancel.own_company`, `booking.change_request`, `service.view.all`, `service.update.own_type`, `room.manage`, `equipment.update_status`, `settings.manage`, `users.manage`, `reports.view`, `reports.export`, `audit.view`, `approval_rules.manage`, `delegation.manage`. Ролі прототипу: `admin`, `admin_deputy`, `academy_staff`, `customer`, `provider`, `viewer`.
+Роль — назва + набір дозволів. Дозволи — фіксований список кодів: `booking.view.all`, `booking.view.own_company`, `booking.create.any`, `booking.create.own_company`, `booking.approve`, `booking.tentative`, `booking.cancel.any`, `booking.cancel.own_company`, `booking.change_request`, `booking.auto_confirm_always`, `service.view.all`, `service.view.own_type`, `service.update.own_type`, `service.manage`, `equipment.update_status`, `rooms.manage`, `settings.manage`, `users.manage`, `approval_rules.manage`, `delegation.manage`, `reports.view`, `reports.export`, `audit.view`. Чужі заходи («назва» або «зайнято») — не дозвіл, а налаштування видимості [П-33]. Ролі прототипу: `admin`, `admin_deputy`, `academy_staff`, `customer`, `provider`, `viewer`.
 
 ### Contact — контакт зовнішнього клієнта [П-24]
 | Поле | Тип |
@@ -230,7 +238,7 @@ Settings, WorkCalendarDay — глобальні
 | booking_id, slot_id (або порожньо = всі слоти) | |
 | equipment_type_id ⟶ EquipmentType, quantity, note | |
 
-Ознака «обладнання не потрібне» — явний вибір у формі, бо поле в ТЗ обов'язкове.
+Обладнання не обрано — у підсумку заявки це сказано словами («не потрібна»); окремої позначки у формі немає.
 
 ### StationeryItem і BookingStationery — канцелярія
 Довідник позицій (блокноти, ручки, бейджі, стікери, маркери, папір для фліпчарту) + кількість у бронюванні + вільний текст у `Booking.stationery_note`. «Канцелярія не потрібна» — явний вибір.
@@ -276,7 +284,7 @@ id, name, is_active.
 | unit | `per_person` / `per_hour` / `per_item` / `fixed` | Одиниця (Peerspace) |
 | default_quantity | `participants` / число | За замовчуванням = кількість учасників (Eptura) |
 | min_lead_working_days | число | Пізніше — попередження «пізно замовляти» |
-| change_until_working_days, change_until_time | число, час | Після «змінити до» HR не змінює позицію сам — лише через адміна [П-28] |
+| change_until_working_days, change_until_time | число, час | До погодження HR змінює позиції сам, після — запитом на зміну; після «змінити до» адміністратор бачить, що запит уже пізній [П-28] |
 | free_cancel_until_working_days | число | Пізніше — скасування позиції рахується пізнім |
 | min_quantity, max_quantity | число | |
 | available_rooms | ⟶ Room[] або всі | Наприклад, обід лише в Дзен-саду |
@@ -338,7 +346,7 @@ id, to_user / to_email, channel, template, payload, status (`queued` / `sent` / 
 - Правила «без погодження»: Professionalism і Openness безстроково; Coworking на літо; одна HR на місяць.
 - Історія за 6 місяців для дешборду: кількасот подій, зокрема кілька людей з частими й пізніми скасуваннями.
 - Обладнання: по 3–6 одиниць на зал, 2 у статусі «в ремонті».
-- Бронювання: повний попередній місяць (проведені, скасовані зокрема пізно, автопідтверджені, дії заступника, запити службам з результатами — для дешборду і Excel), поточний місяць у всіх статусах з конфліктним випадком, наступні 2–3 тижні. Генерує скрипт з фіксованим зерном, дати відносно дня запуску (`docs/30-demo-stand.md`, п. 8.6).
+- Бронювання: історія за 6 місяців, докладно — попередній місяць (проведені, скасовані зокрема пізно, автопідтверджені, дії заступника, запити службам з результатами — для дешборду і Excel), поточний місяць у всіх статусах з конфліктним випадком, наступні 2–3 тижні. Генерує скрипт з фіксованим зерном, дати відносно дня запуску (`docs/30-demo-stand.md`, п. 8.6).
 
 ## Додано 2026-12-21 (вечір)
 

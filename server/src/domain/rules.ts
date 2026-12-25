@@ -88,7 +88,7 @@ export class Rules {
   buffers(roomId: string | null, extensionMin = 0) {
     const r = roomId ? this.rooms.get(roomId) : undefined;
     return {
-      before: (r?.buffer_before_min ?? this.s.buffer_before_default_min) + (extensionMin || 0),
+      before: Math.max(0, (r?.buffer_before_min ?? this.s.buffer_before_default_min) + (extensionMin || 0)),
       after: r?.buffer_after_min ?? this.s.buffer_after_default_min,
     };
   }
@@ -154,7 +154,9 @@ export class Rules {
       if (together >= room.max_parallel)
         out.push({ code: 'SHARED_LIMIT', level: 'block', message: `${Hall(room.name)}: у цей час там уже ${eventsText(together)}, а одночасно можна не більше ${room.max_parallel}` });
       else if (people + participants > room.capacity)
-        out.push({ code: 'SHARED_CAPACITY', level: 'block', message: `${Hall(room.name)}: разом вийде понад ${personsText(room.capacity)}. У цей час там уже ${personsText(people)}` });
+        out.push({ code: 'SHARED_CAPACITY', level: 'block', message: people
+          ? `${Hall(room.name)}: разом вийде понад ${personsText(room.capacity)}. У цей час там уже ${personsText(people)}`
+          : `${Hall(room.name)} вміщує до ${upToPersonsText(room.capacity)}, а учасників ${participants}` });
       else if (together > 0)
         out.push({ code: 'SHARED_PARALLEL', level: 'warn', message: `${Hall(room.name)} — спільний простір: у цей час там уже ${eventsText(together)}, разом буде ${people + participants} з ${personsText(room.capacity)}` });
     }
@@ -177,19 +179,36 @@ export class Rules {
     return out;
   }
 
-  isFree(roomId: string, start: string, end: string, participants: number, excludeBookingId?: string | null): boolean {
+  isFree(roomId: string, start: string, end: string, participants: number, excludeBookingId?: string | null, extensionMin = 0): boolean {
     const room = this.rooms.get(roomId);
     if (!room || room.kind !== 'bookable') return false;
     if (this.inMaintenance(room, start, end)) return false;
-    const slot = this.computeSlot({ room_id: roomId, start_at: start, end_at: end });
+    const slot = this.computeSlot({ room_id: roomId, start_at: start, end_at: end }, extensionMin);
     return !this.slotConflicts(slot, participants, excludeBookingId).some((v) => v.level === 'block');
   }
 
-  inMaintenance(room: RoomRow, start: string, end: string) {
-    if (room.status !== 'maintenance') return false;
-    const from = room.maintenance_from ?? '0000';
-    const to = room.maintenance_to ?? '9999';
-    return overlaps(start, end, from, to);
+  /** Зал, через який заходу немає де бути: він сам, його частина чи ціле, до якого він входить, на обслуговуванні. */
+  inMaintenance(room: RoomRow, start: string, end: string): RoomRow | null {
+    for (const [id, kind] of this.conflictingRooms(room.id)) {
+      if (!['same', 'parent', 'child'].includes(kind)) continue;
+      const r = this.rooms.get(id);
+      if (r?.status === 'maintenance' && overlaps(start, end, r.maintenance_from ?? '0000', r.maintenance_to ?? '9999')) return r;
+    }
+    return null;
+  }
+
+  /** Заходи, які зачепило обслуговування цього залу або пов'язаної з ним частини. */
+  maintenanceHits(roomId: string) {
+    const room = this.rooms.get(roomId);
+    if (!room || room.status !== 'maintenance') return [];
+    const ids = [...this.conflictingRooms(roomId)].filter(([, k]) => ['same', 'parent', 'child'].includes(k)).map(([id]) => id);
+    const from = [room.maintenance_from ?? '0000', clock.now().toISOString()].sort()[1];
+    return this.db.all<{ booking_id: string; number: string; title: string; status: string; room_name: string; start_at: string; end_at: string }>(
+      `SELECT s.booking_id, b.number, b.title, b.status, r.name AS room_name, s.start_at, s.end_at
+       FROM booking_slots s JOIN bookings b ON b.id = s.booking_id JOIN rooms r ON r.id = s.room_id
+       WHERE b.status IN (${ACTIVE_STATUSES.map((x) => `'${x}'`).join(',')}) AND s.start_at < $to AND s.end_at > $from
+         AND s.room_id IN (${ids.map((_, i) => `$r${i}`).join(',')}) ORDER BY s.start_at LIMIT 200`,
+      { from, to: room.maintenance_to ?? '9999', ...Object.fromEntries(ids.map((r, i) => [`r${i}`, r])) });
   }
 
   isAfterHours(start: string, end: string) {
@@ -199,13 +218,13 @@ export class Rules {
   }
 
   /** `own` — усі слоти заявки: зал «лише разом з» (Тераса) пропонуємо, тільки якщо потрібний зал у ній уже є. */
-  alternatives(slot: ComputedSlot, participants: number, excludeBookingId?: string | null, own: ComputedSlot[] = []) {
+  alternatives(slot: ComputedSlot, participants: number, excludeBookingId?: string | null, own: ComputedSlot[] = [], extensionMin = 0) {
     if (!slot.room_id) return { rooms: [], times: [] };
     const rooms = [...this.rooms.values()]
       .filter((r) => r.kind === 'bookable' && r.id !== slot.room_id && r.capacity >= participants)
       .filter((r) => this.relations.every((x) => x.kind !== 'requires' || x.room_id !== r.id ||
         own.some((o) => o !== slot && o.room_id === x.related_room_id && o.start_at <= slot.start_at && o.end_at >= slot.end_at)))
-      .filter((r) => this.isFree(r.id, slot.start_at, slot.end_at, participants, excludeBookingId))
+      .filter((r) => this.isFree(r.id, slot.start_at, slot.end_at, participants, excludeBookingId, extensionMin))
       .sort((a, b) => a.capacity - b.capacity)
       .slice(0, 5)
       .map((r) => ({ room_id: r.id, name: r.name, capacity: r.capacity }));
@@ -216,7 +235,7 @@ export class Rules {
     const dayTo = atKyiv(day, this.s.working_hours_to);
     for (let t = dayFrom; addMinutes(t, durMin) <= dayTo && times.length < 3; t = addMinutes(t, 30)) {
       if (t === slot.start_at || t < clock.now().toISOString()) continue;
-      if (this.isFree(slot.room_id, t, addMinutes(t, durMin), participants, excludeBookingId)) times.push({ start_at: t, end_at: addMinutes(t, durMin) });
+      if (this.isFree(slot.room_id, t, addMinutes(t, durMin), participants, excludeBookingId, extensionMin)) times.push({ start_at: t, end_at: addMinutes(t, durMin) });
     }
     return { rooms, times };
   }
@@ -254,21 +273,26 @@ export class Rules {
       }
       if (isPast(s)) v.push({ code: 'IN_PAST', level: 'block', message: 'Початок уже минув', ...at });
       if (room.kind !== 'bookable') v.push({ code: 'ROOM_NOT_BOOKABLE', level: 'block', message: `${room.name} — робочий кабінет, його не бронюють`, ...at });
-      if (this.inMaintenance(room, s.start_at, s.end_at))
-        v.push({ code: 'ROOM_MAINTENANCE', level: 'block', message: `${Hall(room.name)} на обслуговуванні${room.maintenance_note ? ': ' + room.maintenance_note : ''}`, ...at });
+      const closed = this.inMaintenance(room, s.start_at, s.end_at);
+      if (closed)
+        v.push({ code: 'ROOM_MAINTENANCE', level: 'block', message: closed.id === room.id
+          ? `${Hall(room.name)} на обслуговуванні${room.maintenance_note ? ': ' + room.maintenance_note : ''}`
+          : `${Hall(room.name)} недоступний: на обслуговуванні ${hall(closed.name)}${closed.maintenance_note ? ': ' + closed.maintenance_note : ''}`, ...at });
 
       // інші слоти цієї ж заявки в тих самих або пов'язаних залах
       const rel = this.conflictingRooms(s.room_id);
       slots.forEach((o, j) => {
-        if (j <= i || !o.room_id || !rel.has(o.room_id) || (room.max_parallel > 1 && o.room_id === s.room_id)) return;
-        if (overlaps(s.blocked_from, s.blocked_to, o.blocked_from, o.blocked_to))
+        if (j <= i || !o.room_id || !rel.has(o.room_id)) return;
+        // спільний простір приймає кілька заходів, але та сама група двічі водночас там не буває
+        const shared = room.max_parallel > 1 && o.room_id === s.room_id;
+        if (shared ? overlaps(s.start_at, s.end_at, o.start_at, o.end_at) : overlaps(s.blocked_from, s.blocked_to, o.blocked_from, o.blocked_to))
           v.push({ code: 'SELF_OVERLAP', level: 'block', message: `День ${i + 1} і день ${j + 1} цієї заявки перетинаються в часі`, ...at });
       });
 
       const conflicts = this.slotConflicts(s, people, input.exclude_booking_id);
       const blocking = conflicts.some((c) => c.level === 'block');
       for (const c of conflicts) v.push({ ...c, ...at });
-      if (blocking) v.push({ code: 'ALTERNATIVES', level: 'warn', message: 'Вільні варіанти поруч', ...at, alternatives: this.alternatives(s, people, input.exclude_booking_id, slots) });
+      if (blocking) v.push({ code: 'ALTERNATIVES', level: 'warn', message: 'Вільні варіанти поруч', ...at, alternatives: this.alternatives(s, people, input.exclude_booking_id, slots, input.buffer_extension_min ?? 0) });
       else v.push(...this.turnover(s, input.exclude_booking_id).map((t) => ({ ...t, ...at })));
 
       // «лише разом з» (Тераса → Дзен-сад): у цій же заявці має бути слот, що покриває час
@@ -293,6 +317,8 @@ export class Rules {
       const wanted = new Set((input.equipment ?? []).map((e) => e.equipment_type_id));
       for (const b of broken) {
         if (!b.is_critical && !wanted.has(b.type_id)) continue;
+        if (b.status !== 'reported' && b.status_until && b.status_until < s.start_at) continue; // до заходу вже полагодять
+        if (v.some((x) => x.code === 'EQUIPMENT_ISSUE' && x.room_id === room.id && x.message.startsWith(b.name + ' '))) continue; // про ту саму річ у тому самому залі — раз, а не щодня заходу
         const state = b.status === 'reported' ? 'повідомили про несправність' : b.status === 'awaiting_parts' ? 'чекає запчастин' : 'у ремонті';
         v.push({ code: 'EQUIPMENT_ISSUE', level: 'warn', message: `${b.name} у залі ${quote(room.name)}: ${state}${b.status_until ? ' до ' + fmtDate(b.status_until) : ''}`, ...at });
       }
@@ -307,11 +333,12 @@ export class Rules {
     if (slots.length && input.items?.length) {
       const first = slots.map((s) => s.start_at).sort()[0];
       for (const it of input.items) {
-        const si = this.db.get<{ name: string; min_lead_working_days: number }>('SELECT name, min_lead_working_days FROM service_items WHERE id = $id', { id: it.service_item_id });
+        const si = this.db.get<{ name: string; min_lead_working_days: number; is_active: number }>('SELECT name, min_lead_working_days, is_active FROM service_items WHERE id = $id', { id: it.service_item_id });
         if (!si) {
           v.push({ code: 'SERVICE_ITEM_NOT_FOUND', level: 'block', message: 'Позицію послуги не знайдено' });
           continue;
         }
+        if (!si.is_active) v.push({ code: 'SERVICE_ITEM_OFF', level: 'warn', message: `${si.name}: цю послугу прибрали з каталогу, узгодьте її з адміністратором`, service_item_id: it.service_item_id });
         const deadline = atKyiv(this.cal.shiftWorkingDays(kyivDate(first), -si.min_lead_working_days), '17:00');
         if (si.min_lead_working_days > 0 && now > deadline)
           v.push({ code: 'SERVICE_LATE', level: 'warn', message: `${si.name}: замовляти треба за ${workDaysText(si.min_lead_working_days)}, служба може не встигнути` });
@@ -347,13 +374,21 @@ export class Rules {
     const prev = near.filter((e) => e.end_at <= s.start_at).sort((a, b) => b.end_at.localeCompare(a.end_at))[0];
     const next = near.filter((e) => e.start_at >= s.end_at).sort((a, b) => a.start_at.localeCompare(b.start_at))[0];
     const mins = (a: string, b: string) => Math.round((new Date(b).getTime() - new Date(a).getTime()) / 60000);
-    if (prev) out.push({ code: 'TIGHT_TURNOVER', level: 'warn', conflict_booking_id: prev.booking_id,
+    // сусідів знайдено разом з їхнім буфером, а поріг — про сам проміжок між заходами
+    if (prev && mins(prev.end_at, s.start_at) < gapMin) out.push({ code: 'TIGHT_TURNOVER', level: 'warn', conflict_booking_id: prev.booking_id,
       message: `${Hall(room.name)}: до ${fmtTime(prev.end_at)} там інша група, між заходами ${mins(prev.end_at, s.start_at)} хв. Попросимо попередню групу звільнити зал вчасно, щоб встигли прибрати й переставити` });
-    if (next) out.push({ code: 'TIGHT_TURNOVER', level: 'warn', conflict_booking_id: next.booking_id,
+    if (next && mins(s.end_at, next.start_at) < gapMin) out.push({ code: 'TIGHT_TURNOVER', level: 'warn', conflict_booking_id: next.booking_id,
       message: `${Hall(room.name)}: о ${fmtTime(next.start_at)} там наступна група, між заходами ${mins(s.end_at, next.start_at)} хв. Завершіть і звільніть зал вчасно` });
     return out;
   }
 }
+
+/** Застереження, з якими заявка може пройти без погодження: вони нічого не просять від адміністратора. */
+const HARMLESS = ['ALTERNATIVES', 'SHARED_PARALLEL', 'TIGHT_TURNOVER', 'MEAL_OUTSIDE_EVENT'];
+
+/** Чи має заявку побачити адміністратор, навіть якщо діє правило «без погодження» [П-48]. */
+export const needsAdminLook = (v: Violation[], s: Pick<Settings, 'auto_approve_with_warnings'>) =>
+  v.some((x) => x.resolvable || x.code === 'ROOM_UNASSIGNED' || (!s.auto_approve_with_warnings && x.level === 'warn' && !HARMLESS.includes(x.code)));
 
 /**
  * Правило «без погодження» [П-35, П-36]: кожен слот має покриватися хоча б одним чинним правилом

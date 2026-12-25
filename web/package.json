@@ -7,6 +7,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
+    "e2e": "node e2e/scenarios.mjs",
     "gen:api": "npx -y -p typescript@5 -p openapi-typescript@7 openapi-typescript ../api/openapi.yaml -o src/api/schema.d.ts"
   },
   "dependencies": {

@@ -1,6 +1,5 @@
 // Повторний аудит 2026-12-23: кожен тест закріплює одне виправлення (docs/audit/2026-12-23/REPORT.md).
-import { existsSync, mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.ts';
@@ -17,12 +16,12 @@ import { clock, nowIso, WorkCalendar } from '../src/domain/time.ts';
 import { contract } from '../src/http/contract.ts';
 import { inviteParticipant, resetStand, upsertParticipant } from '../src/demo/stand.ts';
 import { mailConfigFromEnv, processMailQueue } from '../src/mail/queue.ts';
-import { actor, admin, at, customer, freshDb, slot } from './helpers.ts';
+import { actor, admin, at, customer, freshDb, slot, tempDir } from './helpers.ts';
 
 type TestDb = ReturnType<typeof freshDb>;
 const D = '2027-01-20';
 const D2 = '2027-01-21';
-const backupDir = mkdtempSync(join(tmpdir(), 'ab-audit-'));
+const backupDir = tempDir('ab-audit-');
 afterEach(() => clock.set(null));
 
 const REASON = (db: TestDb) => db.get<{ id: string }>('SELECT id FROM cancellation_reasons LIMIT 1')!.id;
@@ -392,7 +391,7 @@ describe('робота сервера', () => {
 
   it('некоректна адреса — 400; сторінки не можна вбудувати на чужий сайт', async () => {
     const { app } = stand(freshDb());
-    const web = mkdtempSync(join(tmpdir(), 'ab-web-'));
+    const web = tempDir('ab-web-');
     const { writeFileSync } = await import('node:fs');
     writeFileSync(join(web, 'index.html'), '<!doctype html>');
     const withWeb = createApp(freshDb(), { basePath: '/booking', publicUrl: 'https://example.test/booking', backupDir, secureCookie: false, guestStandAdmin: false, mail: mailConfigFromEnv({}), sender: null }, web);
@@ -401,7 +400,7 @@ describe('робота сервера', () => {
   });
 
   it('закрита база не лишає поруч файлів -wal і -shm', () => {
-    const file = join(mkdtempSync(join(tmpdir(), 'ab-wal-')), 'a.sqlite');
+    const file = join(tempDir('ab-wal-'), 'a.sqlite');
     const db = new Db(file);
     db.run(`INSERT INTO meta(key, value) VALUES ('x', '1')`);
     expect(existsSync(`${file}-wal`)).toBe(true);
@@ -558,7 +557,7 @@ describe('дублі заявок', () => {
   });
 
   it('стара база без стовпця отримує його при відкритті, дані на місці', () => {
-    const path = join(mkdtempSync(join(tmpdir(), 'ab-old-')), 'old.sqlite');
+    const path = join(tempDir('ab-old-'), 'old.sqlite');
     const old = new Db(path);
     old.raw.exec('DROP INDEX bookings_request_key; ALTER TABLE bookings DROP COLUMN request_key');
     old.raw.exec(`INSERT INTO companies (id, name, short_name, kind) VALUES ('co-old', 'Стара', 'Стара', 'internal');

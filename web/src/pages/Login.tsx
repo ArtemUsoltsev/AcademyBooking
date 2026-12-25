@@ -9,7 +9,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError, call, type Role, type S } from '../api/client';
 import { homeOf } from '../api/queries';
 import { ROLE } from '../lib/labels';
-import { ErrorNotice, Icon, Skeleton, useDocTitle } from '../ui/ui';
+import { Btn, ErrorNotice, Icon, LoadError, Skeleton, useDocTitle } from '../ui/ui';
 
 const ORDER: Role[] = ['admin', 'admin_deputy', 'academy_staff', 'customer', 'provider', 'viewer'];
 const ROLE_HINT: Record<Role, string> = {
@@ -52,7 +52,7 @@ export function Login() {
         </div>
         <ErrorNotice error={login.error} title="Не вдалося увійти" />
         {personas.isPending && <Skeleton rows={6} />}
-        <ErrorNotice error={personas.error} title="Не вдалося завантажити список" />
+        <LoadError error={personas.error} title="Не вдалося завантажити список" busy={personas.isFetching} onRetry={() => { void personas.refetch(); }} />
         <div className="login__roles">
           {byRole.map((g) => (
             <section key={g.role} className="login__role">
@@ -61,7 +61,7 @@ export function Login() {
               <ul>
                 {g.list.slice(0, g.role === 'customer' || g.role === 'provider' ? 4 : 3).map((p) => (
                   <li key={p.id}>
-                    <PersonaButton p={p} busy={login.isPending && login.variables === p.id} onPick={() => login.mutate(p.id)} />
+                    <PersonaButton p={p} busy={login.isPending && login.variables === p.id} locked={login.isPending} onPick={() => login.mutate(p.id)} />
                   </li>
                 ))}
               </ul>
@@ -73,9 +73,9 @@ export function Login() {
   );
 }
 
-function PersonaButton({ p, busy, onPick }: { p: S['Persona']; busy: boolean; onPick: () => void }) {
+function PersonaButton({ p, busy, locked, onPick }: { p: S['Persona']; busy: boolean; locked: boolean; onPick: () => void }) {
   return (
-    <button className="persona" onClick={onPick} aria-busy={busy || undefined} disabled={busy}>
+    <button className="persona" onClick={onPick} aria-busy={busy || undefined} disabled={busy || locked}>
       <span className="persona__name">{p.full_name}</span>
       <span className="persona__meta">{[p.position, p.company].filter(Boolean).join(' · ')}</span>
       <Icon name="chevron-right" size="sm" />
@@ -112,15 +112,20 @@ function TokenLogin({ kind }: { kind: 'invite' | 'link' }) {
     done.current = true;
     m.mutate();
   }, [m]);
+  useDocTitle('Вхід за посиланням');
+  // зв'язок або сервер, а не посилання: «посилання не діє» було б неправдою
+  const offline = m.error instanceof ApiError && (m.error.status === 0 || m.error.status === 429 || m.error.status >= 500);
+  const said = m.error instanceof ApiError && !offline ? m.error.message : '';
   return (
     <div className="login">
       <main className="login__main login__main--narrow">
-        {m.isError ? (
+        {m.isError && offline ? (
+          <div className="ab-empty"><h1>Не вдалося увійти</h1><p>{(m.error as ApiError).message}</p><p>З посиланням усе гаразд, спробуйте ще раз.</p><Btn busy={m.isPending} onClick={() => m.mutate()}>Спробувати ще раз</Btn></div>
+        ) : m.isError ? (
           <div className="ab-empty">
             <h1>Посилання не спрацювало</h1>
             {/* сервер розрізняє недійсне, замінене новим і прострочене посилання — показуємо його пояснення */}
-            {m.error instanceof ApiError && m.error.status > 0 && m.error.status < 500 && m.error.message && <p>{m.error.message}</p>}
-            <p>{kind === 'invite' ? 'Якщо вам надіслали нове посилання, старе перестає діяти. Відкрийте найновіший лист або попросіть адміністратора стенду надіслати посилання ще раз.' : 'Посилання з листа вже не діє. Відкрийте найновіший лист від Академії або попросіть адміністратора надіслати запит ще раз.'}</p>
+            {said ? <p>{said}</p> : <p>{kind === 'invite' ? 'Якщо вам надіслали нове посилання, старе перестає діяти. Відкрийте найновіший лист або попросіть адміністратора стенду надіслати посилання ще раз.' : 'Посилання з листа вже не діє. Відкрийте найновіший лист від Академії або попросіть адміністратора надіслати запит ще раз.'}</p>}
             <a className="ab-btn" href={`${import.meta.env.BASE_URL}vhid`}>Увійти без посилання</a>
           </div>
         ) : (

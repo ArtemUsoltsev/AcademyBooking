@@ -2,11 +2,11 @@
  * Базові компоненти. Кожен — тонка обгортка над класом з design/components.css,
  * тож ІТ на іншому стеку бере той самий CSS і переписує лише розмітку.
  */
-import { useEffect, useId, useLayoutEffect, useRef, type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode, type Ref } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import type { S } from '../api/client';
 import { ApiError } from '../api/client';
 import { FIELD, STATUS } from '../lib/labels';
-import { dm } from '../lib/format';
+import { dm, isPast } from '../lib/format';
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
 export { cx };
@@ -30,10 +30,10 @@ type BtnProps = ButtonHTMLAttributes<HTMLButtonElement> & {
  * Зайнята кнопка лишається у фокусі: aria-disabled замість disabled, повторні натискання ігноруються.
  * З disabled браузер знімав фокус, і після дії клавіатура опинялась на початку сторінки (аудит 2026-12-21, a11y P1-5).
  */
-export function Btn({ kind, size, icon, busy, className, children, type = 'button', onClick, ...rest }: BtnProps) {
+export function Btn({ kind, size, icon, busy, className, children, type = 'button', onClick, autoFocus, ...rest }: BtnProps) {
   return (
     <button type={type} className={cx('ab-btn', kind && `ab-btn--${kind}`, size && `ab-btn--${size}`, className)} {...rest}
-      aria-busy={busy || undefined} aria-disabled={busy || undefined}
+      autoFocus={autoFocus} data-autofocus={autoFocus || undefined} aria-busy={busy || undefined} aria-disabled={busy || undefined}
       onClick={(e) => { if (busy) { e.preventDefault(); return; } onClick?.(e); }}>
       {icon && <Icon name={icon} size="sm" />}
       {children}
@@ -44,6 +44,8 @@ export function Btn({ kind, size, icon, busy, className, children, type = 'butto
 export function StatusBadge({ b }: { b: Pick<S['BookingSummary'], 'status' | 'hold_until' | 'needs_review'> }) {
   if (b.needs_review && b.status === 'tentative')
     return <span className="ab-badge ab-badge--warning"><Icon name="hourglass" />Резерв сплив</span>;
+  // резерв, що закінчився, а фонове завдання ще не позначило: «Резерв до вчора» збиває з пантелику
+  if (b.status === 'tentative' && b.hold_until && isPast(b.hold_until)) return <span className="ab-badge ab-badge--warning"><Icon name="hourglass" />Резерв сплив</span>;
   const text = b.status === 'tentative' && b.hold_until ? `Резерв до ${dm(b.hold_until)}` : STATUS[b.status];
   return <span className={`ab-badge ab-badge--${b.status}`}>{text}</span>;
 }
@@ -52,10 +54,11 @@ export function Badge({ tone, icon, children }: { tone?: 'success' | 'warning' |
   return <span className={cx('ab-badge', tone && `ab-badge--${tone}`)}>{icon && <Icon name={icon} />}{children}</span>;
 }
 
-export function Notice({ tone = 'info', icon, title, children, action }: { tone?: 'info' | 'warning' | 'danger' | 'success'; icon?: string; title?: ReactNode; children?: ReactNode; action?: ReactNode }) {
+/** `live` — оголосити читачеві екрана одразу: лише для того, що з'явилося у відповідь на дію, не для сталого тексту сторінки. */
+export function Notice({ tone = 'info', icon, title, children, action, live }: { tone?: 'info' | 'warning' | 'danger' | 'success'; icon?: string; title?: ReactNode; children?: ReactNode; action?: ReactNode; live?: boolean }) {
   const ic = icon ?? { info: 'info', warning: 'warning', danger: 'x-circle', success: 'check-circle' }[tone];
   return (
-    <div className={`ab-notice ab-notice--${tone}`} role={tone === 'danger' ? 'alert' : tone === 'success' ? 'status' : undefined}>
+    <div className={`ab-notice ab-notice--${tone}`} role={live ? 'alert' : tone === 'success' ? 'status' : undefined}>
       <Icon name={ic} />
       <div className="ab-notice__body">{title && <b>{title}</b>}{children}</div>
       {action}
@@ -66,7 +69,18 @@ export function Notice({ tone = 'info', icon, title, children, action }: { tone?
 export function ErrorNotice({ error, title }: { error: unknown; title?: string }) {
   if (!error) return null;
   const msg = error instanceof ApiError ? apiMessage(error) : 'Щось пішло не так. Оновіть сторінку.';
-  return <Notice tone="danger" title={title ?? 'Не вдалося виконати дію'}>{msg}</Notice>;
+  return <Notice tone="danger" live title={title ?? 'Не вдалося виконати дію'}>{msg}</Notice>;
+}
+
+/** Дані не завантажились: пояснення й повтор. Порожній стан чи вічний скелет тут обманюють — людина думає, що даних немає. */
+export function LoadError({ error, title = 'Дані не завантажились', onRetry, busy }: { error: unknown; title?: string; onRetry: () => void; busy?: boolean }) {
+  if (!error) return null;
+  return (
+    <div className="stack stack--tight">
+      <ErrorNotice error={error} title={title} />
+      <div><Btn size="sm" icon="refresh" busy={busy} onClick={onRetry}>Спробувати ще раз</Btn></div>
+    </div>
+  );
 }
 
 /** Помилка перевірки контракту — назвати поле людською мовою, а не шляхом у JSON. */
@@ -89,7 +103,7 @@ export function Empty({ title, children, action }: { title: string; children?: R
 
 export function Skeleton({ rows = 4 }: { rows?: number }) {
   return (
-    <div className="skel-block" aria-busy="true" aria-label="Завантаження">
+    <div className="skel-block" role="status" aria-busy="true" aria-label="Завантаження">
       {Array.from({ length: rows }, (_, i) => <span key={i} className="ab-skel" style={{ width: `${90 - (i % 3) * 18}%` }} />)}
     </div>
   );
@@ -101,6 +115,25 @@ export function Panel({ title, actions, children, className, flush }: { title?: 
       {(title || actions) && <div className="ab-panel__head">{typeof title === 'string' ? <h2>{title}</h2> : title}{actions}</div>}
       {flush ? children : <div className="ab-panel__body">{children}</div>}
     </section>
+  );
+}
+
+/** Таблиця, що на вузькому екрані прокручується сама, а не зсуває сторінку. Коли є що прокручувати, досяжна з клавіатури. */
+export function Table({ label, className, children, ...rest }: { label?: string; className?: string; children: ReactNode; 'aria-busy'?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [over, setOver] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setOver(el.scrollWidth > el.clientWidth + 1));
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+    return () => ro.disconnect();
+  }, []);
+  return (
+    <div ref={ref} className="table-scroll" {...(over ? { tabIndex: 0, role: 'region', 'aria-label': label ?? 'Таблиця' } : {})}>
+      <table className={cx('ab-table', className)} {...rest}>{children}</table>
+    </div>
   );
 }
 
@@ -184,15 +217,23 @@ export function focusFirstInvalid(root: ParentNode = document) {
  * Вкладки за шаблоном ARIA: Tab заходить лише на вибрану, стрілки, Home і End перемикають.
  * Якщо передати `id`, вкладки посилаються на <TabPanel tabsId={id}> через aria-controls.
  */
-export function Tabs<T extends string>({ value, tabs, onChange, id, label }: { value: T; tabs: { value: T; label: string; count?: number }[]; onChange: (v: T) => void; id?: string; label?: string }) {
+export function Tabs<T extends string>({ value, tabs, onChange, id, label }: { value: T; tabs: { value: T; label: string; count?: number }[]; onChange: (v: T) => unknown; id?: string; label?: string }) {
+  // фокус іде за вибраною вкладкою: якщо перемикання відхилили (незбережені зміни), він лишається, де був
+  const follow = useRef(false);
+  useEffect(() => { if (follow.current) { follow.current = false; refs.current[cur]?.focus(); } }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  // вибрана вкладка завжди на видноті: на телефоні ряд прокручується. Рухаємо лише сам ряд, не сторінку
+  useEffect(() => {
+    const el = refs.current[cur], row = el?.parentElement;
+    if (el && row) row.scrollLeft = el.offsetLeft - row.offsetLeft - (row.clientWidth - el.offsetWidth) / 2;
+  }, [value, tabs.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const cur = Math.max(0, tabs.findIndex((t) => t.value === value));
   const onKey = (e: KeyboardEvent<HTMLButtonElement>, i: number) => {
     const n = tabs.length;
     const j = e.key === 'ArrowRight' ? (i + 1) % n : e.key === 'ArrowLeft' ? (i - 1 + n) % n : e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : -1;
     if (j < 0) return;
     e.preventDefault();
-    refs.current[j]?.focus();
+    follow.current = true;
     onChange(tabs[j].value);
   };
   return (
@@ -227,15 +268,34 @@ export function Stepper({ value, onChange, min = 0, max = 9999, label }: { value
 /** Діалог лише для рішень, які треба захистити (скасувати, відхилити, очистити дані). Нативний <dialog>: фокус і Esc працюють самі. */
 export function Dialog({ open, title, children, footer, onClose }: { open: boolean; title: string; children: ReactNode; footer: ReactNode; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const back = useRef<HTMLElement | null>(null); // звідки відкрили: сюди повернути фокус
   const hid = useId();
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
-    if (open && !d.open) d.showModal();
+    if (open && !d.open) {
+      const from = document.activeElement as HTMLElement | null;
+      d.showModal();
+      // showModal ставить фокус на перше поле чи кнопку: віддаємо його тому, що позначено autoFocus
+      d.querySelector<HTMLElement>('[data-autofocus]')?.focus();
+      back.current = from;
+    }
     if (!open && d.open) d.close();
   }, [open]);
+  // діалог можуть прибрати зі сторінки, не закривши: події close тоді немає, а фокус лишився б ніде
+  useEffect(() => () => {
+    if (back.current && document.contains(back.current) && (!document.activeElement || document.activeElement === document.body)) back.current.focus();
+  }, []);
+  // Enter в однорядковому полі — головна кнопка діалогу, як у звичайній формі
+  const onEnter = (e: KeyboardEvent<HTMLDialogElement>) => {
+    const t = e.target as HTMLElement;
+    if (e.key !== 'Enter' || e.nativeEvent.isComposing || !(t instanceof HTMLInputElement) || ['checkbox', 'radio', 'button'].includes(t.type)) return;
+    e.preventDefault();
+    ref.current?.querySelector<HTMLButtonElement>('.ab-dialog__foot .ab-btn--primary:not(:disabled), .ab-dialog__foot .ab-btn--danger:not(:disabled)')?.click();
+  };
   return (
-    <dialog ref={ref} className="ab-dialog" onClose={onClose} aria-labelledby={hid}>
+    <dialog ref={ref} className="ab-dialog" aria-labelledby={hid} onKeyDown={onEnter}
+      onClose={() => { if (back.current && document.contains(back.current)) back.current.focus(); back.current = null; onClose(); }}>
       {open && (
         <>
           <div className="ab-dialog__head"><h2 id={hid}>{title}</h2></div>

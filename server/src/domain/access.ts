@@ -44,7 +44,7 @@ export const ROLE_LABELS: Record<Role, string> = {
 
 const ADMIN_WORK: Permission[] = [
   'booking.view.all', 'booking.create.any', 'booking.approve', 'booking.tentative', 'booking.cancel.any',
-  'booking.auto_confirm_always', 'service.view.all', 'service.manage', 'equipment.update_status',
+  'booking.auto_confirm_always', 'service.view.all', 'service.manage', 'equipment.update_status', 'rooms.manage',
   'reports.view', 'reports.export', 'audit.view',
 ];
 

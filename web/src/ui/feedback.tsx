@@ -9,7 +9,7 @@ import { Btn, Dialog, Icon } from './ui';
 
 type Tone = 'success' | 'info' | 'danger';
 type Toast = { id: number; text: string; tone: Tone };
-type Ask = { title: string; body?: ReactNode; confirm: string; danger?: boolean; resolve: (ok: boolean) => void };
+type Ask = { title: string; body?: ReactNode; confirm: string; cancel?: string; danger?: boolean; resolve: (ok: boolean) => void };
 
 let toasts: Toast[] = [];
 let ask: Ask | null = null;
@@ -22,8 +22,9 @@ export function announce(text: string, tone: Tone = 'success') {
   const id = ++seq;
   toasts = [...toasts.slice(-2), { id, text, tone }];
   emit();
-  setTimeout(() => { toasts = toasts.filter((t) => t.id !== id); emit(); }, 5000);
+  if (tone !== 'danger') setTimeout(() => dismiss(id), 6000); // помилку людина закриває сама, коли прочитає
 }
+const dismiss = (id: number) => { toasts = toasts.filter((t) => t.id !== id); emit(); };
 
 export function confirmAction(o: Omit<Ask, 'resolve'>): Promise<boolean> {
   ask?.resolve(false);
@@ -46,12 +47,13 @@ export function FeedbackHost() {
         {list.map((t) => (
           <div key={t.id} className={`ab-toast ab-toast--${t.tone}`}>
             <Icon name={t.tone === 'danger' ? 'x-circle' : t.tone === 'info' ? 'info' : 'check-circle'} size="sm" />{t.text}
+            {t.tone === 'danger' && <button type="button" className="ab-iconbtn ab-toast__x" aria-label="Закрити повідомлення" onClick={() => dismiss(t.id)}><Icon name="x" size="sm" /></button>}
           </div>
         ))}
       </div>
       <Dialog open={!!a} title={a?.title ?? ''} onClose={() => close(false)}
         footer={<>
-          <Btn kind="ghost" onClick={() => close(false)}>Не зараз</Btn>
+          <Btn kind="ghost" onClick={() => close(false)}>{a?.cancel ?? 'Не зараз'}</Btn>
           <Btn kind={a?.danger ? 'danger' : undefined} autoFocus onClick={() => close(true)}>{a?.confirm}</Btn>
         </>}>
         {a?.body}

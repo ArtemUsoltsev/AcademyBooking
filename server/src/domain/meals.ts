@@ -4,12 +4,13 @@
 import { parse, type Db } from '../db/db.ts';
 import { getSettings } from './settings.ts';
 import { personsText, upToPersonsText } from './text.ts';
-import { addMinutes, atKyiv, kyiv, kyivDate, overlaps } from './time.ts';
+import { addMinutes, atKyiv, daysBetween, kyiv, kyivDate, overlaps } from './time.ts';
 
 export interface Zone { id: string; name: string; floor: number | null; capacity: number; room_id: string | null; note: string | null }
 export interface MealMeta { id: string; name: string; meal_kind: 'coffee' | 'lunch'; duration_min: number }
 export interface MealItemInput { service_item_id: string; quantity?: number | null; serve_at?: string | null; zone_id?: string | null }
 export interface PlannedMeal {
+  index: number; // котра це позиція в переліку послуг заявки
   service_item_id: string; name: string; kind: 'coffee' | 'lunch';
   zone: Zone; zone_auto: boolean; people: number;
   start_at: string | null; end_at: string | null;
@@ -40,16 +41,42 @@ export function autoZone(zs: Zone[], people: number): Zone {
 export function planMeals(db: Db, items: MealItemInput[] | undefined, participants: number, zs = zones(db), meta = mealMeta(db)): PlannedMeal[] {
   const out: PlannedMeal[] = [];
   if (!zs.length) return out;
-  for (const it of items ?? []) {
+  for (const [index, it] of (items ?? []).entries()) {
     const m = meta.get(it.service_item_id);
     if (!m) continue;
     const people = it.quantity ?? participants;
     const chosen = it.zone_id ? zs.find((z) => z.id === it.zone_id) : undefined;
     const zone = chosen ?? autoZone(zs, people);
-    const start = it.serve_at ?? null;
-    out.push({ service_item_id: m.id, name: m.name, kind: m.meal_kind, zone, zone_auto: !chosen, people, start_at: start, end_at: start ? addMinutes(start, m.duration_min) : null });
+    const start = it.serve_at ? new Date(it.serve_at).toISOString() : null; // час може прийти зі зсувом (+02:00), а далі порівнюємо рядки
+    out.push({ index, service_item_id: m.id, name: m.name, kind: m.meal_kind, zone, zone_auto: !chosen, people, start_at: start, end_at: start ? addMinutes(start, m.duration_min) : null });
   }
   return out;
+}
+
+type Span = { start_at: string; end_at: string };
+/**
+ * Захід перенесли, а послуги окремо не чіпали: час подачі їде за своїм днем. Днів стільки ж — відповідність за порядком,
+ * і час зсувається на стільки, на скільки змінився початок; кількість інша — за датою; дня вже немає — час лишається,
+ * і людина побачить «поза часом заходу».
+ */
+export function shiftServeTimes<T extends { serve_at?: string | null }>(items: T[], was: Span[], now: Span[]): T[] {
+  const byStart = (xs: Span[]) => xs.map((s) => ({ start_at: new Date(s.start_at).toISOString(), end_at: new Date(s.end_at).toISOString() })).sort((a, b) => a.start_at.localeCompare(b.start_at));
+  const old = byStart(was);
+  const cur = byStart(now);
+  return items.map((it) => {
+    if (!it.serve_at) return it;
+    const at = new Date(it.serve_at).toISOString();
+    let i = old.findIndex((s) => s.start_at <= at && at <= s.end_at);
+    if (i < 0) i = old.findIndex((s) => kyivDate(s.start_at) === kyivDate(at));
+    if (i < 0) return it;
+    // днів стільки ж — за порядком: дату шукати не можна, бо 26–27 → 27–28 злило б обидва дні в один
+    const near = (s: Span) => Math.abs(Date.parse(s.start_at) - Date.parse(old[i].start_at));
+    const to = cur.length === old.length ? cur[i] : cur.filter((s) => kyivDate(s.start_at) === kyivDate(old[i].start_at)).sort((x, y) => near(x) - near(y))[0];
+    if (!to || to.start_at === old[i].start_at) return it;
+    const a = kyiv(old[i].start_at);
+    const b = kyiv(to.start_at);
+    return { ...it, serve_at: kyiv(at).plus({ days: daysBetween(a.toISODate()!, b.toISODate()!), minutes: b.hour * 60 + b.minute - a.hour * 60 - a.minute }).toUTC().toISO()! };
+  });
 }
 
 /** Уже заплановані кава-паузи й обіди інших заявок на цей день (активні статуси). */
@@ -59,7 +86,7 @@ export function busyMeals(db: Db, day: string, excludeBookingId?: string | null)
   const rows = db.all<{ id: string; number: string; title: string; status: string; participants: number; items_json: string; company: string }>(
     `SELECT b.id, b.number, b.title, b.status, b.participants, b.items_json, c.short_name AS company
      FROM bookings b JOIN companies c ON c.id = b.company_id
-     WHERE b.status IN (${ACTIVE.map((s) => `'${s}'`).join(',')}) AND ($ex IS NULL OR b.id <> $ex)
+     WHERE b.items_json <> '[]' AND b.status IN (${ACTIVE.map((s) => `'${s}'`).join(',')}) AND ($ex IS NULL OR b.id <> $ex)
        AND EXISTS (SELECT 1 FROM booking_slots s WHERE s.booking_id = b.id AND s.start_at < $to AND s.end_at > $from)`,
     { from, to, ex: excludeBookingId ?? null });
   const zs = zones(db);
@@ -81,17 +108,18 @@ export function clash(aStart: string, aEnd: string, bStart: string, bEnd: string
 
 /** Найближчий вільний час у зоні (крок 15 хв, 08:00–19:00): до трьох варіантів, ближчі до бажаного — першими. */
 export function freeTimes(busy: BusyMeal[], zoneId: string, day: string, durationMin: number, gapMin: number, wanted: string, limit = 3): string[] {
-  const inZone = busy.filter((b) => b.zone_id === zoneId);
-  const out: string[] = [];
-  for (let t = atKyiv(day, '08:00'); t <= atKyiv(day, '19:00'); t = addMinutes(t, 15)) {
-    const end = addMinutes(t, durationMin);
-    if (!inZone.some((b) => clash(t, end, b.start_at, b.end_at, gapMin))) out.push(t);
-  }
-  const w = new Date(wanted).getTime();
-  return out.sort((a, b) => Math.abs(new Date(a).getTime() - w) - Math.abs(new Date(b).getTime() - w)).slice(0, limit).sort();
+  const ms = (iso: string) => new Date(iso).getTime();
+  const gap = gapMin * 60000;
+  const inZone = busy.filter((b) => b.zone_id === zoneId).map((b) => ({ from: ms(b.start_at) - gap, to: ms(b.end_at) + gap }));
+  const last = ms(atKyiv(day, '19:00'));
+  const out: number[] = [];
+  for (let t = ms(atKyiv(day, '08:00')); t <= last; t += 15 * 60000)
+    if (!inZone.some((b) => t < b.to && t + durationMin * 60000 > b.from)) out.push(t);
+  const w = ms(wanted);
+  return out.sort((a, b) => Math.abs(a - w) - Math.abs(b - w)).slice(0, limit).sort((a, b) => a - b).map((t) => new Date(t).toISOString());
 }
 
-export interface MealViolation { code: string; level: 'block' | 'warn'; message: string; service_item_id: string; alternatives?: { rooms: never[]; times: { start_at: string; end_at: string }[] } }
+export interface MealViolation { code: string; level: 'block' | 'warn'; message: string; service_item_id: string; item_index: number; alternatives?: { rooms: never[]; times: { start_at: string; end_at: string }[] } }
 
 /**
  * Перевірка харчування заявки: час подачі вказано, група вміщується в зону, зона в цей час вільна від інших груп.
@@ -108,7 +136,7 @@ export function checkMeals(db: Db, items: MealItemInput[] | undefined, participa
   const busyOn = (day: string) => busyByDay.get(day) ?? busyByDay.set(day, busyMeals(db, day, excludeBookingId)).get(day)!;
 
   for (const p of planned) {
-    const at = { service_item_id: p.service_item_id };
+    const at = { service_item_id: p.service_item_id, item_index: p.index };
     const label = `${p.name}`;
     if (!p.start_at || !p.end_at) {
       v.push({ code: 'MEAL_TIME_REQUIRED', level: 'block', message: `${label}: вкажіть час подачі — від нього залежить, коли група займе ${p.zone.name}`, ...at });

@@ -7,9 +7,9 @@ import { can, useInvalidate, useMe } from '../api/queries';
 import { BookingLine } from '../features/BookingLine';
 import { MealsPanel } from '../features/MealsPanel';
 import { CancelDialog, RejectDialog, WarningsConfirm, useApprove } from '../features/actions';
-import { dm, hm, kyiv, nowKyiv, people, plural, relative, quote } from '../lib/format';
+import { dm, hm, isoDate, kyiv, nowKyiv, people, plural, relative, quote } from '../lib/format';
 import { announce } from '../ui/feedback';
-import { Btn, Empty, ErrorNotice, Icon, PageHead, Panel, Skeleton, StatusBadge, cx } from '../ui/ui';
+import { Btn, Empty, ErrorNotice, Icon, LoadError, Notice, PageHead, Panel, Skeleton, StatusBadge, cx } from '../ui/ui';
 
 type Filter = 'all' | 'pending' | 'holds' | 'changes';
 const FILTERS: Filter[] = ['all', 'pending', 'holds', 'changes'];
@@ -38,7 +38,7 @@ export function Today() {
   // фільтр черги в адресі: «Назад» повертає попередній, посилання можна переслати
   const [sp, setSp] = useSearchParams();
   const filter = (FILTERS.includes(sp.get('filter') as Filter) ? sp.get('filter') : 'all') as Filter;
-  const setFilter = (f: Filter) => setSp(f === 'all' ? {} : { filter: f });
+  const setFilter = (f: Filter) => setSp(f === 'all' ? {} : { filter: f }, { replace: true });
   // один діалог на сторінку, а не два в кожному рядку черги
   const [dlg, setDlg] = useState<{ kind: 'reject' | 'cancel'; b: S['BookingSummary'] } | null>(null);
   const phone = usePhone();
@@ -67,7 +67,8 @@ export function Today() {
     <div className="page">
       <PageHead title="Сьогодні" sub={nowKyiv().setLocale('uk').toFormat('cccc, d MMMM')}
         actions={<Link className="ab-btn" to="/new"><Icon name="plus" size="sm" />Нова заявка</Link>} />
-      <ErrorNotice error={today.error ?? queue.error} title="Не вдалося завантажити дані" />
+      <LoadError error={today.error ?? queue.error} title={t ? 'Дані не оновились' : 'Не вдалося завантажити дані'} busy={today.isFetching || queue.isFetching} onRetry={() => { void today.refetch(); void queue.refetch(); }} />
+      <RoomConflicts list={t?.room_conflicts ?? []} />
 
       <div className="counters" role="group" aria-label="Фільтр черги">
         {counters.map((c) => (
@@ -86,27 +87,62 @@ export function Today() {
         <Panel title={<h2 id="queue-head" tabIndex={-1}>{filter === 'all' ? 'Чекають вашої дії' : counters.find((c) => c.key === filter)?.label}</h2>}
           actions={filter !== 'all' && <Btn size="sm" kind="ghost" onClick={() => setFilter('all')}>Показати всі</Btn>} flush>
           {queue.isPending ? <div className="pad"><Skeleton rows={6} /></div>
+            : !queue.data ? <p className="pad muted">Черга не завантажилась.</p>
             : items.length === 0 ? (
               <div className="pad"><Empty title={emptyTitle}>{emptyText}</Empty></div>
             ) : (
               <>
                 <div className="lines">{shown.map((b) => <QueueItem key={b.id} b={b} onDialog={(kind) => setDlg({ kind, b })} />)}</div>
                 {shown.length < items.length && <div className="pad"><Btn kind="ghost" className="today-more" onClick={() => setAllQueue(true)}>Показати всі {items.length}</Btn></div>}
+                {queue.data.total > queue.data.items.length && <p className="pad muted small">Показано перші {queue.data.items.length} з {queue.data.total}. <Link to="/bookings?tab=action">Уся черга — у «Заявках»</Link></p>}
               </>
             )}
         </Panel>
 
         {/* праворуч спершу те, що відбувається сьогодні; проблеми служб — нижче й лише актуальні */}
         <div className="stack">
-          <EventsToday events={t?.events ?? []} loading={today.isPending} />
+          {(t || today.isPending) && <EventsToday events={t?.events ?? []} loading={today.isPending} />}
           <HoldsPanel holds={t?.holds_expiring ?? []} />
-          <ServicesPanel problems={t?.service_problems ?? []} escalations={t?.escalations ?? []} loading={today.isPending} />
+          {(t || today.isPending) && <ServicesPanel problems={t?.service_problems ?? []} escalations={t?.escalations ?? []} loading={today.isPending} />}
+          <NotDonePanel tasks={t?.service_not_done ?? []} />
           <MealsPanel />
         </div>
       </div>
-      {dlg && <RejectDialog booking={dlg.b} open={dlg.kind === 'reject'} onClose={() => setDlg(null)} />}
-      {dlg && <CancelDialog booking={dlg.b} open={dlg.kind === 'cancel'} onClose={() => setDlg(null)} />}
+      {dlg && <RejectDialog booking={dlg.b} open={dlg.kind === 'reject'} onClose={() => setDlg(null)} onDone={toQueue} />}
+      {dlg && <CancelDialog booking={dlg.b} open={dlg.kind === 'cancel'} onClose={() => setDlg(null)} onDone={toQueue} />}
     </div>
+  );
+}
+
+/** Рішення з діалогу: рядок зникне, тож фокус — на заголовок черги (діалог сам повертає його на кнопку, якої вже не буде). */
+const toQueue = () => setTimeout(() => document.getElementById('queue-head')?.focus(), 400);
+
+/** Заходи в залах, які закрито: хтось має перенести їх, поки не пізно. */
+function RoomConflicts({ list }: { list: S['RoomConflict'][] }) {
+  if (!list.length) return null;
+  return (
+    <Notice tone="danger" title={`${list.length} ${plural(list.length, 'захід стоїть', 'заходи стоять', 'заходів стоять')} у залі, який закрито на обслуговування`}>
+      <ul className="plain-list">
+        {list.slice(0, 8).map((x) => <li key={`${x.booking_id}-${x.start_at}`}><Link to={`/bookings/${x.booking_id}`}>{x.title}</Link>, {x.room_name}, {relative(x.start_at)} · <Link to={`/placement?date=${isoDate(x.start_at)}`}>розміщення дня</Link></li>)}
+      </ul>
+      {list.length > 8 && <p className="small">І ще {list.length - 8}.</p>}
+    </Notice>
+  );
+}
+
+/** Захід минув, а служба не закрила запит: спитати її або закрити самому. */
+function NotDonePanel({ tasks }: { tasks: S['Task'][] }) {
+  if (!tasks.length) return null;
+  return (
+    <Panel title={`Не позначено виконаним · ${tasks.length}`} actions={<Link className="ab-btn ab-btn--ghost ab-btn--sm" to="/tasks">Усі запити</Link>}>
+      <p className="muted small">Захід минув, а служба не закрила свій запит.</p>
+      <ul className="mini-list">
+        {tasks.slice(0, SERVICES_SHOWN).map((x) => (
+          <li key={x.id}><span className="ab-badge ab-badge--warning">Без відповіді</span><div><Link to={`/tasks?request=${x.id}`}><b>{x.service_name}</b> · {x.booking_title}</Link><small>{x.rooms} · {relative(x.first_start_at)}</small></div></li>
+        ))}
+      </ul>
+      {tasks.length > SERVICES_SHOWN && <p className="muted small">І ще {tasks.length - SERVICES_SHOWN} — в усіх запитах.</p>}
+    </Panel>
   );
 }
 
@@ -132,12 +168,16 @@ function QueueItem({ b, onDialog }: { b: S['BookingSummary']; onDialog: (kind: '
   });
   const hasWarn = !!b.risks?.some((r) => r.level === 'warn');
   const hasBlock = !!b.risks?.some((r) => r.level === 'block');
+  // зал ще не обрано — це не конфлікт, а крок, який робить адміністратор
+  const noRoomOnly = hasBlock && b.risks!.filter((r) => r.level === 'block').every((r) => r.code === 'ROOM_UNASSIGNED');
   const name = quote(b.title);
   let actions;
   if (b.status === 'pending') {
     actions = (
       <>
-        {hasBlock
+        {noRoomOnly && b.slots[0]
+          ? <Link className="ab-btn ab-btn--sm" to={`/placement?date=${isoDate(b.slots[0].start_at!)}`} aria-label={`Підібрати зал: ${name}`}>Підібрати зал</Link>
+          : hasBlock
           // з конфліктом погодити не можна: замість вимкненої кнопки — дія, яка веде до рішення
           ? <Link className="ab-btn ab-btn--sm" to={`/bookings/${b.id}`} aria-label={`Розв'язати конфлікт: ${name}`}>Розв'язати конфлікт</Link>
           : <Btn size="sm" busy={ap.busy} aria-label={`Погодити ${name}`} onClick={() => ap.approve(hasWarn)}>Погодити</Btn>}
@@ -172,7 +212,7 @@ function ServiceRow({ t }: { t: S['Task'] }) {
       </span>
       <div>
         <Link to={`/bookings/${t.booking_id}`}><b>{t.service_name}</b> · {t.booking_title}</Link>
-        <small>{t.rooms} · {relative(t.first_start_at)}{t.provider_comment && <> · «{t.provider_comment}»</>}</small>
+        <small>{t.rooms} · {relative(t.first_start_at)}{t.provider_comment && <> · {quote(t.provider_comment)}</>}</small>
       </div>
     </li>
   );

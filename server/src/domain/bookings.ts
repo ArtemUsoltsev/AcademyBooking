@@ -4,13 +4,14 @@ import { can, need, type Actor } from './access.ts';
 import { ApiError, badState, notFound } from './errors.ts';
 import { audit, bookingEvent } from './journal.ts';
 import { checkMoment, checkServeTimes, checkSlots } from './limits.ts';
+import { shiftServeTimes } from './meals.ts';
 import { adminIds, customerIds, notifyUsers, providerIds } from './notify.ts';
-import { rememberTyped } from './privacy.ts';
-import { matchApprovalRules, Rules, type CheckResult, type SlotDraft } from './rules.ts';
-import { cancelAllForBooking, syncRequests } from './services.ts';
+import { CONTACT, rememberTyped } from './privacy.ts';
+import { matchApprovalRules, needsAdminLook, Rules, type CheckResult, type SlotDraft } from './rules.ts';
+import { cancelAllForBooking, isLayout, syncRequests } from './services.ts';
 import { getSettings } from './settings.ts';
 import { count, fieldsText, participantsText, quantityText, quote } from './text.ts';
-import { atKyiv, kyiv, kyivDate, nowIso, WorkCalendar } from './time.ts';
+import { addMinutes, atKyiv, daysBetween, kyiv, kyivDate, nowIso, shiftDays, WorkCalendar } from './time.ts';
 
 export interface BookingInput {
   title: string;
@@ -44,7 +45,7 @@ const SAFE_FIELDS = ['title', 'notes', 'responsible', 'dietary_notes', 'layout_n
 
 export const getBooking = (db: Db, id: string) => db.get<BookingRow>('SELECT * FROM bookings WHERE id = $id', { id });
 export const getSlots = (db: Db, id: string) =>
-  db.all<SlotDraft & { id: string; blocked_from: string; blocked_to: string; buffer_before_min: number; buffer_after_min: number }>(
+  db.all<SlotDraft & { id: string; blocked_from: string; blocked_to: string; buffer_before_min: number; buffer_after_min: number; outcome?: string | null; actual_start_at?: string | null; actual_end_at?: string | null }>(
     'SELECT * FROM booking_slots WHERE booking_id = $id ORDER BY start_at', { id });
 
 const firstStart = (db: Db, id: string) => getSlots(db, id)[0]?.start_at;
@@ -66,12 +67,24 @@ function validateSlots(db: Db, slots: SlotDraft[] | undefined) {
   });
 }
 
-const itemsText = (db: Db, items: { service_item_id: string; quantity?: number | null }[]) =>
+/** Коди з довідників: невідома техніка чи зона інакше мовчки перетворилась би на безіменне «Обладнання» або автоматичну зону. */
+function checkCodes(db: Db, input: Partial<BookingInput>) {
+  for (const e of input.equipment ?? [])
+    if (!db.get('SELECT 1 FROM equipment_types WHERE id = $id', { id: e.equipment_type_id })) throw new ApiError(400, 'unknown_equipment', 'Такої техніки немає в довіднику. Оновіть сторінку й оберіть зі списку');
+  for (const i of (input.items ?? []) as { zone_id?: string | null }[])
+    if (i.zone_id && !db.get('SELECT 1 FROM catering_zones WHERE id = $id', { id: i.zone_id })) throw new ApiError(400, 'unknown_zone', 'Такої зони харчування немає. Оновіть сторінку й оберіть зі списку');
+  if (input.layout_type && !isLayout(input.layout_type)) throw new ApiError(400, 'unknown_layout', 'Такої розстановки немає в довіднику');
+}
+
+/** Дні й зали для порівняння «чи не перенесли заявку відтоді». */
+const slotKeys = (xs: { room_id: string | null; start_at: string; end_at: string }[]) => json(xs.map((s) => [s.room_id, s.start_at, s.end_at]));
+
+const itemsText = (db: Db, items: { service_item_id: string; quantity?: number | null; serve_at?: string | null }[]) =>
   items.map((i) => {
     const si = db.get<{ name: string; unit: string }>('SELECT name, unit FROM service_items WHERE id = $id', { id: i.service_item_id });
     if (!si) return '';
     const q = i.quantity ? quantityText(si.unit, i.quantity) : '';
-    return q ? `${si.name}: ${q}` : si.name;
+    return `${q ? `${si.name}: ${q}` : si.name}${i.serve_at ? ` (${kyiv(i.serve_at).toFormat('dd.MM о HH:mm')})` : ''}`;
   }).filter(Boolean).join('; ') || 'немає';
 
 /** Що змінюється в заявці — рядки для листів: «Учасників було 5, стало 7.» */
@@ -121,35 +134,55 @@ function canManageOwn(a: Actor, b: BookingRow) {
 
 function nextNumber(db: Db, at: string) {
   const y = kyiv(at).year;
-  const last = db.get<{ number: string }>(`SELECT number FROM bookings WHERE number LIKE $p ORDER BY number DESC LIMIT 1`, { p: `AB-${y}-%` });
-  const n = last ? Number(last.number.split('-')[2]) + 1 : 1;
-  return `AB-${y}-${String(n).padStart(4, '0')}`;
+  // найбільше саме число, а не рядок: «10000» за абеткою менше за «9999»
+  const last = db.get<{ n: number | null }>(`SELECT MAX(CAST(substr(number, 9) AS INTEGER)) AS n FROM bookings WHERE number LIKE $p`, { p: `AB-${y}-%` })!.n ?? 0;
+  return `AB-${y}-${String(last + 1).padStart(4, '0')}`;
 }
 
-function resolveResponsible(db: Db, a: Actor, r: BookingInput['responsible']) {
+const badEmail = (s: string) => !/^[^\s@]+@[^\s@]+\.[^\s@.]{2,}$/.test(s.trim());
+const badPhone = (s: string) => s.replace(/\D/g, '').length < 7 || /[a-zа-яіїєґ]/i.test(s.replace(/(доб|вн|ext)\.?/gi, ''));
+/** Контакт із помилкою: на нього дзвонитимуть у день заходу. Те, що вже записано (зокрема приховане від гостя), не перевіряємо повторно. */
+export function checkContact(r: BookingInput['responsible'], base?: BookingRow) {
+  if (r?.email?.trim() && r.email !== base?.responsible_email && r.email !== CONTACT && badEmail(r.email))
+    throw new ApiError(400, 'bad_contact', 'Пошта відповідальної особи записана з помилкою: має бути на кшталт name@dtek.com');
+  if (r?.phone?.trim() && r.phone !== base?.responsible_phone && r.phone !== CONTACT && badPhone(r.phone))
+    throw new ApiError(400, 'bad_contact', 'Телефон відповідальної особи записано з помилкою');
+}
+
+/** Порожньо — автор заявки, хоч би хто її правив; лише телефон чи пошта — уточнення до того, хто вже записаний. */
+function resolveResponsible(db: Db, a: Actor, r: BookingInput['responsible'], base?: BookingRow) {
   if (r?.user_id) {
     const u = db.get<{ id: string; full_name: string; email: string; phone: string | null }>('SELECT id, full_name, email, phone FROM users WHERE id = $id', { id: r.user_id });
     if (!u) throw new ApiError(400, 'responsible_not_found', 'Відповідальну особу не знайдено');
     return { responsible_user_id: u.id, responsible_name: u.full_name, responsible_email: u.email, responsible_phone: r.phone ?? u.phone };
   }
   if (r?.name) return { responsible_user_id: null, responsible_name: r.name, responsible_email: r.email ?? null, responsible_phone: r.phone ?? null };
-  const me = db.get<{ phone: string | null }>('SELECT phone FROM users WHERE id = $id', { id: a.userId });
-  return { responsible_user_id: a.userId, responsible_name: a.name, responsible_email: a.email, responsible_phone: me?.phone ?? null };
+  if (r && base && (r.phone !== undefined || r.email !== undefined))
+    return { ...(r.phone !== undefined ? { responsible_phone: r.phone } : {}), ...(r.email !== undefined ? { responsible_email: r.email } : {}) };
+  const me = db.get<{ id: string; full_name: string; email: string; phone: string | null }>('SELECT id, full_name, email, phone FROM users WHERE id = $id', { id: base?.created_by ?? a.userId })!;
+  return { responsible_user_id: me.id, responsible_name: me.full_name, responsible_email: me.email, responsible_phone: r?.phone ?? me.phone };
 }
 
+/** Подовження (або, від адміністратора, скорочення) буфера «до», що вже діє. */
+const activeExtension = (b: { buffer_extension_approved?: unknown; [k: string]: any; buffer_extension_min?: number | null }) => (b.buffer_extension_approved ? b.buffer_extension_min ?? 0 : 0);
+
 function writeSlots(db: Db, rules: Rules, bookingId: string, slots: SlotDraft[], extension = 0) {
+  const facts = db.all<any>('SELECT room_id, start_at, outcome, actual_start_at, actual_end_at FROM booking_slots WHERE booking_id = $b AND outcome IS NOT NULL', { b: bookingId });
   db.run('DELETE FROM booking_slots WHERE booking_id = $b', { b: bookingId });
   for (const s of slots) {
     const c = rules.computeSlot(s, extension);
+    const fact = facts.find((x) => x.room_id === c.room_id && x.start_at === c.start_at);
     db.insert('booking_slots', {
       id: newId(), booking_id: bookingId, room_id: c.room_id, start_at: c.start_at, end_at: c.end_at,
       buffer_before_min: c.buffer_before_min, buffer_after_min: c.buffer_after_min, blocked_from: c.blocked_from, blocked_to: c.blocked_to,
       participants: s.participants ?? null,
+      ...(fact ? { outcome: fact.outcome, actual_start_at: fact.actual_start_at, actual_end_at: fact.actual_end_at } : {}),
     });
   }
 }
 
 function fieldsFrom(db: Db, a: Actor, input: BookingInput, base?: BookingRow) {
+  checkCodes(db, input);
   const kind = input.event_kind ?? base?.event_kind ?? 'internal';
   let companyId = input.company_id ?? base?.company_id ?? a.companyId;
   if (!can(a, 'booking.create.any')) {
@@ -168,8 +201,9 @@ function fieldsFrom(db: Db, a: Actor, input: BookingInput, base?: BookingRow) {
     participants: input.participants ?? base?.participants,
   };
   if (!out.title) throw new ApiError(400, 'title_required', 'Вкажіть назву заходу');
+  if ((input.buffer_extension_min ?? 0) < 0 && input.buffer_extension_min !== base?.buffer_extension_min && !can(a, 'booking.approve')) throw new ApiError(403, 'forbidden', 'Скоротити час на підготовку залу може лише адміністратор');
   if ('responsible' in input || !base) {
-    Object.assign(out, resolveResponsible(db, a, input.responsible));
+    Object.assign(out, resolveResponsible(db, a, input.responsible, base));
     rememberTyped(db, [a.userId, base?.created_by], input.responsible);
   }
   for (const k of ['layout_type', 'layout_note', 'dietary_notes', 'notes', 'buffer_extension_min', 'buffer_extension_reason'] as const)
@@ -190,7 +224,7 @@ function checkFor(db: Db, b: BookingRow, slots?: SlotDraft[], opts: { allowPast?
     equipment: parse(b.equipment_json, []),
     items: parse(b.items_json, []),
     exclude_booking_id: b.id,
-    buffer_extension_min: b.buffer_extension_approved ? b.buffer_extension_min : 0,
+    buffer_extension_min: activeExtension(b),
     allow_past: opts.allowPast,
     soft_conflicts: opts.soft,
     started: opts.started?.map((s) => s.start_at),
@@ -223,14 +257,14 @@ export function createBooking(db: Db, a: Actor, input: BookingInput): string {
       id, number: nextNumber(db, now), status: 'draft', created_by: a.userId, created_at: now, updated_at: now,
       equipment_json: '[]', items_json: '[]', request_key: input.request_key ?? null, ...f,
     });
-    writeSlots(db, rules, id, input.slots ?? [], f.buffer_extension_approved ? f.buffer_extension_min : 0);
+    writeSlots(db, rules, id, input.slots ?? [], activeExtension(f));
     bookingEvent(db, a, id, 'created', { firstStart: firstStart(db, id) });
     audit(db, a, { category: 'booking', action: 'created', entityType: 'booking', entityId: id, summary: `Створено чернетку ${quote(f.title)}` });
     return id;
   });
 }
 
-export function updateBooking(db: Db, a: Actor, id: string, { version, ...input }: BookingInput & { acknowledge_warnings?: boolean }, opts: { notify?: boolean; oldSlots?: ReturnType<typeof getSlots> } = {}): string[] {
+export function updateBooking(db: Db, a: Actor, id: string, { version, change_note, ...input }: BookingInput & { acknowledge_warnings?: boolean; change_note?: string | null }, opts: { notify?: boolean; oldSlots?: ReturnType<typeof getSlots> } = {}): string[] {
   return db.tx(() => {
     const b = getBooking(db, id);
     if (!b || !canSeeDetails(a, b)) throw notFound('Заявку');
@@ -245,32 +279,40 @@ export function updateBooking(db: Db, a: Actor, id: string, { version, ...input 
     validateSlots(db, input.slots);
     checkServeTimes(input.items);
     const rules = new Rules(db);
-    const f = fieldsFrom(db, a, input, b);
     const oldSlots = opts.oldSlots ?? getSlots(db, id); // розміщення дня вже зняло зали зі слотів і передає, як було
+    // перенесли лише дні — кава й обід їдуть разом із заходом
+    if (input.slots && !input.items) {
+      const items = parse<NonNullable<BookingInput['items']>>(b.items_json, []);
+      const moved = shiftServeTimes(items, oldSlots, input.slots);
+      if (json(moved) !== json(items)) input.items = moved;
+    }
+    const f = fieldsFrom(db, a, input, b);
     const lines = changeLines(db, b, oldSlots, input);
     const next = { ...b, ...f } as BookingRow;
     const slotsChanged = !!input.slots && JSON.stringify(input.slots.map((s) => [s.room_id, new Date(s.start_at).toISOString(), new Date(s.end_at).toISOString()])) !==
       JSON.stringify(oldSlots.map((s) => [s.room_id, s.start_at, s.end_at]));
+    const peopleInSlots = !!input.slots && json(input.slots.map((s) => s.participants ?? null)) !== json(oldSlots.map((s) => s.participants ?? null));
+    const extensionChanged = activeExtension(next) !== activeExtension(b);
     // правила перевіряємо, лише коли змінилось те, від чого вони залежать: коментар чи контакт можна виправити й під час заходу
-    const matters = slotsChanged || next.participants !== b.participants || (next.layout_type ?? null) !== (b.layout_type ?? null) ||
+    const matters = slotsChanged || peopleInSlots || extensionChanged || next.participants !== b.participants || (next.layout_type ?? null) !== (b.layout_type ?? null) ||
       next.equipment_json !== b.equipment_json || next.items_json !== b.items_json || (next.buffer_extension_min ?? null) !== (b.buffer_extension_min ?? null);
     // замовник може лишити конфлікт у заявці на погодженні; адміністратор зберігає лише без конфліктів, крім заявок, що ще чекають рішення
     if (b.status !== 'draft' && matters) enforce(checkFor(db, next, input.slots ?? oldSlots, { soft: !admin || b.status === 'pending', started: oldSlots }), !!input.acknowledge_warnings);
     db.update('bookings', id, { ...f, updated_at: nowIso(),
       ...(input.slots ? { after_hours: input.slots.some((s) => rules.isAfterHours(new Date(s.start_at).toISOString(), new Date(s.end_at).toISOString())) ? 1 : 0 } : {}) });
-    if (input.slots) writeSlots(db, rules, id, input.slots, next.buffer_extension_approved ? next.buffer_extension_min : 0);
+    if (input.slots || extensionChanged) writeSlots(db, rules, id, input.slots ?? oldSlots, activeExtension(next));
     if (b.status !== 'draft') {
       bookingEvent(db, a, id, slotsChanged ? 'moved' : 'changed', { firstStart: firstStart(db, id), payload: { fields: Object.keys(input) } });
       if (b.status === 'confirmed') syncRequests(db, a, getBooking(db, id) as any, getSlots(db, id));
-      if (opts.notify !== false && b.status !== 'pending' && b.created_by !== a.userId)
+      if (opts.notify !== false && (b.status !== 'pending' || slotsChanged) && b.created_by !== a.userId)
         notifyUsers(db, a, customerIds(db, id), {
           template: 'booking_changed', subject: `Змінено заявку: ${next.title}`,
-          lines: [`Адміністратор змінив заявку ${quote(next.title)} (${b.number}).`, ...(lines.length ? lines : [`Тепер: ${roomNames(db, getSlots(db, id))}, ${fmtWhen(getSlots(db, id))}.`])],
+          lines: [`Адміністратор змінив заявку ${quote(next.title)} (${b.number}).`, ...(lines.length ? lines : [`Тепер: ${roomNames(db, getSlots(db, id))}, ${fmtWhen(getSlots(db, id))}.`]), ...(change_note?.trim() ? [`Причина: ${change_note.trim()}`] : [])],
           button: { label: 'Відкрити заявку', path: `/bookings/${id}` }, entity: { type: 'booking', id },
         });
     }
     audit(db, a, { category: 'booking', action: slotsChanged ? 'moved' : 'updated', entityType: 'booking', entityId: id,
-      summary: slotsChanged ? `Змінено зал і час: ${roomNames(db, getSlots(db, id))}, ${fmtWhen(getSlots(db, id))}` : `Змінено: ${fieldsText(Object.keys(input)) || 'дані заявки'}`,
+      summary: (slotsChanged ? `Змінено зал і час: ${roomNames(db, getSlots(db, id))}, ${fmtWhen(getSlots(db, id))}` : `Змінено: ${fieldsText(Object.keys(input)) || 'дані заявки'}`) + (change_note?.trim() ? `. Причина: ${change_note.trim()}` : ''),
       old: { ...pick(b, Object.keys(f)), slots: oldSlots.map((s) => pick(s, ['room_id', 'start_at', 'end_at'])) }, new: { ...f, slots: input.slots } });
     return lines;
   });
@@ -301,19 +343,22 @@ export function submitBooking(db: Db, a: Actor, id: string, opts: { acknowledge_
     const slots = getSlots(db, id);
     // адміністратор, що підтверджує одразу, розводить конфлікти сам; решта подає і з конфліктом — він піде на погодження
     const direct = can(a, 'booking.auto_confirm_always');
-    const res = checkFor(db, b, undefined, { soft: !direct });
+    const checked = direct ? approvedExtension(b) : b;
+    const res = checkFor(db, checked, undefined, { soft: !direct });
     enforce(res, !!opts.acknowledge_warnings);
-    const needsAdmin = res.violations.some((v) => v.resolvable || v.code === 'ROOM_UNASSIGNED');
+    const needsAdmin = needsAdminLook(res.violations, getSettings(db)) || !!b.buffer_extension_min;
     const now = nowIso();
     const first = slots[0].start_at;
+    if (direct) applyExtension(db, b);
     const base = { submitted_at: now, updated_at: now, warnings_acknowledged: opts.acknowledge_warnings ? 1 : 0,
       after_hours: slots.some((s) => new Rules(db).isAfterHours(s.start_at, s.end_at)) ? 1 : 0 };
 
     if (direct) {
       if (opts.hold_until) {
-        db.update('bookings', id, { ...base, status: 'tentative', hold_until: new Date(opts.hold_until).toISOString(), approved_by: a.userId, approved_on_behalf_of: a.onBehalfOf });
+        const until = holdLimit(new Date(opts.hold_until).toISOString(), first);
+        db.update('bookings', id, { ...base, status: 'tentative', hold_until: until, approved_by: a.userId, approved_on_behalf_of: a.onBehalfOf });
         bookingEvent(db, a, id, 'held', { firstStart: first });
-        audit(db, a, { category: 'booking', action: 'held', entityType: 'booking', entityId: id, summary: `Поставлено резерв до ${kyiv(opts.hold_until).toFormat('dd.MM')}` });
+        audit(db, a, { category: 'booking', action: 'held', entityType: 'booking', entityId: id, summary: `Поставлено резерв до ${kyiv(until).toFormat('dd.MM')}` });
       } else {
         db.update('bookings', id, { ...base, status: 'confirmed', approved_by: a.userId, approved_on_behalf_of: a.onBehalfOf, approved_at: now });
         bookingEvent(db, a, id, 'approved', { firstStart: first });
@@ -349,14 +394,36 @@ export function submitBooking(db: Db, a: Actor, id: string, opts: { acknowledge_
   });
 }
 
+/** Резерв діє в майбутньому й не довше, ніж до початку заходу. */
+function holdLimit(until: string, first: string | undefined) {
+  if (until <= nowIso()) throw new ApiError(400, 'hold_in_past', 'Резерв можна поставити лише до майбутньої дати');
+  return first && first < until ? first : until;
+}
+
+const approvedExtension = (b: BookingRow): BookingRow => ({ ...b, buffer_extension_approved: b.buffer_extension_min ? 1 : 0 });
+/** Разом із заявкою адміністратор погоджує і прохання про довшу підготовку залу: відтепер вона тримає час. */
+function applyExtension(db: Db, b: BookingRow) {
+  if (!b.buffer_extension_min || b.buffer_extension_approved) return;
+  db.update('bookings', b.id, { buffer_extension_approved: 1 });
+  writeSlots(db, new Rules(db), b.id, getSlots(db, b.id), b.buffer_extension_min);
+}
+
+/** Двоє адміністраторів вирішують одну заявку: другий має знати, хто й коли встиг. */
+function decidedBy(db: Db, b: BookingRow) {
+  if (b.status !== 'confirmed' || !b.approved_at) return null;
+  const who = b.approved_by && db.get<{ full_name: string }>('SELECT full_name FROM users WHERE id = $id', { id: b.approved_by })?.full_name;
+  return `Заявку вже погоджено ${kyiv(b.approved_at).toFormat('dd.MM о HH:mm')}${who ? `, це зробили: ${who}` : ' автоматично'}`;
+}
+
 export function approveBooking(db: Db, a: Actor, id: string, opts: { comment?: string | null; acknowledge_warnings?: boolean; version?: number }) {
   need(a, 'booking.approve');
   return db.tx(() => {
     const b = getBooking(db, id);
     if (!b) throw notFound('Заявку');
-    if (!['pending', 'tentative'].includes(b.status)) throw badState('Погодити можна заявку на погодженні або резерв');
+    if (!['pending', 'tentative'].includes(b.status)) throw badState(decidedBy(db, b) ?? 'Погодити можна заявку на погодженні або резерв');
     mustBeFresh(b, opts.version);
-    enforce(checkFor(db, b), !!opts.acknowledge_warnings);
+    enforce(checkFor(db, approvedExtension(b)), !!opts.acknowledge_warnings);
+    applyExtension(db, b);
     const now = nowIso();
     db.update('bookings', id, { status: 'confirmed', approved_by: a.userId, approved_on_behalf_of: a.onBehalfOf, approved_at: now, needs_review: 0, updated_at: now });
     const slots = getSlots(db, id);
@@ -377,10 +444,10 @@ export function rejectBooking(db: Db, a: Actor, id: string, reason: string, vers
   return db.tx(() => {
     const b = getBooking(db, id);
     if (!b) throw notFound('Заявку');
-    if (!['pending', 'tentative'].includes(b.status)) throw badState('Відхилити можна заявку на погодженні або резерв');
+    if (!['pending', 'tentative'].includes(b.status)) throw badState(decidedBy(db, b) ?? 'Відхилити можна заявку на погодженні або резерв');
     mustBeFresh(b, version);
     const now = nowIso();
-    db.update('bookings', id, { status: 'rejected', reject_reason: reason, rejected_by: a.userId, rejected_at: now, updated_at: now });
+    db.update('bookings', id, { status: 'rejected', needs_review: 0, reject_reason: reason, rejected_by: a.userId, rejected_at: now, updated_at: now });
     bookingEvent(db, a, id, 'rejected', { firstStart: firstStart(db, id), payload: { reason } });
     audit(db, a, { category: 'booking', action: 'rejected', entityType: 'booking', entityId: id, summary: `Відхилено: ${reason}` });
     cancelAllForBooking(db, a, id, `Заявку відхилено: ${reason}`); // у резерві могли бути запити, створені вручну
@@ -399,10 +466,11 @@ export function holdBooking(db: Db, a: Actor, id: string, holdUntil?: string | n
     if (!b) throw notFound('Заявку');
     if (b.status !== 'pending') throw badState('Поставити резерв можна лише для заявки на погодженні');
     mustBeFresh(b, version);
-    enforce(checkFor(db, b), true);
+    enforce(checkFor(db, approvedExtension(b)), true);
     checkMoment(holdUntil, 'Резерв');
     const s = getSettings(db);
-    const until = holdUntil ? new Date(holdUntil).toISOString() : atKyiv(new WorkCalendar(db).shiftWorkingDays(kyivDate(nowIso()), s.hold_default_working_days), '18:00');
+    const until = holdLimit(holdUntil ? new Date(holdUntil).toISOString() : atKyiv(new WorkCalendar(db).shiftWorkingDays(kyivDate(nowIso()), s.hold_default_working_days), '18:00'), firstStart(db, id));
+    applyExtension(db, b);
     db.update('bookings', id, { status: 'tentative', hold_until: until, updated_at: nowIso() });
     bookingEvent(db, a, id, 'held', { firstStart: firstStart(db, id) });
     audit(db, a, { category: 'booking', action: 'held', entityType: 'booking', entityId: id, summary: `Поставлено резерв до ${kyiv(until).toFormat('dd.MM')} о ${kyiv(until).toFormat('HH:mm')}` });
@@ -422,7 +490,9 @@ export function extendHold(db: Db, a: Actor, id: string) {
     if (b.status !== 'tentative') throw badState('Продовжити можна лише резерв: заявка вже не в резерві');
     const s = getSettings(db);
     const from = b.hold_until && b.hold_until > nowIso() ? b.hold_until : nowIso();
-    const until = atKyiv(new WorkCalendar(db).shiftWorkingDays(kyivDate(from), s.hold_extension_working_days), '18:00');
+    const first = firstStart(db, id);
+    if (first && (first <= nowIso() || b.hold_until === first)) throw badState('Довше резерв не продовжити: він уже діє до самого початку заходу. Погодьте заявку або відхиліть її');
+    const until = holdLimit(atKyiv(new WorkCalendar(db).shiftWorkingDays(kyivDate(from), s.hold_extension_working_days), '18:00'), first);
     db.update('bookings', id, { hold_until: until, hold_extensions: (b.hold_extensions ?? 0) + 1, needs_review: 0, updated_at: nowIso() });
     bookingEvent(db, a, id, 'hold_extended', { firstStart: firstStart(db, id) });
     audit(db, a, { category: 'booking', action: 'hold_extended', entityType: 'booking', entityId: id, summary: `Резерв продовжено до ${kyiv(until).toFormat('dd.MM')}` });
@@ -446,7 +516,7 @@ export function cancelBooking(db: Db, a: Actor, id: string, reasonId?: string | 
     const late = !!first && ['confirmed', 'tentative'].includes(b.status) &&
       new WorkCalendar(db).workingDaysBefore(now, first) < s.late_cancellation_working_days;
     const sentBefore = db.get<{ n: number }>(`SELECT COUNT(*) n FROM service_requests WHERE booking_id = $b AND status IN ('sent','accepted','problem','done')`, { b: id })!.n;
-    db.update('bookings', id, { status: 'cancelled', cancel_reason_id: reason ? reasonId : null, cancel_comment: comment ?? null, cancelled_by: a.userId, cancelled_at: now, is_late_cancellation: late ? 1 : 0, updated_at: now });
+    db.update('bookings', id, { status: 'cancelled', needs_review: 0, cancel_reason_id: reason ? reasonId : null, cancel_comment: comment ?? null, cancelled_by: a.userId, cancelled_at: now, is_late_cancellation: late ? 1 : 0, updated_at: now });
     const why = reason?.name ?? 'чернетку видалено';
     bookingEvent(db, a, id, 'cancelled', { firstStart: first, isLate: late, payload: { reason: reason?.name ?? null, comment, requests_already_sent: sentBefore } });
     cancelAllForBooking(db, a, id, `Захід скасовано: ${why}`);
@@ -477,6 +547,86 @@ export function copyBooking(db: Db, a: Actor, id: string): string {
   return newIdV;
 }
 
+// ---------- Повторюваний захід ----------
+export interface RepeatResult { date: string; booking_id: string | null; number: string | null; status: string | null; problems: { level: string; message: string }[] }
+
+/** Той самий захід в інші дні: кожен повтор — окрема заявка зі своїм погодженням. `preview` — лише показати, що завадить. */
+export function repeatBooking(db: Db, a: Actor, id: string, dates: string[], opts: { preview?: boolean; submit?: boolean } = {}): RepeatResult[] {
+  need(a, 'booking.create.any', 'booking.create.own_company');
+  return db.tx(() => {
+    const b = getBooking(db, id);
+    if (!b || !canSeeDetails(a, b)) throw notFound('Заявку');
+    if (!canManageOwn(a, b)) throw new ApiError(403, 'forbidden', 'Повторити може автор, свій бізнес або адміністратор');
+    const slots = getSlots(db, id);
+    if (!slots.length) throw badState('Спершу вкажіть у заявці зал і час: повторювати поки нічого');
+    const day0 = kyivDate(slots[0].start_at);
+    const items = parse<NonNullable<BookingInput['items']>>(b.items_json, []);
+    const series = b.series_id ?? id;
+    const direct = can(a, 'booking.auto_confirm_always');
+    const taken: string[] = [];
+    return [...new Set(dates)].sort().map((date): RepeatResult => {
+      const days = daysBetween(day0, date);
+      if (!days) throw new ApiError(400, 'bad_date', 'Серед дат повтору є день самого заходу');
+      const moved: SlotDraft[] = slots.map((s) => ({ room_id: s.room_id, start_at: shiftDays(s.start_at, days), end_at: shiftDays(s.end_at, days), participants: s.participants }));
+      checkSlots(moved);
+      const draft: BookingInput = {
+        title: b.title, event_kind: b.event_kind, event_format: b.event_format, company_id: can(a, 'booking.create.any') ? b.company_id : a.companyId,
+        responsible: b.responsible_user_id ? { user_id: b.responsible_user_id, phone: b.responsible_phone } : { name: b.responsible_name, email: b.responsible_email, phone: b.responsible_phone },
+        participants: b.participants, layout_type: b.layout_type, layout_note: b.layout_note, equipment: parse(b.equipment_json, []),
+        items: items.map((i) => (i.serve_at ? { ...i, serve_at: shiftDays(i.serve_at, days) } : i)),
+        dietary_notes: b.dietary_notes, notes: b.notes, room_keep: !!b.room_keep, slots: moved,
+        // скоротити підготовку залу може лише адміністратор: у повторі замовника вона звичайна
+        ...((b.buffer_extension_min ?? 0) < 0 && !can(a, 'booking.approve') ? {} : { buffer_extension_min: b.buffer_extension_min, buffer_extension_reason: b.buffer_extension_reason }),
+      };
+      const res = checkFor(db, { ...b, id: '', items_json: json(draft.items) } as BookingRow, moved, { soft: !direct });
+      const problems = res.violations.filter((v) => v.code !== 'ALTERNATIVES').map((v) => ({ level: v.level, message: v.message }));
+      if (moved.some((m) => taken.includes(kyivDate(m.start_at)))) problems.push({ level: 'block', message: 'Дні повторів накладаються один на одного' });
+      taken.push(...moved.map((m) => kyivDate(m.start_at)));
+      if (opts.preview) return { date, booking_id: null, number: null, status: null, problems };
+      const made = createBooking(db, a, draft);
+      db.update('bookings', made, { copied_from_id: id, series_id: series });
+      if (!b.series_id) db.update('bookings', id, { series_id: series });
+      const blocked = problems.some((p) => p.level === 'block');
+      const status = opts.submit && !blocked ? submitBooking(db, a, made, { acknowledge_warnings: true }) : 'draft';
+      return { date, booking_id: made, number: getBooking(db, made)!.number, status, problems };
+    });
+  });
+}
+
+// ---------- Факт після заходу (ТЗ 2.5.4) ----------
+export interface OutcomeInput { slots: { slot_id: string; outcome: 'held' | 'not_held'; actual_start_at?: string | null; actual_end_at?: string | null }[]; note?: string | null; version?: number }
+
+/** Адміністратор записує, як було насправді: чи відбувся захід і коли зайшли й вийшли. План у заявці не змінюється. */
+export function recordOutcome(db: Db, a: Actor, id: string, input: OutcomeInput) {
+  need(a, 'booking.approve');
+  return db.tx(() => {
+    const b = getBooking(db, id);
+    if (!b) throw notFound('Заявку');
+    if (!['confirmed', 'completed'].includes(b.status)) throw badState('Факт записують лише для погодженого або проведеного заходу');
+    mustBeFresh(b, input.version);
+    const now = nowIso();
+    const slots = getSlots(db, id);
+    const lines: string[] = [];
+    for (const x of input.slots) {
+      const s = slots.find((y) => y.id === x.slot_id);
+      if (!s) throw notFound('День заходу');
+      if (s.start_at > now) throw badState('Цей день заходу ще не почався');
+      const held = x.outcome === 'held';
+      const from = held && x.actual_start_at ? new Date(x.actual_start_at).toISOString() : null;
+      const to = held && x.actual_end_at ? new Date(x.actual_end_at).toISOString() : null;
+      const day = kyiv(s.start_at).toFormat('dd.MM');
+      if ((from ?? s.start_at) >= (to ?? s.end_at)) throw new ApiError(400, 'bad_range', `${day}: фактичний кінець має бути пізніше за початок`);
+      for (const t of [from, to]) if (t && (t < addMinutes(s.start_at, -720) || t > addMinutes(s.end_at, 720) || t > now))
+        throw new ApiError(400, 'date_out_of_range', `${day}: фактичний час має бути в минулому й у межах 12 годин від запланованого`);
+      db.update('booking_slots', s.id, { outcome: x.outcome, actual_start_at: from, actual_end_at: to });
+      lines.push(held ? `${day} відбувся${from || to ? `, фактично з ${kyiv(from ?? s.start_at).toFormat('HH:mm')} до ${kyiv(to ?? s.end_at).toFormat('HH:mm')}` : ' за планом'}` : `${day} не відбувся`);
+    }
+    db.update('bookings', id, { outcome_note: input.note?.trim() || null, outcome_by: a.userId, outcome_at: now, updated_at: now });
+    bookingEvent(db, a, id, 'outcome', { firstStart: slots[0]?.start_at });
+    audit(db, a, { category: 'booking', action: 'outcome', entityType: 'booking', entityId: id, summary: `Факт: ${lines.join('; ')}${input.note?.trim() ? '. ' + input.note.trim() : ''}` });
+  });
+}
+
 // ---------- Запит на зміну від замовника ----------
 export function requestChange(db: Db, a: Actor, id: string, { version: _inner, ...changes }: BookingInput, reason?: string | null, version?: number) {
   need(a, 'booking.change_request', 'booking.approve');
@@ -494,16 +644,19 @@ export function requestChange(db: Db, a: Actor, id: string, { version: _inner, .
       if (changes.company_id && changes.company_id !== b.company_id) throw new ApiError(403, 'own_company_only', 'Передати захід іншому бізнесу може лише адміністратор');
     }
     validateSlots(db, changes.slots);
+    checkCodes(db, changes);
     checkServeTimes(changes.items);
     if (changes.slots || changes.participants != null || changes.items || changes.equipment || 'layout_type' in changes) {
       const now = getSlots(db, id);
+      const items = changes.items ?? (changes.slots ? shiftServeTimes(parse<any[]>(b.items_json, []), now, changes.slots) : null);
       const res = checkFor(db, { ...b, participants: changes.participants ?? b.participants, ...('layout_type' in changes ? { layout_type: changes.layout_type } : {}),
-        ...(changes.items ? { items_json: json(changes.items) } : {}), ...(changes.equipment ? { equipment_json: json(changes.equipment) } : {}) } as BookingRow, changes.slots ?? now, { started: now });
+        ...(items ? { items_json: json(items) } : {}), ...(changes.equipment ? { equipment_json: json(changes.equipment) } : {}) } as BookingRow, changes.slots ?? now, { started: now });
       if (!res.ok) throw new ApiError(409, 'conflict', changes.slots ? 'Новий зал або час недоступні' : 'Таку зміну виконати не можна', { violations: res.violations });
     }
+    checkContact(changes.responsible, b);
     rememberTyped(db, [a.userId, b.created_by], changes.responsible);
     const crId = newId();
-    db.insert('change_requests', { id: crId, booking_id: id, requested_by: a.userId, requested_at: nowIso(), changes_json: json(changes), reason: reason ?? null });
+    db.insert('change_requests', { id: crId, booking_id: id, requested_by: a.userId, requested_at: nowIso(), changes_json: json(changes), base_slots_json: slotKeys(getSlots(db, id)), reason: reason ?? null });
     bookingEvent(db, a, id, 'change_requested', { firstStart: firstStart(db, id) });
     audit(db, a, { category: 'booking', action: 'change_requested', entityType: 'booking', entityId: id, summary: `Запит на зміну: ${fieldsText(Object.keys(changes))}${reason ? '. Причина: ' + reason : ''}`, new: changes });
     notifyUsers(db, a, adminIds(db), {
@@ -515,6 +668,10 @@ export function requestChange(db: Db, a: Actor, id: string, { version: _inner, .
   });
 }
 
+/** Запит змінює зал чи час, а заявку після нього вже перенесли. */
+export const changeOutdated = (db: Db, cr: { booking_id: string; changes_json: string; base_slots_json: string | null }) =>
+  !!cr.base_slots_json && !!parse<BookingInput>(cr.changes_json, {} as BookingInput).slots && cr.base_slots_json !== slotKeys(getSlots(db, cr.booking_id));
+
 /** Погодження з попередженнями — лише після `acknowledged`: інакше 409 зі списком, як і під час погодження заявки. */
 export function decideChange(db: Db, a: Actor, crId: string, approve: boolean, note?: string | null, acknowledged = false, version?: number) {
   need(a, 'booking.approve');
@@ -524,8 +681,13 @@ export function decideChange(db: Db, a: Actor, crId: string, approve: boolean, n
     if (cr.status !== 'pending') throw badState('Запит уже розглянуто');
     const b = getBooking(db, cr.booking_id)!;
     mustBeFresh(b, version);
+    const asked = parse<BookingInput>(cr.changes_json, {} as BookingInput);
+    // запит просив перенести з одного дня на інший, а заявку відтоді вже перенесли: погодити можна, але свідомо
+    if (approve && !acknowledged && changeOutdated(db, cr))
+      throw new ApiError(409, 'warnings_not_acknowledged', 'Є попередження. Перегляньте їх і підтвердіть', { violations: [{ code: 'CHANGE_OUTDATED', level: 'warn',
+        message: `Після цього запиту заявку вже перенесли. Зараз: ${roomNames(db, getSlots(db, b.id))}, ${fmtWhen(getSlots(db, b.id))}. Погодження поставить зал і час із запиту: ${roomNames(db, asked.slots!)}, ${fmtWhen(asked.slots!)}` }] });
     // після погодження замовник отримує один лист «Зміну погоджено» з тим, що змінилось, а не два
-    const changed = approve ? updateBooking(db, a, cr.booking_id, { ...parse<BookingInput>(cr.changes_json, {} as BookingInput), acknowledge_warnings: acknowledged } as any, { notify: false }) : [];
+    const changed = approve ? updateBooking(db, a, cr.booking_id, { ...asked, acknowledge_warnings: acknowledged } as any, { notify: false }) : [];
     db.update('change_requests', crId, { status: approve ? 'approved' : 'rejected', decided_by: a.userId, decided_at: nowIso(), decision_note: note ?? null });
     audit(db, a, { category: 'booking', action: approve ? 'change_approved' : 'change_rejected', entityType: 'booking', entityId: b.id, summary: `Запит на зміну ${approve ? 'погоджено' : 'відхилено'}${note ? ': ' + note : ''}` });
     notifyUsers(db, a, [cr.requested_by], {
@@ -547,8 +709,10 @@ export function allowedActions(db: Db, a: Actor, b: BookingRow): string[] {
   if (b.status === 'tentative' && admin) out.push('approve', 'reject', 'extend_hold', 'edit');
   if (b.status === 'confirmed' && admin) out.push('edit', 'add_service_request');
   if (['confirmed', 'tentative'].includes(b.status) && !admin && own) out.push('edit_safe_fields', 'change_request');
+  if (admin && ['confirmed', 'completed'].includes(b.status) && (firstStart(db, b.id) ?? '9') <= nowIso()) out.push('record_outcome');
   if (ACTIVE.includes(b.status) && (can(a, 'booking.cancel.any') || (own && (can(a, 'booking.cancel.own_company') || b.status === 'draft')))) out.push('cancel');
   if (can(a, 'booking.create.any') || (own && can(a, 'booking.create.own_company'))) out.push('copy');
+  if (b.status !== 'draft' && own && (can(a, 'booking.create.any') || can(a, 'booking.create.own_company')) && firstStart(db, b.id)) out.push('repeat');
   if (admin && db.get(`SELECT 1 FROM change_requests WHERE booking_id = $b AND status = 'pending'`, { b: b.id })) out.push('decide_change');
   return out;
 }

@@ -102,7 +102,9 @@ export function generateDemoData(db: Db, opts: GenerateOptions = {}) {
   const taken: { room: string; from: string; to: string }[] = [];
   const free = (room: string, s: string, e: string) => {
     const rel = rulesNow.conflictingRooms(room);
-    return !taken.some((t) => rel.has(t.room) && t.from < addMinutes(e, 30) && addMinutes(s, -30) < t.to);
+    const till = addMinutes(e, 30);
+    const since = addMinutes(s, -30);
+    return !taken.some((t) => rel.has(t.room) && t.from < till && since < t.to);
   };
 
   for (const day of cal.workingDaysIn(from, to)) {

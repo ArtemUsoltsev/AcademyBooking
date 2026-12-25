@@ -25,7 +25,7 @@ const tokens = (op: any): string[] => (op['x-permission'] ?? '').split('|').map(
 describe('помилки в контракті', () => {
   it('перелік кодів збігається з тим, що кидає сервер', () => {
     // недосяжні через API: значення відсікає схема, файл читає лише консоль, решта — збій самого сервера
-    const internal = ['bad_role', 'confirm_required', 'unknown_cut', 'file_not_found', 'service_type_missing', 'session_failed'];
+    const internal = ['bad_role', 'unknown_cut', 'file_not_found', 'service_type_missing', 'session_failed'];
     const src = fileURLToPath(new URL('../src', import.meta.url));
     const thrown = new Map<string, number>();
     for (const f of readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((x) => x.endsWith('.ts'))) {
@@ -44,7 +44,7 @@ describe('помилки в контракті', () => {
       expect(own.filter((c) => !codes[c] || codes[c].on), o.id).toEqual([]);
       const want = new Set(own.map((c) => codes[c].status));
       if (op.parameters.length || op.requestBody) want.add(400);
-      if (op.requestBody) want.add(413);
+      if (op.requestBody) want.add(413).add(415);
       if (!o.public) want.add(401);
       expect(Object.keys(op.responses).filter((s) => /^[45]/.test(s)).map(Number).sort(), o.id).toEqual([...want].sort());
       expect(op.responses.default, o.id).toBeTruthy();
@@ -74,7 +74,7 @@ describe('межі в контракті', () => {
     const f = contract.components.schemas;
     const body = (op: string) => spec.get(op).requestBody.content['application/json'].schema.properties;
     expect(MAX).toEqual({
-      text: f.BookingFields.properties.notes.maxLength, person: f.Responsible.properties.name.maxLength, phone: f.Responsible.properties.phone.maxLength,
+      title: f.BookingFields.properties.title.maxLength, text: f.BookingFields.properties.notes.maxLength, person: f.Responsible.properties.name.maxLength, phone: f.Responsible.properties.phone.maxLength,
       requestItem: f.RequestItem.properties.name.maxLength, orderNote: body('orderServiceRequest').note.maxLength, issue: body('reportIssueFromDisplay').comment.maxLength,
       search: spec.get('listBookings').parameters.find((p: any) => p.name === 'q').schema.maxLength,
     });
@@ -111,7 +111,7 @@ describe('права в контракті', () => {
       people.customer = db.get<{ created_by: string }>(`SELECT b.created_by FROM bookings b JOIN user_roles r ON r.user_id = b.created_by AND r.role = 'customer' JOIN service_requests q ON q.booking_id = b.id JOIN service_types t ON t.id = q.service_type_id
         WHERE b.status = 'confirmed' AND t.code = 'catering' LIMIT 1`)!.created_by;
       for (const [role, id] of Object.entries(people)) {
-        const res = await app.request('/booking/api/auth/guest', { method: 'POST', body: JSON.stringify({ persona_id: id }) });
+        const res = await app.request('/booking/api/auth/guest', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ persona_id: id }) });
         cookies[role] = res.headers.get('set-cookie')!.split(';')[0];
       }
     });
@@ -152,6 +152,9 @@ describe('права в контракті', () => {
         : path.startsWith('/equipment') ? id('SELECT id FROM equipment_items LIMIT 1')
         : path.startsWith('/rooms') ? 'room-unity'
         : path.startsWith('/approval-rules') ? id('SELECT id FROM approval_rules LIMIT 1')
+        : path.startsWith('/calendar-days') ? '2027-02-01'
+        : path.startsWith('/users') ? 'u-viewer'
+        : path.startsWith('/service-types') ? 'catering'
         : 'нема-такого';
       const wrong: string[] = [];
       let denied = 0;
@@ -171,7 +174,7 @@ describe('права в контракті', () => {
           const tx = db.tx.bind(db);
           db.tx = (fn) => fn();
           let res: Response;
-          try { res = await app.request(`/booking/api${path}?${query}`, { method: o.method.toUpperCase(), headers: { cookie }, body }); }
+          try { res = await app.request(`/booking/api${path}?${query}`, { method: o.method.toUpperCase(), headers: { cookie, 'content-type': 'application/json' }, body }); }
           finally { db.tx = tx; db.raw.exec('ROLLBACK TO probe'); db.raw.exec('RELEASE probe'); }
           const data = res.status >= 400 ? await res.json() : null;
           const where = `${o.id} ${role}: ${res.status} ${data?.code ?? ''}`;
